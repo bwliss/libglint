@@ -1,0 +1,23 @@
+[package]
+name = "copland"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Copland — Kit's rendering and effects library (libcopland.so)"
+
+[lib]
+name = "copland"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+smithay.workspace = true
+smithay-renderer-vulkan.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
