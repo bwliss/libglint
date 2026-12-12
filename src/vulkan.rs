@@ -28,6 +28,8 @@ pub enum VulkanError {
 
 pub use smithay_renderer_vulkan::blur::NativeBlur;
 pub use smithay_renderer_vulkan::pipeline::TextureClip;
+pub use smithay_renderer_vulkan::pipeline::MeshGpuVertex;
+pub use smithay_renderer_vulkan::pipeline::{BorderPushConstants, ShadowPushConstants};
 pub use smithay_renderer_vulkan::color::ColorDescription;
 pub use smithay_renderer_vulkan::custom_shader::Program;
 pub use smithay_renderer_vulkan::device::VulkanSurfaceHandle;
