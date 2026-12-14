@@ -37,10 +37,11 @@ pub use smithay_renderer_vulkan::render_helpers::blur::BlurOptions;
 pub use smithay_renderer_vulkan::render_helpers::shaders::ProgramType;
 pub use smithay_renderer_vulkan::wsi::{PresentResult, VulkanWsi};
 pub use smithay_renderer_vulkan::{
-    DmabufImporter, NativeError, NativeFrame, NativeFramebuffer, NativeRenderer, VulkanBackendInfo,
-    VulkanContext, VulkanFrame, VulkanImportError, VulkanInitError, VulkanPipelineManager,
-    VulkanRenderer, VulkanTexture,
+    DmabufImporter, NativeError, NativeFrame, NativeFramebuffer, NativeRenderer,
+    VulkanBackendInfo, VulkanContext, VulkanFrame, VulkanImportError, VulkanInitError,
+    VulkanPipelineManager, VulkanRenderer, VulkanTexture,
 };
+pub use smithay_renderer_vulkan::native::PendingNativeReadback;
 
 /// A renderer choice.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
