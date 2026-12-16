@@ -26,7 +26,7 @@ pub enum VulkanError {
     SoftwareDevice(String),
 }
 
-pub use smithay_renderer_vulkan::blur::NativeBlur;
+pub use smithay_renderer_vulkan::blur::{NativeBlur, PreparedBlur};
 pub use smithay_renderer_vulkan::pipeline::TextureClip;
 pub use smithay_renderer_vulkan::pipeline::MeshGpuVertex;
 pub use smithay_renderer_vulkan::pipeline::{BorderPushConstants, ShadowPushConstants};
