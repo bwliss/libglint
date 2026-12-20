@@ -12,12 +12,28 @@ description = "Copland — Kit's rendering and effects library (libcopland.so)"
 name = "copland"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Native compositor integration: Smithay DRM/Vulkan rendering (`vulkan` module).
+# Client consumers must disable default features: `default-features = false`.
+default = ["compositor"]
+compositor = [
+    "dep:smithay",
+    "dep:smithay-renderer-vulkan",
+    "dep:tracing",
+]
+# Additive client feature: enables the safe, explicit shared-library loader
+# (`copland::loader::Library`) without pulling in Smithay or the Vulkan
+# renderer. Combine with `default-features = false` for native clients:
+# `copland = { ..., default-features = false, features = ["client"] }`.
+client = ["dep:libloading"]
+
 [dependencies]
+libloading = { version = "0.8.9", optional = true }
 serde.workspace = true
-smithay.workspace = true
-smithay-renderer-vulkan.workspace = true
+smithay = { workspace = true, optional = true }
+smithay-renderer-vulkan = { workspace = true, optional = true }
 thiserror.workspace = true
-tracing.workspace = true
+tracing = { workspace = true, optional = true }
 
 [lints]
 workspace = true
