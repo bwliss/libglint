@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Headless snapshot/event tool for Glint surfaces.
 //!
 //! Renders a polished Material 3 Expressive showcase to PNG after replaying a
