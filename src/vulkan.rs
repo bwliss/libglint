@@ -1,6 +1,6 @@
 //! Vulkan renderer integration.
 //!
-//! Smithay does not ship a Vulkan renderer. Copland vendors
+//! Smithay does not ship a Vulkan renderer. Glint vendors
 //! `smithay-renderer-vulkan` under `third_party/` (adapted to the pinned
 //! Smithay revision) and exposes its `NativeRenderer` as the preferred DRM
 //! renderer. The GLES renderer remains the fallback for nested sessions and

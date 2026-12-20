@@ -1,4 +1,4 @@
-//! C ABI for `libcopland.so`.
+//! C ABI for `libglint.so`.
 //!
 //! The compositor uses the Rust API directly. These entry points exist for
 //! external tools (themes, tests, future non-Rust consumers) and keep the
@@ -12,7 +12,7 @@ use crate::style::CornerRadius;
 
 /// Current revision of the client-facing C ABI.
 ///
-/// This is intentionally distinct from [`copland_version`], which encodes the
+/// This is intentionally distinct from [`glint_version`], which encodes the
 /// crate version. The ABI revision changes only when existing entry points are
 /// removed or their behaviour changes incompatibly.
 pub const ABI_VERSION: u32 = 1;
@@ -32,7 +32,7 @@ pub mod code {
 /// Per-corner radii in the same order as the Rust type.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct CoplandRadii {
+pub struct GlintRadii {
     /// Top-left radius.
     pub top_left: f32,
     /// Top-right radius.
@@ -43,8 +43,8 @@ pub struct CoplandRadii {
     pub bottom_left: f32,
 }
 
-impl From<CoplandRadii> for CornerRadius {
-    fn from(value: CoplandRadii) -> Self {
+impl From<GlintRadii> for CornerRadius {
+    fn from(value: GlintRadii) -> Self {
         Self {
             top_left: value.top_left,
             top_right: value.top_right,
@@ -54,7 +54,7 @@ impl From<CoplandRadii> for CornerRadius {
     }
 }
 
-impl From<CornerRadius> for CoplandRadii {
+impl From<CornerRadius> for GlintRadii {
     fn from(value: CornerRadius) -> Self {
         Self {
             top_left: value.top_left,
@@ -67,13 +67,13 @@ impl From<CornerRadius> for CoplandRadii {
 
 /// Returns the encoded library version (`major << 16 | minor << 8 | patch`).
 #[unsafe(no_mangle)]
-pub extern "C" fn copland_version() -> u32 {
+pub extern "C" fn glint_version() -> u32 {
     crate::VERSION
 }
 
 /// Returns a static, NUL-terminated version string.
 #[unsafe(no_mangle)]
-pub extern "C" fn copland_version_string() -> *const c_char {
+pub extern "C" fn glint_version_string() -> *const c_char {
     c"0.1.0".as_ptr()
 }
 
@@ -83,7 +83,7 @@ pub extern "C" fn copland_version_string() -> *const c_char {
 /// should compare this against the revision they were compiled for before
 /// using other entry points.
 #[unsafe(no_mangle)]
-pub extern "C" fn copland_abi_version() -> u32 {
+pub extern "C" fn glint_abi_version() -> u32 {
     ABI_VERSION
 }
 
@@ -101,13 +101,13 @@ pub extern "C" fn copland_abi_version() -> u32 {
 /// # Safety
 ///
 /// When `out` is non-null it must be valid for an aligned write of one
-/// [`CoplandRadii`] value. Copland never retains the pointer.
+/// [`GlintRadii`] value. Glint never retains the pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn copland_fit_radii(
+pub unsafe extern "C" fn glint_fit_radii(
     width: f32,
     height: f32,
-    radii: CoplandRadii,
-    out: *mut CoplandRadii,
+    radii: GlintRadii,
+    out: *mut GlintRadii,
 ) -> i32 {
     if out.is_null() {
         return code::NULL;
@@ -139,12 +139,12 @@ pub unsafe extern "C" fn copland_fit_radii(
 /// # Safety
 ///
 /// `out` must be valid for writes of `out_len` bytes. The caller owns the
-/// buffer; Copland never retains it.
+/// buffer; Glint never retains it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn copland_rounded_mask(
+pub unsafe extern "C" fn glint_rounded_mask(
     width: u32,
     height: u32,
-    radii: CoplandRadii,
+    radii: GlintRadii,
     scale: f32,
     out: *mut u8,
     out_len: usize,
@@ -169,10 +169,10 @@ pub unsafe extern "C" fn copland_rounded_mask(
 ///
 /// Returns `0..=255`, or `-1` for invalid dimensions/coordinates.
 #[unsafe(no_mangle)]
-pub extern "C" fn copland_rounded_sample(
+pub extern "C" fn glint_rounded_sample(
     width: u32,
     height: u32,
-    radii: CoplandRadii,
+    radii: GlintRadii,
     scale: f32,
     x: u32,
     y: u32,
@@ -197,19 +197,19 @@ mod tests {
 
     #[test]
     fn version_round_trips() {
-        assert_eq!(copland_version(), crate::VERSION);
+        assert_eq!(glint_version(), crate::VERSION);
         // Safety: the returned pointer is a static c-string.
-        let text = unsafe { std::ffi::CStr::from_ptr(copland_version_string()) };
+        let text = unsafe { std::ffi::CStr::from_ptr(glint_version_string()) };
         assert_eq!(text.to_str().unwrap(), "0.1.0");
     }
 
     #[test]
     fn null_buffer_is_rejected() {
         let rc = unsafe {
-            copland_rounded_mask(
+            glint_rounded_mask(
                 10,
                 10,
-                CoplandRadii::default(),
+                GlintRadii::default(),
                 1.0,
                 std::ptr::null_mut(),
                 0,
@@ -222,10 +222,10 @@ mod tests {
     fn short_buffer_is_rejected() {
         let mut out = [0_u8; 4];
         let rc = unsafe {
-            copland_rounded_mask(
+            glint_rounded_mask(
                 10,
                 10,
-                CoplandRadii::default(),
+                GlintRadii::default(),
                 1.0,
                 out.as_mut_ptr(),
                 out.len(),
@@ -238,10 +238,10 @@ mod tests {
     fn mask_writes_expected_pixels() {
         let mut out = [0_u8; 100];
         let rc = unsafe {
-            copland_rounded_mask(
+            glint_rounded_mask(
                 10,
                 10,
-                CoplandRadii {
+                GlintRadii {
                     top_left: 2.0,
                     top_right: 2.0,
                     bottom_right: 2.0,
@@ -262,21 +262,21 @@ mod tests {
     fn fit_radii(
         width: f32,
         height: f32,
-        radii: CoplandRadii,
-    ) -> (i32, Option<CoplandRadii>) {
-        let mut out = CoplandRadii {
+        radii: GlintRadii,
+    ) -> (i32, Option<GlintRadii>) {
+        let mut out = GlintRadii {
             top_left: -100.0,
             top_right: -100.0,
             bottom_right: -100.0,
             bottom_left: -100.0,
         };
-        let status = unsafe { copland_fit_radii(width, height, radii, &mut out) };
+        let status = unsafe { glint_fit_radii(width, height, radii, &mut out) };
         let value = if status == code::OK { Some(out) } else { None };
         (status, value)
     }
 
-    fn radii(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> CoplandRadii {
-        CoplandRadii {
+    fn radii(top_left: f32, top_right: f32, bottom_right: f32, bottom_left: f32) -> GlintRadii {
+        GlintRadii {
             top_left,
             top_right,
             bottom_right,
@@ -287,7 +287,7 @@ mod tests {
     #[test]
     fn abi_version_is_one_and_codes_are_compatible() {
         assert_eq!(ABI_VERSION, 1);
-        assert_eq!(copland_abi_version(), 1);
+        assert_eq!(glint_abi_version(), 1);
         assert_eq!(code::OK, 0);
         assert_eq!(code::NULL, -1);
         assert_eq!(code::SHORT_BUFFER, -2);
@@ -346,7 +346,7 @@ mod tests {
         let input = radii(80.0, 20.0, 60.0, 90.0);
         let (status, out) = fit_radii(100.0, 70.0, input);
         assert_eq!(status, code::OK);
-        assert_eq!(out.unwrap(), CoplandRadii::from(CornerRadius::from(input).fitted(100.0, 70.0)));
+        assert_eq!(out.unwrap(), GlintRadii::from(CornerRadius::from(input).fitted(100.0, 70.0)));
     }
 
     #[test]
@@ -365,7 +365,7 @@ mod tests {
         ];
         for (width, height) in invalid_dimensions {
             let mut out = sentinel;
-            let status = unsafe { copland_fit_radii(width, height, radii(5.0, 5.0, 5.0, 5.0), &mut out) };
+            let status = unsafe { glint_fit_radii(width, height, radii(5.0, 5.0, 5.0, 5.0), &mut out) };
             assert_eq!(status, code::BAD_SIZE, "width={width} height={height}");
             assert_eq!(out.top_left.to_bits(), sentinel.top_left.to_bits());
             assert_eq!(out.top_right.to_bits(), sentinel.top_right.to_bits());
@@ -381,7 +381,7 @@ mod tests {
         ];
         for input in invalid_radii {
             let mut out = sentinel;
-            let status = unsafe { copland_fit_radii(10.0, 10.0, input, &mut out) };
+            let status = unsafe { glint_fit_radii(10.0, 10.0, input, &mut out) };
             assert_eq!(status, code::BAD_SIZE);
             assert_eq!(out.top_left.to_bits(), sentinel.top_left.to_bits());
             assert_eq!(out.top_right.to_bits(), sentinel.top_right.to_bits());
@@ -393,7 +393,7 @@ mod tests {
     #[test]
     fn fit_radii_null_output_returns_null_code() {
         let status = unsafe {
-            copland_fit_radii(
+            glint_fit_radii(
                 10.0,
                 10.0,
                 radii(5.0, 5.0, 5.0, 5.0),
@@ -404,7 +404,7 @@ mod tests {
 
         // Null output wins even when the dimensions are also invalid.
         let status = unsafe {
-            copland_fit_radii(
+            glint_fit_radii(
                 -1.0,
                 f32::NAN,
                 radii(5.0, 5.0, 5.0, 5.0),
@@ -416,14 +416,14 @@ mod tests {
 
     #[test]
     fn existing_exports_still_behave() {
-        assert_eq!(copland_rounded_sample(10, 10, CoplandRadii::default(), 1.0, 5, 5), 255);
-        assert_eq!(copland_rounded_sample(0, 10, CoplandRadii::default(), 1.0, 0, 0), -1);
+        assert_eq!(glint_rounded_sample(10, 10, GlintRadii::default(), 1.0, 5, 5), 255);
+        assert_eq!(glint_rounded_sample(0, 10, GlintRadii::default(), 1.0, 0, 0), -1);
         let mut out = [7_u8; 1];
         let status = unsafe {
-            copland_rounded_mask(
+            glint_rounded_mask(
                 2,
                 2,
-                CoplandRadii::default(),
+                GlintRadii::default(),
                 1.0,
                 out.as_mut_ptr(),
                 out.len(),

@@ -1,0 +1,54 @@
+# Notices
+
+Kit is licensed under GPL-3.0-or-later. It contains code adapted from:
+
+## Smithay
+
+The initial compositor skeleton (`crates/kitwm/src/{main,state,input,winit}.rs`,
+`handlers/`, `grabs/`) is adapted from Smithay's `smallvil` example.
+
+Copyright (c) Smithay contributors. Licensed under the MIT license.
+Source: https://github.com/Smithay/smithay
+
+## niri
+
+The render-helper shaders in `src/shaders/` are adapted from
+niri. Future render elements and damage/effect infrastructure will also be
+adapted from niri.
+
+Copyright (c) 2024-2026 Ivan Molodetskikh and niri contributors.
+Licensed under GPL-3.0-or-later.
+Source: https://github.com/YaLTeR/niri
+
+## scenefx
+
+The blur pipeline and effect semantics are based on scenefx.
+
+Copyright (c) 2017, 2018 Drew DeVault; Copyright (c) 2014 Jari Vetoniemi;
+Copyright (c) scenefx contributors. Licensed under the MIT license.
+Source: https://github.com/wlrfx/scenefx
+
+## smithay-renderer-vulkan
+
+`third_party/smithay-renderer-vulkan` is a vendored copy of
+smithay-renderer-vulkan 0.1.2, adapted to the pinned Smithay revision.
+
+Copyright (c) 123llyrr, Clarion contributors, Smithay contributors.
+Licensed under MIT OR Apache-2.0.
+Source: https://github.com/123llyrr/smithay-renderer-vulkan
+
+## mango
+
+Configuration syntax, IPC commands and window-management semantics are ported
+from the mango compositor and the `mangofx-hyprlandish-fork`.
+
+Copyright (c) mango contributors. Licensed under GPL-3.0.
+Source: https://github.com/mangowm/mango
+
+
+## Fonts
+
+The embedded copies of Google Sans Flex, Roboto Flex, Google Sans Code and
+Plus Jakarta Sans are licensed under the SIL Open Font License 1.1. Material
+Symbols Rounded is licensed under the Apache License 2.0. The full licence
+texts and source details are in `crates/kitwm/assets/fonts/`.

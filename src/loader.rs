@@ -1,11 +1,11 @@
-//! Safe, explicit loader for the `libcopland.so` client ABI.
+//! Safe, explicit loader for the `libglint.so` client ABI.
 //!
 //! This module is compiled only with the `client` feature. Native clients
 //! should disable default features so Smithay and the compositor renderer are
 //! not pulled in:
 //!
 //! ```toml
-//! copland = { path = "../path/to/kit/crates/copland", default-features = false, features = ["client"] }
+//! glint = { path = "../path/to/kit/crates/glint", default-features = false, features = ["client"] }
 //! ```
 //!
 //! The loader never searches the system, the current directory, or environment
@@ -14,11 +14,11 @@
 //! keeps the dynamic object alive together with its resolved function pointers.
 //!
 //! ```no_run
-//! use copland::loader::Library;
-//! use copland::CornerRadius;
+//! use glint::loader::Library;
+//! use glint::CornerRadius;
 //!
-//! # fn main() -> Result<(), copland::loader::Error> {
-//! let lib = Library::load("/absolute/path/to/libcopland.so")?;
+//! # fn main() -> Result<(), glint::loader::Error> {
+//! let lib = Library::load("/absolute/path/to/libglint.so")?;
 //! assert_eq!(lib.abi_version(), 1);
 //! let fitted = lib.fit_radii(CornerRadius::uniform(40.0), 100.0, 50.0)?;
 //! # let _ = fitted;
@@ -30,26 +30,26 @@ use std::path::{Path, PathBuf};
 
 use libloading::Library as RawLibrary;
 
-use crate::ffi::{ABI_VERSION, CoplandRadii, code};
+use crate::ffi::{ABI_VERSION, GlintRadii, code};
 use crate::style::CornerRadius;
 
 type AbiVersionFn = unsafe extern "C" fn() -> u32;
-type FitRadiiFn = unsafe extern "C" fn(f32, f32, CoplandRadii, *mut CoplandRadii) -> i32;
+type FitRadiiFn = unsafe extern "C" fn(f32, f32, GlintRadii, *mut GlintRadii) -> i32;
 
-/// Errors returned while loading or calling the shared Copland library.
+/// Errors returned while loading or calling the shared Glint library.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// The supplied library path is not absolute.
-    #[error("copland library path must be absolute: {}", .0.display())]
+    #[error("glint library path must be absolute: {}", .0.display())]
     RelativePath(PathBuf),
     /// No filesystem entry exists at the supplied path.
-    #[error("copland library does not exist: {}", .0.display())]
+    #[error("glint library does not exist: {}", .0.display())]
     NotFound(PathBuf),
     /// The path exists but is not a regular file.
-    #[error("copland library path is not a file: {}", .0.display())]
+    #[error("glint library path is not a file: {}", .0.display())]
     NotAFile(PathBuf),
     /// Filesystem metadata for the supplied path could not be read.
-    #[error("failed to inspect copland library path {}: {source}", path.display())]
+    #[error("failed to inspect glint library path {}: {source}", path.display())]
     Metadata {
         /// The path that could not be inspected.
         path: PathBuf,
@@ -58,7 +58,7 @@ pub enum Error {
         source: std::io::Error,
     },
     /// Opening the shared object failed.
-    #[error("failed to open copland library {}: {source}", path.display())]
+    #[error("failed to open glint library {}: {source}", path.display())]
     Open {
         /// The absolute path passed to the loader.
         path: PathBuf,
@@ -67,7 +67,7 @@ pub enum Error {
         source: libloading::Error,
     },
     /// A required C ABI symbol is not exported by the shared object.
-    #[error("copland library {} does not export `{symbol}`: {source}", path.display())]
+    #[error("glint library {} does not export `{symbol}`: {source}", path.display())]
     MissingSymbol {
         /// The absolute path passed to the loader.
         path: PathBuf,
@@ -79,7 +79,7 @@ pub enum Error {
     },
     /// The shared object implements a different ABI revision.
     #[error(
-        "copland library {} has ABI version {found}, expected {expected}",
+        "glint library {} has ABI version {found}, expected {expected}",
         path.display()
     )]
     AbiMismatch {
@@ -92,7 +92,7 @@ pub enum Error {
     },
     /// The shared library rejected the dimensions or radii.
     #[error(
-        "copland_fit_radii rejected width={width} height={height} (status {status})"
+        "glint_fit_radii rejected width={width} height={height} (status {status})"
     )]
     InvalidGeometry {
         /// Rejected width.
@@ -103,11 +103,11 @@ pub enum Error {
         status: i32,
     },
     /// The shared library returned a status the loader does not understand.
-    #[error("copland_fit_radii returned unexpected status {0}")]
+    #[error("glint_fit_radii returned unexpected status {0}")]
     UnexpectedStatus(i32),
 }
 
-/// A loaded `libcopland.so` with its ABI already verified.
+/// A loaded `libglint.so` with its ABI already verified.
 ///
 /// Dropping the value unloads the shared object; it is kept alive for the
 /// lifetime of this struct.
@@ -152,7 +152,7 @@ impl Library {
         }
 
         // Safety: loading an arbitrary shared object runs its initializers.
-        // This API exists to load an explicitly trusted Copland library.
+        // This API exists to load an explicitly trusted Glint library.
         let raw = unsafe { RawLibrary::new(path.as_os_str()) }.map_err(|source| Error::Open {
             path: path.to_path_buf(),
             source,
@@ -161,10 +161,10 @@ impl Library {
         let abi_version = {
             // Safety: the symbol is read as the declared C function type and
             // called while the library handle is still alive.
-            let symbol = unsafe { raw.get::<AbiVersionFn>(b"copland_abi_version\0") }
+            let symbol = unsafe { raw.get::<AbiVersionFn>(b"glint_abi_version\0") }
                 .map_err(|source| Error::MissingSymbol {
                     path: path.to_path_buf(),
-                    symbol: "copland_abi_version",
+                    symbol: "glint_abi_version",
                     source,
                 })?;
             unsafe { symbol() }
@@ -181,10 +181,10 @@ impl Library {
         let fit_radii = {
             // Safety: the symbol is read as the declared C function type and
             // copied out while the library handle stays owned by `Self`.
-            let symbol = unsafe { raw.get::<FitRadiiFn>(b"copland_fit_radii\0") }
+            let symbol = unsafe { raw.get::<FitRadiiFn>(b"glint_fit_radii\0") }
                 .map_err(|source| Error::MissingSymbol {
                     path: path.to_path_buf(),
-                    symbol: "copland_fit_radii",
+                    symbol: "glint_fit_radii",
                     source,
                 })?;
             *symbol
@@ -223,7 +223,7 @@ impl Library {
         width: f32,
         height: f32,
     ) -> Result<CornerRadius, Error> {
-        let mut out = CoplandRadii::default();
+        let mut out = GlintRadii::default();
         // Safety: `self.fit_radii` was resolved from an ABI-compatible library
         // kept alive by `self._library`, and `out` is a valid local pointer.
         let status = unsafe { (self.fit_radii)(width, height, radii.into(), &mut out) };
@@ -251,7 +251,7 @@ mod tests {
             .expect("test executable directory")
             .to_path_buf();
         for _ in 0..6 {
-            let candidate = dir.join("libcopland.so");
+            let candidate = dir.join("libglint.so");
             if candidate.is_file() {
                 return candidate;
             }
@@ -261,7 +261,7 @@ mod tests {
             dir = parent.to_path_buf();
         }
         panic!(
-            "built cdylib libcopland.so not found relative to {}",
+            "built cdylib libglint.so not found relative to {}",
             exe.display()
         );
     }
@@ -269,11 +269,11 @@ mod tests {
     #[test]
     fn built_library_rejects_relative_and_missing_paths() {
         assert!(matches!(
-            Library::load("libcopland.so"),
+            Library::load("libglint.so"),
             Err(Error::RelativePath(_))
         ));
         assert!(matches!(
-            Library::load("/definitely/not/a/real/libcopland.so"),
+            Library::load("/definitely/not/a/real/libglint.so"),
             Err(Error::NotFound(_))
         ));
         assert!(matches!(
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn loads_built_library_and_fits_radii() {
         let path = built_library_path();
-        let lib = Library::load(&path).expect("load built libcopland.so");
+        let lib = Library::load(&path).expect("load built libglint.so");
         assert_eq!(lib.abi_version(), 1);
 
         let fitted = lib
@@ -326,14 +326,14 @@ mod tests {
         let raw = unsafe { RawLibrary::new(path.as_os_str()) }.expect("raw load");
         unsafe {
             let version = raw
-                .get::<extern "C" fn() -> u32>(b"copland_version\0")
-                .expect("copland_version");
+                .get::<extern "C" fn() -> u32>(b"glint_version\0")
+                .expect("glint_version");
             assert_eq!(version(), crate::VERSION);
             let version_string = raw
                 .get::<extern "C" fn() -> *const std::ffi::c_char>(
-                    b"copland_version_string\0",
+                    b"glint_version_string\0",
                 )
-                .expect("copland_version_string");
+                .expect("glint_version_string");
             let text = std::ffi::CStr::from_ptr(version_string());
             assert_eq!(text.to_str().unwrap(), "0.1.0");
 
@@ -341,40 +341,40 @@ mod tests {
                 .get::<unsafe extern "C" fn(
                     u32,
                     u32,
-                    CoplandRadii,
+                    GlintRadii,
                     f32,
                     *mut u8,
                     usize,
-                ) -> i32>(b"copland_rounded_mask\0")
-                .expect("copland_rounded_mask");
+                ) -> i32>(b"glint_rounded_mask\0")
+                .expect("glint_rounded_mask");
             let _ = raw
                 .get::<extern "C" fn(
                     u32,
                     u32,
-                    CoplandRadii,
+                    GlintRadii,
                     f32,
                     u32,
                     u32,
-                ) -> i32>(b"copland_rounded_sample\0")
-                .expect("copland_rounded_sample");
+                ) -> i32>(b"glint_rounded_sample\0")
+                .expect("glint_rounded_sample");
             let abi = raw
-                .get::<extern "C" fn() -> u32>(b"copland_abi_version\0")
-                .expect("copland_abi_version");
+                .get::<extern "C" fn() -> u32>(b"glint_abi_version\0")
+                .expect("glint_abi_version");
             assert_eq!(abi(), ABI_VERSION);
             let _ = raw
                 .get::<unsafe extern "C" fn(
                     f32,
                     f32,
-                    CoplandRadii,
-                    *mut CoplandRadii,
-                ) -> i32>(b"copland_fit_radii\0")
-                .expect("copland_fit_radii");
+                    GlintRadii,
+                    *mut GlintRadii,
+                ) -> i32>(b"glint_fit_radii\0")
+                .expect("glint_fit_radii");
         }
     }
 
     fn compile_fixture(name: &str, source: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "copland-loader-fixture-{}-{name}",
+            "glint-loader-fixture-{}-{name}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).expect("create fixture dir");
@@ -404,7 +404,7 @@ mod tests {
             "wrong_abi",
             r#"
                 #[unsafe(no_mangle)]
-                pub extern "C" fn copland_abi_version() -> u32 { 2 }
+                pub extern "C" fn glint_abi_version() -> u32 { 2 }
             "#,
         );
         let result = Library::load(&path);
@@ -424,13 +424,13 @@ mod tests {
             "missing_abi",
             r#"
                 #[unsafe(no_mangle)]
-                pub extern "C" fn not_copland() -> u32 { 1 }
+                pub extern "C" fn not_glint() -> u32 { 1 }
             "#,
         );
         let result = Library::load(&path);
         match result {
             Err(Error::MissingSymbol { symbol, .. }) => {
-                assert_eq!(symbol, "copland_abi_version");
+                assert_eq!(symbol, "glint_abi_version");
             }
             other => panic!("expected MissingSymbol, got {other:?}"),
         }

@@ -1,6 +1,6 @@
 // Adapted from niri (https://github.com/YaLTeR/niri), GPL-3.0-or-later.
 // Copyright (c) 2024-2026 Ivan Molodetskikh and niri contributors.
-// Modified for Copland. See ../../../../NOTICE.
+// Modified for Glint. See ../../../../NOTICE.
 #version 100
 
 precision highp float;

@@ -1,0 +1,274 @@
+# Using Glint
+
+Glint is a Rust UI and graphics library for fast Material 3 Expressive
+interfaces on wgpu/Vulkan. It bundles the drawing primitives, typography,
+icon and theme loaders, motion springs, shapes, widgets, layout helpers,
+hit testing, focus handling and accessibility tree used by Bwliss. The same
+crate builds as an rlib (embed it in your app) and as `libglint.so` with a
+small C ABI for effect geometry.
+
+## Add Glint to a project
+
+```toml
+[dependencies]
+glint = { path = "../libglint", default-features = false, features = ["client"] }
+```
+
+- `client` (default) enables the safe `libglint.so` loader and shared
+  effects-geometry path.
+- `compositor` adds Smithay/Vulkan compositor integration (`glint::vulkan`).
+  Desktop UI apps should leave it off.
+- Minimum Rust version: 1.89.
+
+Glint bundles Google Sans Flex, Google Sans Code, Fredoka and Figtree plus
+the Material Symbols path data used by `FontFamily::Icons`. System fonts and
+freedesktop icons are additionally discovered at runtime.
+
+## Draw a surface
+
+A `Scene` is a list of primitives drawn in painter order: rounded rects,
+tessellated Material shapes and morphs, images, marks, then text.
+
+```rust
+use glint::render::{hex, FontFamily, Rect, Renderer, Scene, TextAnchor};
+use glint::theme::ThemePalette;
+use glint::widgets::{self, ButtonVariant, ControlState};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let theme = ThemePalette::default();
+    let mut scene = Scene::new(hex(0xFBF8FD, 1.0));
+    scene.text(48.0, 40.0, "Hello Glint", 32.0, 600, hex(0x1D1B20, 1.0), FontFamily::Display);
+    widgets::button(
+        &mut scene,
+        Rect::new(48.0, 112.0, 160.0, 48.0),
+        "Continue",
+        &theme,
+        ButtonVariant::Filled,
+        ControlState::default(),
+        1.0,
+    );
+
+    let mut renderer = Renderer::new_embedded()?;
+    let image = renderer.render_to_image(&scene, 720, 320)?;
+    image.save_png("hello.png")?;
+    Ok(())
+}
+```
+
+`Renderer::new_embedded()` fits radii in process and needs no installed
+shared object. `Renderer::new()` keeps the Bwliss shell startup contract: it
+loads an absolute `libglint.so` from `BWLISS_GLINT_LIBRARY` (default
+`/usr/local/lib/libglint.so`) and verifies ABI revision 1.
+
+Run the minimal example:
+
+```sh
+cargo run --example minimal -- hello.png
+```
+
+### Rendering to a Wayland surface
+
+```rust
+let surface = renderer.create_surface(display_handle, window_handle)?;
+let mut target = renderer.create_target(surface, true, 1180, 800, 1.0)?;
+renderer.render(&mut target, &scene)?;
+```
+
+Text, icons, shapes, clipping and backdrop blur work the same as in the
+offscreen path. `set_font_family`, `set_mono_family` and `set_type_scale`
+update shaping for all subsequent frames.
+
+## Fonts, icons and themes
+
+- Typography roles: `glint::typography::TypeRole` provides the 15 Material
+  roles, authored sizes, weights, Flex axes and LText tracking. Scale with
+  `look`-style `type_scale` or `font_size = authored_px * type_scale`.
+- Fonts: bundled families are available immediately; configure the sans and
+  mono faces with `Renderer::set_font_family` / `set_mono_family`.
+- Icons: `glint::icons::IconCache` resolves freedesktop icons from themes
+  (SVG and PNG) and returns cached `Arc<IconAsset>` values for
+  `Scene::image` / `Scene::image_rounded`. Material symbol glyphs such as
+  `"wifi"` and `"volume_up"` draw through `FontFamily::Icons` in `Scene::text`.
+- Themes: `ThemePalette` carries the Material color roles and loads/merges
+  matugen role files (`ThemePalette::load`, `overlay`, `from_roles` style
+  overlays). `glint::design` exposes shape radii, state-layer opacities,
+  Expressive/Standard spring specs and `lerp_theme`.
+
+## Motion, shapes and custom drawing
+
+```rust
+use glint::design::spatial;
+use glint::motion::MotionRole;
+use glint::shapes::MaterialShape;
+
+let mut spring = spatial(0.0, MotionRole::DefaultSpatial);
+spring.retarget(1.0);
+
+// Each frame (dt in seconds) for lively spec-aligned motion:
+let progress = spring.step(dt);
+
+// Custom drawing beyond the widgets:
+scene.shape_morph(
+    100.0, 100.0, 120.0, 120.0,
+    MaterialShape::Cookie9Sided,
+    MaterialShape::Sunny,
+    progress,
+    [0.82, 0.74, 0.91, 1.0],
+);
+```
+
+- `glint::motion::Spring` implements spatial and effects springs; use
+  `design::spatial` / `design::effects` for the Expressive scheme and
+  `MotionRole::{Fast,Default,Slow}{Spatial,Effects}`.
+- `glint::shapes` includes all 35 Material shapes, cubic geometry, and
+  feature-matched morphs. `Scene::shape`, `shape_morph`,
+  `shape_morph_rotated` and `shape_outline` render through tessellation with
+  4× MSAA when available.
+- `Scene::round_rect`, `round_rect_radii`, `outlined_round_rect`, `circle`,
+  `text`, `text_anchored`, `paragraph`, `image`, `blur_foreground`, `clip`
+  and `append_transformed` cover custom interfaces without locking you into
+  a widget kit.
+- `glint::layout` provides `Insets`, `column`, `row`, `flex_row`,
+  `flex_column`, `grid` and `align_rect` helpers.
+- `glint::layout::Constraints`, `estimate_text_width`,
+  `responsive_columns`, `space_between_column` and `wrap_row` support
+  intrinsic sizing, responsive reflow and equal vertical distribution.
+- `glint::widgets` offers optional Material 3 Expressive building blocks:
+  `button`, `icon_button`, `chip`, `card_with_elevation`, `card`, `switch`
+  and `slider`. The slider is a thick rounded track split around a tall
+  vertical rounded handle with a clear gap, end-stop dot, hover/press swell,
+  disabled opacity and keyboard focus ring. `Elevation::{Flat,Low,Medium,High}`
+  combine tonal surface roles with layered soft shadows via `widgets::shadow`.
+
+## Input, focus, hit testing and accessibility
+
+`glint::input::InteractionState` owns registered `HitTarget`s and dispatches
+`UiInput` values (`PointerMove`, `PointerDown`, `PointerUp`, `Scroll`, `Key`,
+`Text`, `Tick`), returning semantic `UiEvent`s.
+
+```rust
+use glint::a11y::Role;
+use glint::input::{HitTarget, InteractionState, PointerButton, UiInput};
+use glint::render::Rect;
+
+let mut input = InteractionState::new();
+input.register(
+    HitTarget::new("save", Rect::new(20.0, 20.0, 120.0, 44.0))
+        .role(Role::Button)
+        .label("Save changes"),
+);
+let events = input.handle(UiInput::PointerMove { x: 40.0, y: 40.0 });
+let events = input.handle(UiInput::PointerDown {
+    x: 40.0, y: 40.0, button: PointerButton::Primary,
+});
+let events = input.handle(UiInput::PointerUp {
+    x: 40.0, y: 40.0, button: PointerButton::Primary,
+});
+assert!(events.iter().any(|e| matches!(e, glint::input::UiEvent::Clicked(_))));
+```
+
+- Hit testing prefers higher `z`, then later registration; disabled targets
+  are skipped.
+- `Tab` / `Shift+Tab` cycle focusable targets and set `focus_visible = true`;
+  pointer focus sets it false so widgets can show a keyboard-only focus ring.
+- `Enter` / `Space` activate the focused target. Text inputs accept
+  `UiInput::Text` and `Backspace`; sliders accept arrow keys, Home and End.
+- `accessibility_tree()` returns an `AccessibilityTree` of `Node`s with role,
+  label, value, bounds and focused/hovered/pressed/disabled state. Use
+  `dump()` for readable snapshots or query nodes by id.
+
+## Drive and capture interaction/animation states
+
+`glint::harness::Harness` wraps the interaction state, animation clock and
+semantic event log, and can render any scene built from that state:
+
+```rust
+let mut harness = Harness::new(960, 640);
+harness.interaction.register(HitTarget::new("switch", switch_rect).role(Role::Switch));
+harness.handle(UiInput::PointerDown { x: 800.0, y: 260.0, button: PointerButton::Primary });
+harness.handle(UiInput::PointerUp { x: 800.0, y: 260.0, button: PointerButton::Primary });
+harness.tick(120.0);
+harness.capture_png(&mut renderer, |interaction| build_scene(interaction), "state.png")?;
+```
+
+A complete runnable surface is in `src/bin/glint-render.rs`. It renders a
+real card with typography, Material icon glyphs, a freedesktop icon, a
+spring-driven shape morph, switch, slider, chips and buttons. Replay inputs
+from the command line and capture PNG snapshots:
+
+```sh
+# Default settled surface
+cargo run --bin glint-render -- --out card.png
+
+# Hover a button after a short animation tick
+cargo run --bin glint-render -- --out hover.png \
+  --events "move:330,510;tick:16"
+
+# Focus with the keyboard, activate, toggle the switch, wait for the spring
+cargo run --bin glint-render -- --out toggled.png \
+  --events "key:tab;key:tab;key:enter;move:808,262;down:808,262;up:808,262;tick:160" \
+  --dump-a11y
+```
+
+Event syntax (separate with `;`):
+
+| Event | Meaning |
+|---|---|
+| `move:x,y` | pointer move |
+| `down:x,y` / `up:x,y` | primary press/release |
+| `rightdown:x,y` / `rightup:x,y` | secondary press/release |
+| `scroll:x,y,dx,dy` | wheel/scroll at position |
+| `key:tab`, `key:shift+tab`, `key:enter`, `key:space`, `key:left`, `key:right`, `key:home`, `key:end`, `key:escape`, `key:backspace` | keyboard input |
+| `text:a` | insert a character into focused text input |
+| `tick:ms` | advance animation time |
+
+`--width N --height N` set the PNG size and `--type-scale F` changes the
+demo typography scale (default `0.95`). The showcase is solved from
+minimum column constraints, intrinsic chip/button widths and flexible vertical
+distribution, so it reflows to a single column on narrow canvases and drops
+optional content in compact layouts. `--dump-a11y` prints the accessibility
+tree after replay. Output is deterministic for a fixed scene, input script and
+font set.
+
+Reference captures at 960×640, 800×520 and 1280×800 live in
+`docs/screenshots/` (`glint-demo.png`, `glint-demo-800x520.png`,
+`glint-demo-1280x800.png`). Example matrix useful for visual checks:
+
+```sh
+cargo run --bin glint-render -- --out out/default.png
+cargo run --bin glint-render -- --out out/small.png --width 800 --height 520
+cargo run --bin glint-render -- --out out/wide.png --width 1280 --height 800
+cargo run --bin glint-render -- --out out/large-font.png --width 960 --height 640 --type-scale 1.15
+```
+
+## Shared library and C ABI
+
+```sh
+cargo build --release
+```
+
+This produces `target/release/libglint.so` exporting:
+
+- `glint_version`, `glint_version_string`, `glint_abi_version`
+- `glint_fit_radii`
+- `glint_rounded_mask`, `glint_rounded_sample`
+
+The header is `include/glint.h`; ABI revision is 1. The loader
+(`glint::loader::Library`) requires an explicit absolute path, checks the
+ABI once, never searches system paths and never silently falls back. The
+same geometry rules are available in process through
+`glint::style::CornerRadius::fitted`, `glint::effects::EffectsGeometry::in_process`,
+and the CPU mask/sample helpers.
+
+## Testing
+
+```sh
+cargo test --lib
+cargo build --bin glint-render
+```
+
+Unit tests cover shapes and morphs, scene building, typography, theme
+loading, icons, motion springs, layout, hit testing/focus/input, the
+accessibility tree, the harness, widgets and the shared-library loader. The
+GPU snapshot path is exercised by `glint-render` and requires a hardware
+Vulkan adapter.

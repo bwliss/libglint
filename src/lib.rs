@@ -1,10 +1,10 @@
-//! Copland — Kit's rendering and effects library.
+//! Glint — Material 3 Expressive UI and graphics for Rust (wgpu + Vulkan).
 //!
-//! Copland is the replacement for the scenefx layer that the C mango fork used.
-//! It owns the effect model (rounded corners, borders, shadows, blur and dim),
-//! the CPU masks used for hit-testing and tests, and the GPU shader sources.
-//! The compositor links the `rlib`; external consumers can load
-//! `libcopland.so` through the C ABI in [`ffi`].
+//! Glint owns the scene/renderer, Material 3 Expressive shapes and motion,
+//! typography, icons, themes, widgets, layout, input/focus/hit-testing and
+//! accessibility nodes, along with the shared effects-geometry C ABI used by
+//! KitWM and Bwliss. Desktop apps link the `rlib`; external consumers can
+//! load `libglint.so` through [`loader`] or the C ABI in [`ffi`].
 //!
 //! # Features
 //!
@@ -15,11 +15,11 @@
 //! - `client`: additive safe loader ([`loader::Library`]); only pulls in
 //!   `libloading` and does not enable Smithay.
 //!
-//! Native Bwliss/client consumers must depend on Copland with default features
+//! Native Bwliss/client consumers must depend on Glint with default features
 //! disabled so no compositor or renderer crates are linked:
 //!
 //! ```toml
-//! copland = { path = "../path/to/kit/crates/copland", default-features = false, features = ["client"] }
+//! glint = { path = "../path/to/kit/crates/glint", default-features = false, features = ["client"] }
 //! ```
 //!
 //! # Client shared-library loader
@@ -28,10 +28,10 @@
 //! around the C ABI (`libloading` is only pulled in for that feature):
 //!
 //! ```ignore
-//! use copland::loader::Library;
-//! use copland::CornerRadius;
+//! use glint::loader::Library;
+//! use glint::CornerRadius;
 //!
-//! let lib = Library::load("/absolute/path/to/libcopland.so")?;
+//! let lib = Library::load("/absolute/path/to/libglint.so")?;
 //! assert_eq!(lib.abi_version(), 1);
 //! let fitted = lib.fit_radii(CornerRadius::uniform(40.0), 100.0, 50.0)?;
 //! ```
@@ -50,13 +50,26 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
 
+pub mod effects;
+pub mod a11y;
 pub mod ffi;
+pub mod harness;
+pub mod input;
+pub mod layout;
 #[cfg(feature = "client")]
 pub mod loader;
+pub mod design;
+pub mod icons;
 pub mod mask;
+pub mod motion;
+pub mod render;
 pub mod sdf;
+pub mod shapes;
 pub mod shaders;
 pub mod style;
+pub mod theme;
+pub mod widgets;
+pub mod typography;
 #[cfg(feature = "compositor")]
 pub mod vulkan;
 

@@ -1,4 +1,4 @@
-//! GPU shader sources for the Copland renderer.
+//! GPU shader sources for the Glint renderer.
 //!
 //! These are the niri render-helper shaders, retained verbatim apart from the
 //! attribution header. They are compiled by the compositor with Smithay's

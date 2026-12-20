@@ -1,39 +1,61 @@
 [package]
-name = "copland"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-authors.workspace = true
-repository.workspace = true
-description = "Copland — Kit's rendering and effects library (libcopland.so)"
+name = "glint"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license = "GPL-3.0-or-later"
+authors = ["Kit contributors", "Bwliss contributors"]
+repository = "https://git.buwryy.net/bwliss/libglint"
+description = "Glint — a handy Material 3 Expressive UI and graphics library for Rust using wgpu and Vulkan (libglint.so)"
 
 [lib]
-name = "copland"
+name = "glint"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# Native compositor integration: Smithay DRM/Vulkan rendering (`vulkan` module).
-# Client consumers must disable default features: `default-features = false`.
-default = ["compositor"]
+# Safe shared-library loader and effects-geometry loader for libglint.so.
+default = ["client"]
+client = ["dep:libloading"]
+# Native Wayland compositor integration (Smithay + vendored Vulkan renderer).
 compositor = [
     "dep:smithay",
     "dep:smithay-renderer-vulkan",
     "dep:tracing",
 ]
-# Additive client feature: enables the safe, explicit shared-library loader
-# (`copland::loader::Library`) without pulling in Smithay or the Vulkan
-# renderer. Combine with `default-features = false` for native clients:
-# `copland = { ..., default-features = false, features = ["client"] }`.
-client = ["dep:libloading"]
 
 [dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+cosmic-text = "0.18.2"
+fontdb = "0.23.0"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
 libloading = { version = "0.8.9", optional = true }
-serde.workspace = true
-smithay = { workspace = true, optional = true }
-smithay-renderer-vulkan = { workspace = true, optional = true }
-thiserror.workspace = true
-tracing = { workspace = true, optional = true }
+lyon = "=1.0.19"
+png = "0.17.16"
+pollster = "0.4.0"
+raw-window-handle = "0.6.2"
+resvg = { version = "0.45.1", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+smithay = { git = "https://github.com/Smithay/smithay.git", rev = "54cf9c10fe214066f2e69f43784aafde0d921682", default-features = false, features = [
+    "backend_drm",
+    "backend_egl",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_session_libseat",
+    "backend_udev",
+    "backend_vulkan",
+    "backend_winit",
+    "desktop",
+    "renderer_gl",
+    "renderer_multi",
+    "use_system_lib",
+    "wayland_frontend",
+    "xwayland",
+], optional = true }
+smithay-renderer-vulkan = { path = "third_party/smithay-renderer-vulkan", optional = true }
+thiserror = "2.0"
+tracing = { version = "0.1", optional = true }
+wgpu = { version = "27.0.1", default-features = false, features = ["vulkan", "wgsl", "std"] }
 
-[lints]
-workspace = true
+[patch.crates-io]
+wayland-backend = { path = "third_party/wayland-backend" }
