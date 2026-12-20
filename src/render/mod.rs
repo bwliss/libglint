@@ -265,7 +265,11 @@ impl MaterialRipple {
 pub struct TextItem {
     /// Left edge, or the anchor point for centred/end-aligned text.
     pub x: f32,
-    /// Top of the first line box.
+    /// Top of the first line box. For [`FontFamily::Icons`] items this is
+    /// instead the top of the em box: Material Symbols glyphs are centred
+    /// in the em, and the symbol path places the em box at y with no
+    /// line-height inset (so icon callers pass centre − size/2, not a
+    /// text-vcentred line-box top).
     pub y: f32,
     pub text: String,
     pub size: f32,
@@ -414,6 +418,18 @@ fn shape_item_visible(fill: Rgba, border: Option<(f32, Rgba)>) -> bool {
 /// one alignment rule.
 pub fn text_vcenter(center_y: f32, size: f32) -> f32 {
     crate::layout::centered_text_y(center_y, size)
+}
+
+/// Top-left y for a Material Symbols icon box centred on `center_y`.
+///
+/// [`FontFamily::Icons`] items use the em-box convention: `TextItem.y` is the
+/// top of the square em box, and the material symbol font's outlines are
+/// centred inside its em (Material Symbols has UPEM 960 with symmetric
+/// typographic metrics around the em centre). Icon callers therefore pass
+/// `center_y - size / 2` — including when `size` already includes UI/font
+/// scale — rather than the line-box top returned by [`text_vcenter`].
+pub fn icon_vcenter(center_y: f32, size: f32) -> f32 {
+    crate::layout::centered_icon_y(center_y, size)
 }
 
 /// CPU-tessellates every shape item in scene order into triangle vertices for

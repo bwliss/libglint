@@ -119,8 +119,25 @@ scene.text_icon_axes(
     TextAnchor::Start,
 );
 // Existing callsites stay valid and use the rounded face + default axes:
-scene.text(24.0, 60.0, "folder", 24.0, 500, hex(0xffffff, 1.0), FontFamily::Icons);
+// (y is the top of the icon em box; see the placement convention below.)
+scene.text(24.0, icon_vcenter(72.0, 24.0), "folder", 24.0, 500, hex(0xffffff, 1.0), FontFamily::Icons);
 ```
+
+  **Vertical placement convention:** text families use `TextItem.y` as the
+  top of the text line box (`text_vcenter(center, size)`), while
+  `FontFamily::Icons` follows the em-box convention: `TextItem.y` is the top
+  of the square em box and the Material Symbols glyph is centred inside that
+  em (all three bundled fonts have UPEM 960, ascender +1056, descender -96;
+  their midpoint is 480 = UPEM/2, and nearly every icon's outline is centred
+  there). Centre icons with `glint::render::icon_vcenter(center, size)` or
+  `glint::layout::centered_icon_y(center, size)` (= `center - size / 2`),
+  including when `size` already includes font/UI scale. Do not pass the text
+  line-box top to an Icons item. `Scene::mirrored_y` mirrors icon boxes using
+  `size` and text line boxes using the 1.32 line height. `glint-render` and
+  the built-in widgets follow this convention, and
+  `examples/icon_alignment.rs` renders a side-by-side alignment sheet for
+  all three faces.
+
   Glyph masks are cached in a bounded LRU (`ICON_CACHE_CAPACITY = 512`)
   keyed by codepoint, face, effective FILL/GRAD/opsz/wght bits and pixel size.
   `Renderer::icon_render_stats()` reports requests, hits, misses,

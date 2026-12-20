@@ -189,6 +189,18 @@ pub fn centered_text_y(center_y: f32, size: f32) -> f32 {
     center_y - size * 1.32 * 0.5
 }
 
+/// Top-left y for a square Material Symbols icon box centred on `center_y`.
+///
+/// [`crate::render::FontFamily::Icons`] items use the em-box convention:
+/// `TextItem.y` is the top of the em box, and the bundled Material Symbols
+/// variable fonts centre their glyphs in the em (UPEM 960, ascender 1056 and
+/// descender -96, so the typographic midpoint is 480 = UPEM/2). Pass
+/// `center_y - size / 2` rather than the line-box top from
+/// [`centered_text_y`]; `size` must already include any UI/font scaling.
+pub fn centered_icon_y(center_y: f32, size: f32) -> f32 {
+    center_y - size * 0.5
+}
+
 /// Splits `area` into two responsive columns when both minimum widths fit;
 /// otherwise returns a single full-width column. Returns `(columns, stacked)`.
 pub fn responsive_columns(
@@ -299,6 +311,7 @@ mod tests {
         assert!(!c.fits_two_columns(60.0, 60.0, 10.0));
         assert!((estimate_text_width("Hello", 10.0) - 28.0).abs() < 1e-5);
         assert!((centered_text_y(100.0, 20.0) - (100.0 - 13.2)).abs() < 1e-5);
+        assert!((centered_icon_y(100.0, 20.0) - 90.0).abs() < 1e-5);
     }
 
     #[test]

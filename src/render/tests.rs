@@ -668,5 +668,41 @@ fn icon_render_stats_hit_rate_is_bounded() {
     stats.hits = 7;
     stats.misses = 3;
     assert!((stats.hit_rate() - 0.7).abs() < 1e-6);
+#[test]
+fn icon_vcenter_and_mirrored_y_use_em_box() {
+    assert_eq!(icon_vcenter(50.0, 20.0), 40.0);
+    let mut icons = Scene::new(hex(0x000000, 0.0));
+    icons.text_icon(
+        10.0,
+        icon_vcenter(30.0, 24.0),
+        "check",
+        24.0,
+        500,
+        hex(0xffffff, 1.0),
+        crate::icons::IconVariant::Rounded,
+        0.0,
+        TextAnchor::Start,
+    );
+    assert_eq!(icons.texts[0].y, 18.0);
+    let mirrored = icons.clone().mirrored_y(100.0);
+    assert_eq!(mirrored.texts[0].y, 58.0);
+    assert!((mirrored.texts[0].y + mirrored.texts[0].size * 0.5 - 70.0).abs() < 1e-4);
+
+    // Regular text keeps the 1.32 line-box mirroring convention.
+    let mut text = Scene::new(hex(0x000000, 0.0));
+    text.text(
+        10.0,
+        text_vcenter(30.0, 20.0),
+        "label",
+        20.0,
+        400,
+        hex(0xffffff, 1.0),
+        FontFamily::Sans,
+    );
+    let mirrored_text = text.mirrored_y(100.0);
+    let expected_top = 100.0 - text_vcenter(30.0, 20.0) - line_height(20.0);
+    assert!((mirrored_text.texts[0].y - expected_top).abs() < 1e-4);
+}
+
 }
 

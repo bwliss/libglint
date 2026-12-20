@@ -830,7 +830,12 @@ impl Gpu {
                                 TextAnchor::Center => size * 0.5,
                                 TextAnchor::End => size,
                             };
-                        let y = item.y * scale + size * (LINE_HEIGHT_FACTOR - 1.0) * 0.5;
+                        // Icons-family y is the em-box top (see TextItem):
+                        // Material Symbols glyphs are centred in the em,
+                        // so the instance box sits at y with no line-height
+                        // inset. Text families keep the line-box convention
+                        // via cosmic-text shaping below.
+                        let y = item.y * scale;
                         frame.glyphs.push(GlyphInstance {
                             rect: [x, y, size, size],
                             uv: entry.uv,

@@ -15,8 +15,8 @@ use glint::harness::Harness;
 use glint::icons::{IconAsset, IconCache, IconVariant};
 use glint::input::{HitTarget, Key, Modifiers, PointerButton, UiEvent, UiInput};
 use glint::layout::{
-    centered_text_y, column, estimate_text_width, flex_row, row, space_between_column, wrap_row,
-    Constraints, Insets, Size,
+    centered_text_y, centered_icon_y, column, estimate_text_width, flex_row, row,
+    space_between_column, wrap_row, Constraints, Insets, Size,
 };
 use glint::motion::{MotionRole, Spring};
 use glint::render::{FontFamily, Rect, Scene, TextAnchor};
@@ -468,7 +468,7 @@ impl Demo {
         } else {
             scene.text(
                 layout.icon_row.x,
-                centered_text_y(icon_center_y, icon_size),
+                centered_icon_y(icon_center_y, icon_size),
                 "folder",
                 icon_size,
                 500,
@@ -613,7 +613,7 @@ impl Demo {
             let icon = (24.0 * sf).clamp(20.0, 28.0);
             scene.text(
                 callout.x + 14.0 * sf,
-                centered_text_y(callout.cy(), icon),
+                centered_icon_y(callout.cy(), icon),
                 "palette",
                 icon,
                 500,
@@ -773,7 +773,7 @@ impl Demo {
         } else {
             scene.text_anchored(
                 tile.cx(),
-                centered_text_y(icon_center_y, icon_size),
+                centered_icon_y(icon_center_y, icon_size),
                 symbol,
                 icon_size,
                 500,

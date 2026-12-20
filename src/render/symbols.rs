@@ -363,4 +363,62 @@ mod tests {
             assert!(face.weight.0 <= 400);
         }
     }
+    fn ink_rows(mask: &[u8], size: u32) -> Option<(u32, u32)> {
+        let mut min_row = None;
+        let mut max_row = None;
+        for row in 0..size {
+            let start = (row * size) as usize;
+            let end = start + size as usize;
+            if mask[start..end].iter().any(|&alpha| alpha >= 128) {
+                min_row.get_or_insert(row);
+                max_row = Some(row);
+            }
+        }
+        Some((min_row?, max_row?))
+    }
+
+    #[test]
+    fn bundled_font_metrics_center_the_em_box_in_all_faces() {
+        use cosmic_text::skrifa::instance::{LocationRef, Size as MetricSize};
+        for variant in IconVariant::ALL {
+            let font = FontRef::from_index(variant.font_bytes(), 0).expect("font");
+            let metrics = font.metrics(MetricSize::unscaled(), LocationRef::default());
+            assert_eq!(metrics.units_per_em, 960u16, "{variant:?} UPEM");
+            assert!((metrics.ascent - 1056.0).abs() < 1e-4, "{variant:?} ascent {}", metrics.ascent);
+            assert!((metrics.descent + 96.0).abs() < 1e-4, "{variant:?} descent {}", metrics.descent);
+            let midpoint = (metrics.ascent + metrics.descent) * 0.5;
+            let em_midpoint = f32::from(metrics.units_per_em) * 0.5;
+            assert!(
+                (midpoint - em_midpoint).abs() < 1e-4,
+                "{variant:?} typographic midpoint {midpoint} != em midpoint {em_midpoint}"
+            );
+        }
+    }
+
+    #[test]
+    fn symmetric_icons_rasterize_centred_in_the_em_box_for_all_faces() {
+        let names = ["save", "close", "check", "folder", "rectangle", "circle", "palette", "battery_full"];
+        for variant in IconVariant::ALL {
+            for name in names {
+                for (size, axes) in [
+                    (24u32, IconAxes::default()),
+                    (48, IconAxes { fill: 1.0, ..IconAxes::default() }),
+                    (64, IconAxes { weight: Some(700), ..IconAxes::default() }),
+                    (48, IconAxes { opsz: Some(ICON_OPSZ_MIN), ..IconAxes::default() }),
+                    (48, IconAxes { opsz: Some(ICON_OPSZ_MAX), ..IconAxes::default() }),
+                ] {
+                    let mask = render_axes(name, variant, axes, size);
+                    let (top, bottom) = ink_rows(&mask, size)
+                        .unwrap_or_else(|| panic!("{variant:?} {name} rendered empty"));
+                    let center = (top as f32 + bottom as f32 + 1.0) * 0.5;
+                    let expected = size as f32 * 0.5;
+                    assert!(
+                        (center - expected).abs() <= 1.0,
+                        "{variant:?} {name} at {size}: ink center {center} vs em box center {expected}"
+                    );
+                }
+            }
+        }
+    }
+
 }

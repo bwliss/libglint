@@ -9,7 +9,7 @@ use crate::design::{
     lerp, SHAPE_L, SHAPE_XL, STATE_DISABLED, STATE_FOCUS, STATE_HOVER, STATE_PRESSED,
 };
 use crate::render::{
-    text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
+    icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
 };
 use crate::theme::{Rgb, ThemePalette};
 use crate::typography::TypeRole;
@@ -204,7 +204,7 @@ pub fn icon_button(
     let size = role_size(TypeRole::TitleLarge, type_scale) * 1.15;
     scene.text_anchored(
         rect.cx(),
-        text_vcenter(rect.cy(), size),
+        icon_vcenter(rect.cy(), size),
         icon,
         size,
         TypeRole::TitleLarge.weight(),
@@ -255,7 +255,7 @@ pub fn chip(
         let icon_x = rect.x + 14.0;
         scene.text_anchored(
             icon_x + icon_size * 0.5,
-            text_vcenter(rect.cy(), icon_size),
+            icon_vcenter(rect.cy(), icon_size),
             icon,
             icon_size,
             TypeRole::LabelLarge.weight(),
@@ -491,4 +491,57 @@ mod tests {
         assert!(high.rects.len() > flat.rects.len() + 3);
         assert_ne!(flat.rects.last().unwrap().fill, high.rects.last().unwrap().fill);
     }
+    #[test]
+    fn icon_widgets_center_on_controls_at_every_type_scale() {
+        let theme = theme();
+        for scale in [0.75_f32, 0.95, 1.15, 1.35] {
+            let rect = Rect::new(10.0, 20.0, 160.0, 48.0);
+            let mut button_scene = Scene::new(hex(0, 0.0));
+            icon_button(
+                &mut button_scene,
+                rect,
+                "wifi",
+                &theme,
+                ControlState::default(),
+                scale,
+            );
+            let icon = button_scene.texts.last().unwrap();
+            assert_eq!(icon.family, FontFamily::Icons);
+            assert!(
+                (icon.y + icon.size * 0.5 - rect.cy()).abs() < 1e-4,
+                "icon_button off center at scale {scale}"
+            );
+
+            let mut chip_scene = Scene::new(hex(0, 0.0));
+            chip(
+                &mut chip_scene,
+                rect,
+                "Connected",
+                Some("wifi"),
+                false,
+                &theme,
+                ControlState::default(),
+                scale,
+            );
+            let icon = chip_scene
+                .texts
+                .iter()
+                .find(|item| item.family == FontFamily::Icons)
+                .expect("chip leading icon");
+            assert!(
+                (icon.y + icon.size * 0.5 - rect.cy()).abs() < 1e-4,
+                "chip icon off center at scale {scale}"
+            );
+            let label = chip_scene
+                .texts
+                .iter()
+                .find(|item| item.family == FontFamily::Sans)
+                .expect("chip label");
+            assert!(
+                (label.y + crate::render::line_height(label.size) * 0.5 - rect.cy()).abs() < 1e-4,
+                "chip label off center at scale {scale}"
+            );
+        }
+    }
+
 }

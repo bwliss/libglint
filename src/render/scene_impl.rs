@@ -34,7 +34,12 @@ impl Scene {
             mark.y = height - mark.y - mark.height;
         }
         for text in &mut self.texts {
-            text.y = height - text.y - line_height(text.size);
+            let box_height = if text.family == FontFamily::Icons {
+                text.size
+            } else {
+                line_height(text.size)
+            };
+            text.y = height - text.y - box_height;
         }
         self
     }
@@ -728,6 +733,10 @@ impl Scene {
     }
 
     /// Draws a Material Symbols icon with explicit face, fill and anchor.
+    ///
+    /// `y` follows the Icons-family em-box convention (top of the square icon
+    /// box, not a text line-box top); use [`crate::render::icon_vcenter`] or
+    /// [`crate::layout::centered_icon_y`] to centre it on a point.
     #[allow(clippy::too_many_arguments)]
     pub fn text_icon(
         &mut self,
@@ -746,7 +755,8 @@ impl Scene {
     }
 
     /// Draws a Material Symbols icon with explicit face, full variable axes and
-    /// anchor. `axes.weight: None` uses `weight`; `axes.opsz: None` follows the
+    /// anchor. `y` is the em-box top (use [`crate::render::icon_vcenter`]);
+    /// `axes.weight: None` uses `weight`; `axes.opsz: None` follows the
     /// rendered pixel size.
     #[allow(clippy::too_many_arguments)]
     pub fn text_icon_axes(
