@@ -53,7 +53,7 @@ pub(super) struct Gpu {
     atlas_bind_group: wgpu::BindGroup,
     atlas_alloc: AtlasAlloc,
     glyph_cache: HashMap<cosmic_text::CacheKey, AtlasGlyph>,
-    symbol_cache: HashMap<(&'static str, u32), AtlasGlyph>,
+    symbol_cache: HashMap<symbols::SymbolKey, AtlasGlyph>,
     pub(super) shaped_cache: TextShapeCache,
     image_atlas_texture: wgpu::Texture,
     image_atlas_bind_group: wgpu::BindGroup,
@@ -681,16 +681,26 @@ impl Gpu {
                 let size = (item.size * scale).max(1.0);
                 let color = transform(item.color);
                 if item.family == FontFamily::Icons {
-                    if let Some(paths) = symbols::path(&item.text) {
-                        let path = paths[usize::from(item.symbol_filled)].as_str();
-                        let key = (path, size.ceil().clamp(1.0, 256.0) as u32);
+                    if let Some(codepoint) = symbols::codepoint(&item.text) {
+                        let fill = item
+                            .icon_fill
+                            .unwrap_or(if item.symbol_filled { 1.0 } else { 0.0 })
+                            .clamp(0.0, 1.0);
+                        let size_px = size.ceil().clamp(1.0, 256.0) as u32;
+                        let key = symbols::SymbolKey {
+                            codepoint,
+                            variant: item.icon_variant,
+                            fill: (fill * 1000.0).round() as u16,
+                            weight: item.weight.clamp(1, 1000),
+                            size: size_px,
+                        };
                         let entry = if let Some(entry) = self.symbol_cache.get(&key) {
                             *entry
                         } else {
-                            let Some(mask) = symbols::mask(path, key.1) else {
+                            let Some(mask) = symbols::mask(key) else {
                                 continue;
                             };
-                            match self.upload_glyph_mask(key.1, key.1, 0, 0, &mask) {
+                            match self.upload_glyph_mask(key.size, key.size, 0, 0, &mask) {
                                 GlyphRaster::Ready(entry) => {
                                     self.symbol_cache.insert(key, entry);
                                     entry
@@ -723,7 +733,7 @@ impl Gpu {
                     }
                 }
                 let family = match item.family {
-                    FontFamily::Icons => Family::Name("Material Symbols Rounded"),
+                    FontFamily::Icons => Family::Name(item.icon_variant.family_name()),
                     FontFamily::Display if sans_family.is_some() => {
                         Family::Name(sans_family.as_deref().unwrap())
                     }

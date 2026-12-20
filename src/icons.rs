@@ -33,6 +33,61 @@ const MAX_THEME_DEPTH: usize = 32;
 const MAX_THEME_DIRECTORIES: usize = 2048;
 const MAX_NAME_LEN: usize = 1024;
 
+
+/// Material Symbols font face used for [`crate::render::FontFamily::Icons`].
+///
+/// All three official Google Material Symbols variable fonts are bundled;
+/// weight (`wght`), fill (`FILL`), grade (`GRAD`) and optical size (`opsz`)
+/// axes are applied when rendering icon glyphs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum IconVariant {
+    Outlined,
+    #[default]
+    Rounded,
+    Sharp,
+}
+
+impl IconVariant {
+    /// All bundled Material Symbols faces.
+    pub const ALL: [Self; 3] = [Self::Outlined, Self::Rounded, Self::Sharp];
+
+    /// Stable lowercase variant name.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Outlined => "outlined",
+            Self::Rounded => "rounded",
+            Self::Sharp => "sharp",
+        }
+    }
+
+    /// Font family name inside the bundled Material Symbols variable font.
+    pub const fn family_name(self) -> &'static str {
+        match self {
+            Self::Outlined => "Material Symbols Outlined",
+            Self::Rounded => "Material Symbols Rounded",
+            Self::Sharp => "Material Symbols Sharp",
+        }
+    }
+
+    /// Bundled source filename.
+    pub const fn file_name(self) -> &'static str {
+        match self {
+            Self::Outlined => "MaterialSymbolsOutlined.ttf",
+            Self::Rounded => "MaterialSymbolsRounded.ttf",
+            Self::Sharp => "MaterialSymbolsSharp.ttf",
+        }
+    }
+
+    /// Embedded official Google Material Symbols variable font bytes.
+    pub fn font_bytes(self) -> &'static [u8] {
+        match self {
+            Self::Outlined => include_bytes!("../assets/fonts/MaterialSymbolsOutlined.ttf"),
+            Self::Rounded => include_bytes!("../assets/fonts/MaterialSymbolsRounded.ttf"),
+            Self::Sharp => include_bytes!("../assets/fonts/MaterialSymbolsSharp.ttf"),
+        }
+    }
+}
+
 /// A normalized icon lookup: a freedesktop icon name (or absolute icon path)
 /// and the desired square output size in physical pixels.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

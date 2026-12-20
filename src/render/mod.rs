@@ -12,7 +12,7 @@ use cosmic_text::{
 };
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-use crate::icons::{IconAsset, IconKey};
+use crate::icons::{IconAsset, IconKey, IconVariant};
 use crate::shapes::{self, MaterialShape, ShapeGeometry, ShapeStyle};
 
 use crate::effects::{EffectsError, EffectsGeometry};
@@ -40,12 +40,6 @@ const MARK_TEX_SIZE: u32 = 512;
 const COMPACT_TEX_W: u32 = 440;
 const COMPACT_TEX_H: u32 = 520;
 const COMPACT_ASPECT: f32 = 220.0 / 260.0;
-const ICON_FONT_PATHS: &[&str] = &[
-    "/usr/share/fonts/ttf-material-symbols-variable/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf",
-    "/usr/share/fonts/truetype/material-symbols/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf",
-    "/usr/share/fonts/TTF/MaterialSymbolsRounded-VF.ttf",
-    "/usr/share/fonts/ttf-material-symbols-variable/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf",
-];
 
 #[derive(Debug, Clone)]
 pub struct RenderError(pub String);
@@ -250,6 +244,10 @@ pub struct TextItem {
     /// When set, the text wraps at this width (logical pixels).
     pub max_width: Option<f32>,
     pub symbol_filled: bool,
+    /// Material Symbols face for [`FontFamily::Icons`] items.
+    pub icon_variant: IconVariant,
+    /// Optional Material Symbols FILL axis value in `0..=1` (overrides `symbol_filled`).
+    pub icon_fill: Option<f32>,
     /// Lucid `LText.tabular`: enable `tnum` on the sans family.
     pub tabular: bool,
     /// Explicit Lucid letter spacing (em); `None` uses the role-size
@@ -563,15 +561,14 @@ struct Fonts {
 
 impl Fonts {
     fn new() -> Self {
-        let mut sources = Vec::with_capacity(4 + ICON_FONT_PATHS.len());
+        let mut sources = Vec::with_capacity(4 + IconVariant::ALL.len());
         for bytes in [BUNDLED_UI, BUNDLED_DISPLAY, BUNDLED_MONO, BUNDLED_SANS] {
             sources.push(fontdb::Source::Binary(std::sync::Arc::new(bytes.to_vec())));
         }
-        for path in ICON_FONT_PATHS {
-            let path = std::path::Path::new(path);
-            if path.is_file() {
-                sources.push(fontdb::Source::File(path.to_path_buf()));
-            }
+        for variant in IconVariant::ALL {
+            sources.push(fontdb::Source::Binary(std::sync::Arc::new(
+                variant.font_bytes().to_vec(),
+            )));
         }
         let mut system = FontSystem::new_with_fonts(sources);
         system.db_mut().load_system_fonts();
@@ -595,7 +592,10 @@ impl Fonts {
                 if name.eq_ignore_ascii_case("Google Sans Code") {
                     has_mono = true;
                 }
-                if name.eq_ignore_ascii_case("Material Symbols Rounded") {
+                if IconVariant::ALL
+                    .iter()
+                    .any(|variant| name.eq_ignore_ascii_case(variant.family_name()))
+                {
                     has_icons = true;
                 }
             }

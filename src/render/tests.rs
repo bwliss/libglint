@@ -595,3 +595,31 @@ use super::gpu::rasterize_mark;
         });
         assert!(build_shape_vertices(&hidden.shapes, 1.0, false).is_empty());
     }
+#[test]
+fn icon_scene_builder_sets_variant_and_fill() {
+    let mut scene = Scene::new(hex(0x000000, 0.0));
+    scene.text_icon(
+        10.0,
+        20.0,
+        "wifi",
+        24.0,
+        600,
+        hex(0xffffff, 1.0),
+        crate::icons::IconVariant::Sharp,
+        1.0,
+        TextAnchor::Center,
+    );
+    scene.text_anchored(0.0, 0.0, "home", 24.0, 400, hex(0xffffff, 1.0), FontFamily::Icons, TextAnchor::Start)
+        .icon_variant(crate::icons::IconVariant::Outlined)
+        .icon_fill(0.25);
+    assert_eq!(scene.texts[0].family, FontFamily::Icons);
+    assert_eq!(scene.texts[0].icon_variant, crate::icons::IconVariant::Sharp);
+    assert_eq!(scene.texts[0].icon_fill, Some(1.0));
+    assert_eq!(scene.texts[1].icon_variant, crate::icons::IconVariant::Outlined);
+    assert_eq!(scene.texts[1].icon_fill, Some(0.25));
+    let mut combined = Scene::new(hex(0x000000, 0.0));
+    combined.append_transformed(&scene, (5.0, 5.0), 1.0);
+    assert_eq!(combined.texts[0].icon_variant, crate::icons::IconVariant::Sharp);
+    assert_eq!(combined.texts[1].icon_fill, Some(0.25));
+}
+

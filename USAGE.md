@@ -21,8 +21,11 @@ glint = { path = "../libglint", default-features = false, features = ["client"] 
 - Minimum Rust version: 1.89.
 
 Glint bundles Google Sans Flex, Google Sans Code, Fredoka and Figtree plus
-the Material Symbols path data used by `FontFamily::Icons`. System fonts and
-freedesktop icons are additionally discovered at runtime.
+the three official Google Material Symbols variable fonts (Outlined, Rounded
+and Sharp) and their authoritative `.codepoints` metadata. System fonts and
+freedesktop icons are additionally discovered at runtime. See
+`assets/fonts/MaterialSymbols-ATTRIBUTION.md` for upstream commit, checksums
+and Apache-2.0 attribution.
 
 ## Draw a surface
 
@@ -87,8 +90,28 @@ update shaping for all subsequent frames.
   mono faces with `Renderer::set_font_family` / `set_mono_family`.
 - Icons: `glint::icons::IconCache` resolves freedesktop icons from themes
   (SVG and PNG) and returns cached `Arc<IconAsset>` values for
-  `Scene::image` / `Scene::image_rounded`. Material symbol glyphs such as
-  `"wifi"` and `"volume_up"` draw through `FontFamily::Icons` in `Scene::text`.
+  `Scene::image` / `Scene::image_rounded`. Material Symbols glyphs such as
+  `"wifi"`, `"volume_up"` and `"battery_full"` draw through
+  `FontFamily::Icons` in `Scene::text`. Icons are rendered from the bundled
+  variable TTFs via Skrifa outlines, using the authoritative name → codepoint
+  table and all four variable axes (`FILL`, `GRAD`, `opsz`, `wght`).
+  Existing `Scene::text` callsites default to `IconVariant::Rounded`;
+  `glint::icons::IconVariant::{Outlined, Rounded, Sharp}` selects a face and
+  `Scene::icon_variant`, `Scene::icon_fill` (0..=1) and `Scene::text_icon`
+  expose explicit selection while `TextItem::symbol_filled` remains supported
+  as the boolean fill shortcut. The glyph is cached by codepoint, face,
+  fill, weight and pixel size.
+```rust
+use glint::icons::IconVariant;
+use glint::render::{hex, FontFamily, Scene, TextAnchor};
+
+scene.text_icon(
+    24.0, 24.0, "wifi", 24.0, 600, hex(0xffffff, 1.0),
+    IconVariant::Sharp, 1.0, TextAnchor::Start,
+);
+// Existing callsites stay valid and use the rounded face:
+scene.text(24.0, 60.0, "folder", 24.0, 500, hex(0xffffff, 1.0), FontFamily::Icons);
+```
 - Themes: `ThemePalette` carries the Material color roles and loads/merges
   matugen role files (`ThemePalette::load`, `overlay`, `from_roles` style
   overlays). `glint::design` exposes shape radii, state-layer opacities,
@@ -192,8 +215,9 @@ harness.capture_png(&mut renderer, |interaction| build_scene(interaction), "stat
 ```
 
 A complete runnable surface is in `src/bin/glint-render.rs`. It renders a
-real card with typography, Material icon glyphs, a freedesktop icon, a
-spring-driven shape morph, switch, slider, chips and buttons. Replay inputs
+real card with typography, Material icon glyphs from all three faces
+(Outlined, Rounded, Sharp), a freedesktop icon, a spring-driven shape morph,
+switch, slider, chips and buttons. Replay inputs
 from the command line and capture PNG snapshots:
 
 ```sh

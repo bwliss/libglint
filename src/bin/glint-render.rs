@@ -12,7 +12,7 @@ use std::sync::Arc;
 use glint::a11y::Role;
 use glint::design::spatial;
 use glint::harness::Harness;
-use glint::icons::{IconAsset, IconCache};
+use glint::icons::{IconAsset, IconCache, IconVariant};
 use glint::input::{HitTarget, Key, Modifiers, PointerButton, UiEvent, UiInput};
 use glint::layout::{
     centered_text_y, column, estimate_text_width, flex_row, row, space_between_column, wrap_row,
@@ -618,6 +618,7 @@ impl Demo {
                 widgets::rgba(theme.on_secondary_container, 1.0),
                 FontFamily::Icons,
             );
+            scene.icon_variant(IconVariant::Sharp).icon_fill(1.0);
             let text_x = callout.x + 14.0 * sf + icon + 10.0 * sf;
             scene.text(
                 text_x,
@@ -679,6 +680,7 @@ impl Demo {
             theme,
             state_for(interaction, "tile-wifi"),
             type_scale,
+            IconVariant::Outlined,
         );
         self.draw_icon_tile(
             &mut scene,
@@ -689,6 +691,7 @@ impl Demo {
             theme,
             state_for(interaction, "tile-sound"),
             type_scale,
+            IconVariant::Sharp,
         );
         self.draw_icon_tile(
             &mut scene,
@@ -699,6 +702,7 @@ impl Demo {
             theme,
             state_for(interaction, "tile-files"),
             type_scale,
+            IconVariant::Rounded,
         );
 
         scene
@@ -715,6 +719,7 @@ impl Demo {
         theme: &ThemePalette,
         state: ControlState,
         type_scale: f32,
+        variant: IconVariant,
     ) {
         let sf = type_scale / DEFAULT_TYPE_SCALE;
         let background = if state.pressed {
@@ -770,6 +775,7 @@ impl Demo {
                 FontFamily::Icons,
                 TextAnchor::Center,
             );
+            scene.icon_variant(variant);
         }
         scene.text_anchored(
             tile.cx(),

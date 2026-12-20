@@ -569,6 +569,8 @@ impl Scene {
             anchor: TextAnchor::Start,
             max_width: None,
             symbol_filled: false,
+            icon_variant: IconVariant::Rounded,
+            icon_fill: None,
             tabular: false,
             tracking_em: None,
         });
@@ -618,10 +620,47 @@ impl Scene {
             anchor,
             max_width: None,
             symbol_filled: false,
+            icon_variant: IconVariant::Rounded,
+            icon_fill: None,
             tabular,
             tracking_em,
         });
         self
+    }
+
+    /// Sets the Material Symbols face on the most recently added text item.
+    pub fn icon_variant(&mut self, variant: IconVariant) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.icon_variant = variant;
+        }
+        self
+    }
+
+    /// Sets the Material Symbols FILL axis (`0..=1`) on the most recent text
+    /// item, overriding `symbol_filled`.
+    pub fn icon_fill(&mut self, fill: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.icon_fill = Some(if fill.is_finite() { fill.clamp(0.0, 1.0) } else { 0.0 });
+        }
+        self
+    }
+
+    /// Draws a Material Symbols icon with explicit face, fill and anchor.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_icon(
+        &mut self,
+        x: f32,
+        y: f32,
+        icon: impl Into<String>,
+        size: f32,
+        weight: u16,
+        color: Rgba,
+        variant: IconVariant,
+        fill: f32,
+        anchor: TextAnchor,
+    ) -> &mut Self {
+        self.text_anchored(x, y, icon, size, weight, color, FontFamily::Icons, anchor);
+        self.icon_variant(variant).icon_fill(fill)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -646,6 +685,8 @@ impl Scene {
             anchor: TextAnchor::Start,
             max_width: Some(max_width),
             symbol_filled: false,
+            icon_variant: IconVariant::Rounded,
+            icon_fill: None,
             tabular: false,
             tracking_em: None,
         });
@@ -754,6 +795,8 @@ impl Scene {
                 anchor: text.anchor,
                 max_width: text.max_width,
                 symbol_filled: text.symbol_filled,
+                icon_variant: text.icon_variant,
+                icon_fill: text.icon_fill,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
             });
@@ -885,6 +928,8 @@ impl Scene {
                 anchor: text.anchor,
                 max_width: text.max_width.map(|width| width * scale),
                 symbol_filled: text.symbol_filled,
+                icon_variant: text.icon_variant,
+                icon_fill: text.icon_fill,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
             });
