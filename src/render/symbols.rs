@@ -1,5 +1,5 @@
 //! Rasterizes Lucid's Material Symbols into glyph atlas masks.
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

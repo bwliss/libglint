@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Shared horizontal slider geometry for settings, levels and media.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};

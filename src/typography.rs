@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Lucid typography parity: the `Theme.qml` type-role scale and the
 //! `lucidui/LText.qml` shaping rules, as pure functions shared by the
 //! renderer (bin crate) and `look` (this library crate).

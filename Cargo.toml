@@ -3,8 +3,8 @@ name = "glint"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
-license = "GPL-3.0-or-later"
-authors = ["Kit contributors", "Bwliss contributors"]
+license = "Apache-2.0 AND GPL-3.0-or-later"
+authors = ["buwryy <hello@buwryy.net>"]
 repository = "https://git.buwryy.net/bwliss/libglint"
 description = "Glint — a handy Material 3 Expressive UI and graphics library for Rust using wgpu and Vulkan (libglint.so)"
 

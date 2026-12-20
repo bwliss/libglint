@@ -1,24 +1,34 @@
 # Notices
 
-Kit is licensed under GPL-3.0-or-later. It contains code adapted from:
+Copyright (c) 2026 buwryy
 
-## Smithay
+libglint's original code is licensed under the Apache License 2.0 (see
+`LICENSE`) — except for the GPL-3.0-or-later components listed below,
+which keep their original license and copyright notices. The
+`Cargo.toml` SPDX expression records this as
+`Apache-2.0 AND GPL-3.0-or-later`. No third-party code is relicensed by
+this repository, and buwryy does not claim ownership of it.
 
-The initial compositor skeleton (`crates/kitwm/src/{main,state,input,winit}.rs`,
-`handlers/`, `grabs/`) is adapted from Smithay's `smallvil` example.
+## GPL-3.0-or-later components (not Apache-2.0)
 
-Copyright (c) Smithay contributors. Licensed under the MIT license.
-Source: https://github.com/Smithay/smithay
-
-## niri
-
-The render-helper shaders in `src/shaders/` are adapted from
-niri. Future render elements and damage/effect infrastructure will also be
-adapted from niri.
+The niri render-helper shaders in `src/shaders/`
+(`rounding_alpha.frag`, `shadow.frag`, `border.frag`, `blur_down.frag`,
+`blur_up.frag`, `texture.vert`) are retained verbatim from niri apart
+from their attribution header, and are embedded by `src/shaders.rs`.
+Their per-file headers are preserved in place.
 
 Copyright (c) 2024-2026 Ivan Molodetskikh and niri contributors.
-Licensed under GPL-3.0-or-later.
+Licensed under GPL-3.0-or-later (see `LICENSE-GPL-3.0`).
 Source: https://github.com/YaLTeR/niri
+
+Files carrying an existing `SPDX-License-Identifier: GPL-3.0-or-later`
+header (for example `src/effects.rs`, `src/widgets.rs`, `src/layout.rs`)
+also remain under GPL-3.0-or-later until audited file by file; README
+credits note that effect shaders and geometry derive in part from
+niri-adapted Kit/Copland work. Apache-2.0 code may be combined into a
+GPL-3.0-or-later work, but GPL-3.0 code must not be redistributed under
+Apache-2.0 terms: distributors of the combined library must honor
+GPL-3.0-or-later for these components.
 
 ## scenefx
 
@@ -28,27 +38,36 @@ Copyright (c) 2017, 2018 Drew DeVault; Copyright (c) 2014 Jari Vetoniemi;
 Copyright (c) scenefx contributors. Licensed under the MIT license.
 Source: https://github.com/wlrfx/scenefx
 
-## smithay-renderer-vulkan
+## AndroidX Material shapes
 
-`third_party/smithay-renderer-vulkan` is a vendored copy of
-smithay-renderer-vulkan 0.1.2, adapted to the pinned Smithay revision.
+`src/shapes.rs` and `src/shapes/` are a Rust port of AndroidX
+`androidx.graphics.shapes` (and Material 3 shape definitions from the
+same upstream commit). Those files already carry
+`SPDX-License-Identifier: Apache-2.0` headers and remain under the
+Apache License 2.0.
 
-Copyright (c) 123llyrr, Clarion contributors, Smithay contributors.
-Licensed under MIT OR Apache-2.0.
-Source: https://github.com/123llyrr/smithay-renderer-vulkan
+## Vendored third-party code
 
-## mango
+- `third_party/smithay-renderer-vulkan/` — vendored copy of
+  smithay-renderer-vulkan 0.1.2, adapted to the pinned Smithay revision
+  (see its `PATCHES.md`). Copyright (c) 123llyrr, Clarion contributors,
+  Smithay contributors. Licensed under MIT OR Apache-2.0; its own
+  `LICENSE-MIT` and `LICENSE-APACHE` are retained in place.
+  Source: https://github.com/123llyrr/smithay-renderer-vulkan
 
-Configuration syntax, IPC commands and window-management semantics are ported
-from the mango compositor and the `mangofx-hyprlandish-fork`.
+- `third_party/wayland-backend/` — vendored wayland-backend.
+  Copyright (c) 2015 Elinor Berger. Licensed under the MIT license; its
+  `LICENSE.txt` is retained in place.
 
-Copyright (c) mango contributors. Licensed under GPL-3.0.
-Source: https://github.com/mangowm/mango
+Smithay itself is used only as an external crate dependency (pinned
+git revision in `Cargo.toml`); it is MIT-licensed upstream and is not
+vendored here.
 
+## Fonts and symbols
 
-## Fonts
-
-The embedded copies of Google Sans Flex, Roboto Flex, Google Sans Code and
-Plus Jakarta Sans are licensed under the SIL Open Font License 1.1. Material
-Symbols Rounded is licensed under the Apache License 2.0. The full licence
-texts and source details are in `crates/kitwm/assets/fonts/`.
+- The bundled copies of Google Sans Flex, Google Sans Code, Fredoka and
+  Figtree in `assets/fonts/` are licensed under the SIL Open Font
+  License 1.1; the full license texts are in `assets/fonts/`.
+- Material Symbols path data in `assets/symbols/` is from Google
+  Material Symbols, licensed under the Apache License 2.0; see
+  `assets/symbols/LICENSE` and `assets/symbols/NOTICE`.

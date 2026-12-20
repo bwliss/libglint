@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! wgpu GPU resources, pipeline creation and frame rendering.
 
 use super::*;

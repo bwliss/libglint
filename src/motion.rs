@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Material 3 Expressive motion tokens and spring integration.
 
 use std::env;

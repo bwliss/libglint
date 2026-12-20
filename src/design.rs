@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Shared Material 3 Expressive design tokens and motion helpers.
 
 use crate::motion::{self, MotionRole, MotionScheme, Spring};

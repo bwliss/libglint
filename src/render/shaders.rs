@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! WGSL shaders used by the wgpu pipelines.
 
 pub(super) const SHAPE_WGSL: &str = r#"

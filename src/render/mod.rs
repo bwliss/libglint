@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Hardware-Vulkan wgpu UI renderer shared by the bar and Configure System.
 
 use std::collections::HashMap;

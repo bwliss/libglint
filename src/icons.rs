@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Native freedesktop icon resolution, SVG/PNG rasterization and bounded cache.
 
 use std::collections::{HashMap, HashSet, VecDeque};
