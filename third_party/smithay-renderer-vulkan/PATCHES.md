@@ -12,9 +12,9 @@ Changes against the published crate:
    (pinned Smithay git revision, calloop 0.14.5).
 2. `src/native.rs` — implement the newer `Frame::output_size` required by the
    pinned Smithay `Frame` trait.
-3. `src/wsi.rs` — `present_from` takes `&dyn Window`; winit 0.31-beta exposes
-   `Window` as a trait rather than a struct, and Kit passes the trait object
-   owned by Smithay's winit backend.
+3. `src/wsi.rs` — `present()` owns swapchain presentation without depending
+   on winit's `Window` trait; host windows only supply raw handles through
+   `VulkanSurfaceHandle`. KitWM's primary nested backend now uses SDL3.
 
 Everything else is upstream. Re-run `cargo test -p smithay-renderer-vulkan`
 after any Smithay bump; 141 unit tests pass on the pinned revision (33

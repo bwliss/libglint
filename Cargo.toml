@@ -44,7 +44,6 @@ smithay = { git = "https://github.com/Smithay/smithay.git", rev = "54cf9c10fe214
     "backend_session_libseat",
     "backend_udev",
     "backend_vulkan",
-    "backend_winit",
     "desktop",
     "renderer_gl",
     "renderer_multi",

@@ -1,4 +1,4 @@
-//! Native Vulkan presentation for a nested Winit window.
+//! Native Vulkan presentation for a nested host window (SDL3 or another raw-handle owner).
 //!
 //! Smithay's WinitGraphicsBackend always creates an EGL surface. This path
 //! instead copies the completed Vulkan composition target into a KHR swapchain
@@ -9,7 +9,6 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail, Context as _};
 use ash::vk;
 use smithay::backend::allocator::Fourcc;
-use smithay::reexports::winit::window::Window;
 
 use super::device::{VulkanContext, VulkanSurfaceHandle};
 use super::VulkanTexture;
@@ -100,7 +99,7 @@ struct CopySync {
     fence: vk::Fence,
 }
 
-/// Owns the surface, swapchain, and binary semaphores. The Winit window and
+/// Owns the surface, swapchain, and binary semaphores. The host window and
 /// display connection must outlive this object.
 pub struct VulkanWsi {
     ctx: Arc<VulkanContext>,
@@ -157,7 +156,7 @@ impl VulkanWsi {
     ) -> anyhow::Result<Self> {
         let surface_api = ash::khr::surface::Instance::new(&ctx.entry, &ctx.instance);
         let swapchain_api = ash::khr::swapchain::Device::new(&ctx.instance, &ctx.device);
-        // SAFETY: the caller retains the Winit window and connection.
+        // SAFETY: the caller retains the host window and display connection.
         let surface = unsafe { handle.create_surface(&ctx.entry, &ctx.instance) }
             .context("creating Vulkan host surface")?;
         let mut this = Self {
@@ -473,11 +472,7 @@ impl VulkanWsi {
     /// renderer uses the same graphics queue, so its submission precedes this
     /// copy without a CPU fence wait. The frame slot retains the target until
     /// its copy fence signals.
-    pub fn present_from(
-        &mut self,
-        source: &VulkanTexture,
-        window: &dyn Window,
-    ) -> anyhow::Result<PresentResult> {
+    pub fn present(&mut self, source: &VulkanTexture) -> anyhow::Result<PresentResult> {
         if self.requested_size.is_none() && self.acquisition.image.is_none() {
             return Ok(PresentResult::Recreate);
         }
@@ -604,7 +599,6 @@ impl VulkanWsi {
         self.acquisition.submitted();
         self.slots[slot_index].in_flight = true;
         self.slots[slot_index].source = Some(source.clone());
-        window.pre_present_notify();
         let present = vk::PresentInfoKHR::default()
             .wait_semaphores(std::slice::from_ref(&present_semaphore))
             .swapchains(std::slice::from_ref(&swapchain_handle))

@@ -23,6 +23,12 @@ driving interactions and animation states, the widget/layout APIs, and the
 - `compositor`: optional Smithay/Vulkan compositor integration
   (`glint::vulkan`). Requires the pinned Smithay revision in `Cargo.toml`.
 
+## Host windowing
+
+The renderer is windowing-system agnostic: apps supply Wayland/X11 raw window
+handles (for example SDL3 host windows), or use the headless offscreen path.
+The `compositor` feature no longer depends on winit.
+
 ## Credits
 
 Effect shaders and geometry derive from Kit/Copland work adapted from niri

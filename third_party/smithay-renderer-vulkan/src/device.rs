@@ -116,7 +116,8 @@ fn hardware_devices(
     Ok(hardware)
 }
 
-/// Native window handles borrowed from a live Winit window. The caller keeps
+/// Native window handles borrowed from a live host window (SDL3 or legacy
+/// winit). The caller keeps
 /// both the display connection and the window alive for the WSI lifetime.
 #[derive(Clone, Copy, Debug)]
 pub enum VulkanSurfaceHandle {
