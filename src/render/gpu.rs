@@ -53,7 +53,7 @@ pub(super) struct Gpu {
     atlas_bind_group: wgpu::BindGroup,
     atlas_alloc: AtlasAlloc,
     glyph_cache: HashMap<cosmic_text::CacheKey, AtlasGlyph>,
-    symbol_cache: HashMap<symbols::SymbolKey, AtlasGlyph>,
+    symbol_cache: SymbolCache,
     pub(super) shaped_cache: TextShapeCache,
     image_atlas_texture: wgpu::Texture,
     image_atlas_bind_group: wgpu::BindGroup,
@@ -61,7 +61,113 @@ pub(super) struct Gpu {
     image_cache: HashMap<IconKey, AtlasImage>,
 }
 
+#[derive(Clone, Copy)]
+struct SymbolCacheEntry {
+    glyph: AtlasGlyph,
+    last_used: u64,
+}
+
+/// Bounded LRU cache for rasterized Material Symbols masks, with stats.
+struct SymbolCache {
+    entries: HashMap<symbols::SymbolKey, SymbolCacheEntry>,
+    clock: u64,
+    capacity: usize,
+    requests: u64,
+    hits: u64,
+    misses: u64,
+    rasterized: u64,
+    evictions: u64,
+    clears: u64,
+}
+
+impl SymbolCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            clock: 0,
+            capacity: capacity.max(1),
+            requests: 0,
+            hits: 0,
+            misses: 0,
+            rasterized: 0,
+            evictions: 0,
+            clears: 0,
+        }
+    }
+
+    fn get(&mut self, key: &symbols::SymbolKey) -> Option<AtlasGlyph> {
+        self.requests = self.requests.saturating_add(1);
+        self.clock = self.clock.wrapping_add(1);
+        if let Some(entry) = self.entries.get_mut(key) {
+            self.hits = self.hits.saturating_add(1);
+            entry.last_used = self.clock;
+            Some(entry.glyph)
+        } else {
+            self.misses = self.misses.saturating_add(1);
+            None
+        }
+    }
+
+    fn insert(&mut self, key: symbols::SymbolKey, glyph: AtlasGlyph) {
+        self.rasterized = self.rasterized.saturating_add(1);
+        if !self.entries.contains_key(&key) && self.entries.len() >= self.capacity {
+            if let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(key, _)| *key)
+            {
+                self.entries.remove(&oldest);
+                self.evictions = self.evictions.saturating_add(1);
+            }
+        }
+        self.clock = self.clock.wrapping_add(1);
+        self.entries.insert(
+            key,
+            SymbolCacheEntry {
+                glyph,
+                last_used: self.clock,
+            },
+        );
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.clears = self.clears.saturating_add(1);
+    }
+
+    fn reset_stats(&mut self) {
+        self.requests = 0;
+        self.hits = 0;
+        self.misses = 0;
+        self.rasterized = 0;
+        self.evictions = 0;
+        self.clears = 0;
+    }
+
+    fn stats(&self) -> IconRenderStats {
+        IconRenderStats {
+            requests: self.requests,
+            hits: self.hits,
+            misses: self.misses,
+            rasterized: self.rasterized,
+            evictions: self.evictions,
+            clears: self.clears,
+            cache_entries: self.entries.len(),
+            cache_capacity: self.capacity,
+        }
+    }
+}
+
 impl Gpu {
+    pub(super) fn icon_render_stats(&self) -> IconRenderStats {
+        self.symbol_cache.stats()
+    }
+
+    pub(super) fn reset_icon_render_stats(&mut self) {
+        self.symbol_cache.reset_stats();
+    }
+
     pub(super) fn new(adapter: wgpu::Adapter, info: wgpu::AdapterInfo) -> Result<Self, RenderError> {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("bwliss"),
@@ -443,7 +549,7 @@ impl Gpu {
             atlas_bind_group,
             atlas_alloc: AtlasAlloc::new(ATLAS_SIZE),
             glyph_cache: HashMap::new(),
-            symbol_cache: HashMap::new(),
+            symbol_cache: SymbolCache::new(crate::icons::ICON_CACHE_CAPACITY),
             shaped_cache: TextShapeCache::default(),
             image_atlas_texture,
             atlas_layout,
@@ -682,20 +788,24 @@ impl Gpu {
                 let color = transform(item.color);
                 if item.family == FontFamily::Icons {
                     if let Some(codepoint) = symbols::codepoint(&item.text) {
-                        let fill = item
-                            .icon_fill
-                            .unwrap_or(if item.symbol_filled { 1.0 } else { 0.0 })
-                            .clamp(0.0, 1.0);
+                        let axes = crate::icons::IconAxes {
+                            fill: item
+                                .icon_fill
+                                .unwrap_or(if item.symbol_filled { 1.0 } else { 0.0 }),
+                            grad: item.icon_grad,
+                            opsz: item.icon_opsz,
+                            weight: item.icon_weight,
+                        }
+                        .resolve(size, item.weight);
                         let size_px = size.ceil().clamp(1.0, 256.0) as u32;
-                        let key = symbols::SymbolKey {
+                        let key = symbols::SymbolKey::new(
                             codepoint,
-                            variant: item.icon_variant,
-                            fill: (fill * 1000.0).round() as u16,
-                            weight: item.weight.clamp(1, 1000),
-                            size: size_px,
-                        };
+                            item.icon_variant,
+                            axes,
+                            size_px,
+                        );
                         let entry = if let Some(entry) = self.symbol_cache.get(&key) {
-                            *entry
+                            entry
                         } else {
                             let Some(mask) = symbols::mask(key) else {
                                 continue;
@@ -1618,5 +1728,100 @@ fn create_pipelines(
         image,
         mark,
         text,
+    }
+}
+
+
+#[cfg(test)]
+mod symbol_cache_tests {
+    use super::*;
+    use crate::icons::{IconAxes, IconVariant, ResolvedIconAxes};
+
+    fn key(codepoint: u32, variant: IconVariant, axes: ResolvedIconAxes, size: u32) -> symbols::SymbolKey {
+        symbols::SymbolKey::new(codepoint, variant, axes, size)
+    }
+
+    fn glyph() -> AtlasGlyph {
+        AtlasGlyph {
+            uv: [0.0, 0.0, 1.0, 1.0],
+            left: 0,
+            top: 0,
+            w: 8.0,
+            h: 8.0,
+        }
+    }
+
+    #[test]
+    fn symbol_cache_tracks_hits_misses_and_bounds_lru() {
+        let mut cache = SymbolCache::new(2);
+        let axes = IconAxes::default().resolve(24.0, 400);
+        let k1 = key(1, IconVariant::Rounded, axes, 24);
+        let k2 = key(2, IconVariant::Rounded, axes, 24);
+        let k3 = key(3, IconVariant::Rounded, axes, 24);
+
+        assert!(cache.get(&k1).is_none());
+        cache.insert(k1, glyph());
+        assert!(cache.get(&k1).is_some());
+        assert!(cache.get(&k2).is_none());
+        cache.insert(k2, glyph());
+        // Touching k1 makes k2 the least-recently-used entry.
+        assert!(cache.get(&k1).is_some());
+        assert!(cache.get(&k3).is_none());
+        cache.insert(k3, glyph());
+
+        let stats = cache.stats();
+        assert_eq!(stats.requests, 5);
+        assert_eq!(stats.hits, 2);
+        assert_eq!(stats.misses, 3);
+        assert_eq!(stats.rasterized, 3);
+        assert_eq!(stats.evictions, 1);
+        assert_eq!(stats.cache_entries, 2);
+        assert_eq!(stats.cache_capacity, 2);
+        assert!((stats.hit_rate() - 0.4).abs() < 1e-6);
+        assert!(cache.get(&k2).is_none(), "k2 should have been evicted");
+        assert!(cache.get(&k1).is_some());
+        assert!(cache.get(&k3).is_some());
+
+        cache.reset_stats();
+        let reset = cache.stats();
+        assert_eq!(reset.requests, 0);
+        assert_eq!(reset.hits, 0);
+        assert_eq!(reset.cache_entries, 2, "reset_stats keeps cached glyphs");
+        cache.clear();
+        assert_eq!(cache.stats().cache_entries, 0);
+        assert_eq!(cache.stats().clears, 1);
+    }
+
+    #[test]
+    fn symbol_cache_differentiates_axes_and_clamps_canonically() {
+        let base_axes = IconAxes::default().resolve(48.0, 400);
+        let base = key(10, IconVariant::Rounded, base_axes, 48);
+        let changed = [
+            key(10, IconVariant::Rounded, IconAxes { grad: 50.0, ..IconAxes::default() }.resolve(48.0, 400), 48),
+            key(10, IconVariant::Rounded, IconAxes { opsz: Some(30.0), ..IconAxes::default() }.resolve(48.0, 400), 48),
+            key(10, IconVariant::Sharp, base_axes, 48),
+        ];
+        for other in changed {
+            assert_ne!(base, other);
+        }
+        let clamped = IconAxes {
+            fill: 9.0,
+            grad: 999.0,
+            opsz: Some(999.0),
+            weight: Some(9999),
+        }
+        .resolve(48.0, 400);
+        let bounded = IconAxes {
+            fill: 1.0,
+            grad: 200.0,
+            opsz: Some(48.0),
+            weight: Some(700),
+        }
+        .resolve(48.0, 400);
+        assert_eq!(clamped, bounded);
+        assert_eq!(
+            key(10, IconVariant::Rounded, clamped, 48),
+            key(10, IconVariant::Rounded, bounded, 48)
+        );
     }
 }

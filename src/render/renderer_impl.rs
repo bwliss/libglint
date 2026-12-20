@@ -184,6 +184,18 @@ impl Renderer {
         &self.gpu.device
     }
 
+    /// Returns Material Symbols cache/rasterization instrumentation for this
+    /// renderer since creation or the last [`Self::reset_icon_render_stats`].
+    pub fn icon_render_stats(&self) -> IconRenderStats {
+        self.gpu.icon_render_stats()
+    }
+
+    /// Resets request/hit/miss/rasterization/eviction counters while keeping
+    /// cached glyph masks warm.
+    pub fn reset_icon_render_stats(&mut self) {
+        self.gpu.reset_icon_render_stats();
+    }
+
     pub fn set_font_family(&mut self, name: &str) {
         // Lucid Theme.qml: "" or the legacy "Google Sans" selects the
         // bundled Google Sans Flex brand; any other configured family

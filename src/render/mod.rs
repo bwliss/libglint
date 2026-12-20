@@ -12,7 +12,7 @@ use cosmic_text::{
 };
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
-use crate::icons::{IconAsset, IconKey, IconVariant};
+use crate::icons::{IconAsset, IconAxes, IconKey, IconVariant};
 use crate::shapes::{self, MaterialShape, ShapeGeometry, ShapeStyle};
 
 use crate::effects::{EffectsError, EffectsGeometry};
@@ -63,6 +63,38 @@ impl fmt::Display for RenderError {
 }
 
 impl std::error::Error for RenderError {}
+
+/// Instrumentation for Material Symbols mask rendering and the bounded cache.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IconRenderStats {
+    /// Icon glyph requests processed while preparing frames.
+    pub requests: u64,
+    /// Requests served from the rasterized-mask cache.
+    pub hits: u64,
+    /// Requests that needed a cache lookup + rasterization attempt.
+    pub misses: u64,
+    /// Masks successfully rasterized and inserted into the cache.
+    pub rasterized: u64,
+    /// Cached masks evicted to keep the cache bounded.
+    pub evictions: u64,
+    /// Atlas resets that cleared the symbol cache.
+    pub clears: u64,
+    /// Current number of cached masks.
+    pub cache_entries: usize,
+    /// Maximum number of cached masks retained.
+    pub cache_capacity: usize,
+}
+
+impl IconRenderStats {
+    /// Share of requests served from cache, in `0.0..=1.0`.
+    pub fn hit_rate(&self) -> f32 {
+        if self.requests == 0 {
+            0.0
+        } else {
+            (self.hits as f64 / self.requests as f64) as f32
+        }
+    }
+}
 
 pub type Rgba = [f32; 4];
 
@@ -248,6 +280,14 @@ pub struct TextItem {
     pub icon_variant: IconVariant,
     /// Optional Material Symbols FILL axis value in `0..=1` (overrides `symbol_filled`).
     pub icon_fill: Option<f32>,
+    /// Material Symbols GRAD axis value in `-50..=200` (default 0).
+    pub icon_grad: f32,
+    /// Optional explicit Material Symbols opsz override in `20..=48`; `None`
+    /// follows the rendered pixel size clamped to the font range.
+    pub icon_opsz: Option<f32>,
+    /// Optional explicit Material Symbols wght override in `100..=700`;
+    /// `None` uses [`TextItem::weight`].
+    pub icon_weight: Option<u16>,
     /// Lucid `LText.tabular`: enable `tnum` on the sans family.
     pub tabular: bool,
     /// Explicit Lucid letter spacing (em); `None` uses the role-size

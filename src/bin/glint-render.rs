@@ -25,6 +25,8 @@ use glint::theme::ThemePalette;
 use glint::typography::TypeRole;
 use glint::widgets::{self, ButtonVariant, ControlState, Elevation};
 
+use glint::render::IconRenderStats;
+
 const DEFAULT_W: u32 = 960;
 const DEFAULT_H: u32 = 640;
 const DEFAULT_TYPE_SCALE: f32 = 0.95;
@@ -618,7 +620,11 @@ impl Demo {
                 widgets::rgba(theme.on_secondary_container, 1.0),
                 FontFamily::Icons,
             );
-            scene.icon_variant(IconVariant::Sharp).icon_fill(1.0);
+            scene
+                .icon_variant(IconVariant::Sharp)
+                .icon_fill(1.0)
+                .icon_grad(100.0)
+                .icon_opsz(32.0);
             let text_x = callout.x + 14.0 * sf + icon + 10.0 * sf;
             scene.text(
                 text_x,
@@ -837,6 +843,7 @@ struct Args {
     type_scale: f32,
     events: Vec<String>,
     dump_a11y: bool,
+    bench_icons: Option<usize>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -846,11 +853,12 @@ fn parse_args() -> Result<Args, String> {
     let mut type_scale = DEFAULT_TYPE_SCALE;
     let mut events = Vec::new();
     let mut dump_a11y = false;
+    let mut bench_icons = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
-                println!("usage: glint-render --out FILE [--width N] [--height N] [--type-scale F] [--events \"move:100,200;down:100,200;up:100,200;tick:200\"] [--dump-a11y]");
+                println!("usage: glint-render --out FILE [--width N] [--height N] [--type-scale F] [--events \"move:100,200;down:100,200;up:100,200;tick:200\"] [--dump-a11y] [--bench-icons N]");
                 std::process::exit(0);
             }
             "--out" => out = Some(PathBuf::from(args.next().ok_or("--out needs a path")?)),
@@ -859,6 +867,14 @@ fn parse_args() -> Result<Args, String> {
             "--type-scale" => type_scale = args.next().ok_or("--type-scale needs a number")?.parse().map_err(|_| "invalid type scale")?,
             "--events" => events.push(args.next().ok_or("--events needs a script")?),
             "--dump-a11y" => dump_a11y = true,
+            "--bench-icons" => {
+                let count = args
+                    .next()
+                    .ok_or("--bench-icons needs a repeat count")?
+                    .parse::<usize>()
+                    .map_err(|_| "invalid --bench-icons count")?;
+                bench_icons = Some(count.max(1));
+            }
             other => return Err(format!("unknown argument `{other}`")),
         }
     }
@@ -869,6 +885,7 @@ fn parse_args() -> Result<Args, String> {
         type_scale,
         events,
         dump_a11y,
+        bench_icons,
     })
 }
 
@@ -967,9 +984,42 @@ fn run() -> Result<(), String> {
     let interaction = harness.interaction.clone();
     let mut renderer = glint::render::Renderer::new_embedded().map_err(|e| e.to_string())?;
     let scene = demo.draw(&layout, &interaction, &theme, layout.type_scale);
-    let image = renderer
-        .render_to_image(&scene, args.width, args.height)
-        .map_err(|e| e.to_string())?;
+    let image = if let Some(iterations) = args.bench_icons {
+        let cold_start = std::time::Instant::now();
+        let mut image = renderer
+            .render_to_image(&scene, args.width, args.height)
+            .map_err(|e| e.to_string())?;
+        let cold_ms = cold_start.elapsed().as_secs_f64() * 1000.0;
+        let cold_stats = renderer.icon_render_stats();
+
+        renderer.reset_icon_render_stats();
+        let warm_start = std::time::Instant::now();
+        for _ in 0..iterations {
+            image = renderer
+                .render_to_image(&scene, args.width, args.height)
+                .map_err(|e| e.to_string())?;
+        }
+        let warm_total_ms = warm_start.elapsed().as_secs_f64() * 1000.0;
+        let warm_stats = renderer.icon_render_stats();
+
+        println!(
+            "icon cache cold:  {:.3} ms | {}",
+            cold_ms,
+            format_stats(cold_stats)
+        );
+        println!(
+            "icon cache repeated x{}: total {:.3} ms, avg {:.3} ms | {}",
+            iterations,
+            warm_total_ms,
+            warm_total_ms / iterations as f64,
+            format_stats(warm_stats)
+        );
+        image
+    } else {
+        renderer
+            .render_to_image(&scene, args.width, args.height)
+            .map_err(|e| e.to_string())?
+    };
     image.save_png(&args.out).map_err(|e| e.to_string())?;
     if args.dump_a11y {
         println!("{}", interaction.accessibility_tree().dump());
@@ -987,6 +1037,21 @@ fn run() -> Result<(), String> {
     );
     let _ = layout.header;
     Ok(())
+}
+
+fn format_stats(stats: IconRenderStats) -> String {
+    format!(
+        "requests={} hits={} misses={} rasterized={} evictions={} clears={} entries={}/{} hit_rate={:.1}%",
+        stats.requests,
+        stats.hits,
+        stats.misses,
+        stats.rasterized,
+        stats.evictions,
+        stats.clears,
+        stats.cache_entries,
+        stats.cache_capacity,
+        stats.hit_rate() * 100.0,
+    )
 }
 
 fn main() -> ExitCode {

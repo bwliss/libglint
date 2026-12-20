@@ -16,7 +16,7 @@ use cosmic_text::skrifa::{
 };
 use resvg::tiny_skia;
 
-use crate::icons::IconVariant;
+use crate::icons::{IconVariant, ResolvedIconAxes};
 
 const CODE_POINTS: &str = include_str!("../../assets/symbols/MaterialSymbolsRounded.codepoints");
 
@@ -44,15 +44,39 @@ pub(super) fn codepoint(name: &str) -> Option<u32> {
     code_points().get(name).copied()
 }
 
-/// Identifies one cached icon mask, including all supported variation axes.
+/// Identifies one cached icon mask, including every effective variation axis.
+///
+/// Axis values are the already-clamped effective values stored as exact f32
+/// bits so distinct axis values cannot alias in the cache. Canonical zeros are
+/// normalized by [`crate::icons::IconAxes::resolve`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct SymbolKey {
     pub codepoint: u32,
     pub variant: IconVariant,
-    /// FILL axis in 0..=1000 normalized thousandths (0 = outlined, 1000 = filled).
-    pub fill: u16,
+    pub fill_bits: u32,
+    pub grad_bits: u32,
+    pub opsz_bits: u32,
     pub weight: u16,
     pub size: u32,
+}
+
+impl SymbolKey {
+    pub(super) fn new(
+        codepoint: u32,
+        variant: IconVariant,
+        axes: ResolvedIconAxes,
+        size: u32,
+    ) -> Self {
+        Self {
+            codepoint,
+            variant,
+            fill_bits: axes.fill.to_bits(),
+            grad_bits: axes.grad.to_bits(),
+            opsz_bits: axes.opsz.to_bits(),
+            weight: axes.weight,
+            size,
+        }
+    }
 }
 
 struct TinyPen {
@@ -96,12 +120,13 @@ pub(super) fn mask(key: SymbolKey) -> Option<Vec<u8>> {
     }
     let bytes = key.variant.font_bytes();
     let font = FontRef::from_index(bytes, 0).ok()?;
-    let fill = f32::from(key.fill) / 1000.0;
-    let opsz = (key.size as f32).clamp(20.0, 48.0);
+    let fill = f32::from_bits(key.fill_bits);
+    let grad = f32::from_bits(key.grad_bits);
+    let opsz = f32::from_bits(key.opsz_bits);
     let weight = f32::from(key.weight);
     let location = font.axes().location([
         ("FILL", fill),
-        ("GRAD", 0.0),
+        ("GRAD", grad),
         ("opsz", opsz),
         ("wght", weight),
     ]);
@@ -131,17 +156,32 @@ pub(super) fn mask(key: SymbolKey) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::icons::{
+        IconAxes, ICON_FILL_MAX, ICON_FILL_MIN, ICON_GRAD_MAX, ICON_GRAD_MIN, ICON_OPSZ_MAX,
+        ICON_OPSZ_MIN, ICON_WEIGHT_MAX, ICON_WEIGHT_MIN,
+    };
+    use cosmic_text::skrifa::{Tag, MetadataProvider};
+
+    fn key(name: &str, variant: IconVariant, axes: IconAxes, size: u32) -> SymbolKey {
+        let cp = codepoint(name).expect("known Material Symbol");
+        SymbolKey::new(cp, variant, axes.resolve(size as f32, 400), size)
+    }
+
+    fn render_axes(name: &str, variant: IconVariant, axes: IconAxes, size: u32) -> Vec<u8> {
+        mask(key(name, variant, axes, size)).expect("glyph mask")
+    }
 
     fn render(name: &str, variant: IconVariant, fill: f32, weight: u16, size: u32) -> Vec<u8> {
-        let cp = codepoint(name).expect("known Material Symbol");
-        mask(SymbolKey {
-            codepoint: cp,
+        render_axes(
+            name,
             variant,
-            fill: (fill.clamp(0.0, 1.0) * 1000.0).round() as u16,
-            weight,
+            IconAxes {
+                fill,
+                weight: Some(weight),
+                ..IconAxes::default()
+            },
             size,
-        })
-        .expect("glyph mask")
+        )
     }
 
     fn coverage_sum(mask: &[u8]) -> u64 {
@@ -164,6 +204,28 @@ mod tests {
         let sharp = include_str!("../../assets/symbols/MaterialSymbolsSharp.codepoints");
         assert_eq!(outlined, rounded);
         assert_eq!(rounded, sharp);
+    }
+
+    #[test]
+    fn bundled_font_axis_ranges_match_public_constants() {
+        for variant in IconVariant::ALL {
+            let font = FontRef::from_index(variant.font_bytes(), 0).expect("font");
+            let axes = font.axes();
+            let expected = [
+                (*b"FILL", ICON_FILL_MIN, 0.0, ICON_FILL_MAX),
+                (*b"GRAD", ICON_GRAD_MIN, 0.0, ICON_GRAD_MAX),
+                (*b"opsz", ICON_OPSZ_MIN, 24.0, ICON_OPSZ_MAX),
+                (*b"wght", ICON_WEIGHT_MIN as f32, 400.0, ICON_WEIGHT_MAX as f32),
+            ];
+            for (tag, min, default, max) in expected {
+                let axis = axes
+                    .get_by_tag(Tag::new(&tag))
+                    .unwrap_or_else(|| panic!("{variant:?} missing {}", String::from_utf8_lossy(&tag)));
+                assert!((axis.min_value() - min).abs() < 1e-4, "{variant:?} {tag:?} min");
+                assert!((axis.default_value() - default).abs() < 1e-4, "{variant:?} {tag:?} default");
+                assert!((axis.max_value() - max).abs() < 1e-4, "{variant:?} {tag:?} max");
+            }
+        }
     }
 
     #[test]
@@ -195,6 +257,94 @@ mod tests {
             "bold glyph should cover more pixels than thin"
         );
     }
+
+    #[test]
+    fn grad_and_opsz_axes_change_the_rendered_glyph() {
+        let light = render_axes(
+            "wifi",
+            IconVariant::Rounded,
+            IconAxes { grad: ICON_GRAD_MIN, ..IconAxes::default() },
+            64,
+        );
+        let heavy = render_axes(
+            "wifi",
+            IconVariant::Rounded,
+            IconAxes { grad: ICON_GRAD_MAX, ..IconAxes::default() },
+            64,
+        );
+        assert_ne!(light, heavy, "GRAD axis did not change the glyph mask");
+        assert!(coverage_sum(&heavy) > coverage_sum(&light), "positive GRAD should thicken");
+
+        let small = render_axes(
+            "wifi",
+            IconVariant::Rounded,
+            IconAxes { opsz: Some(ICON_OPSZ_MIN), ..IconAxes::default() },
+            64,
+        );
+        let large = render_axes(
+            "wifi",
+            IconVariant::Rounded,
+            IconAxes { opsz: Some(ICON_OPSZ_MAX), ..IconAxes::default() },
+            64,
+        );
+        assert_ne!(small, large, "opsz axis did not change the glyph mask");
+    }
+
+    #[test]
+    fn cache_key_includes_every_axis_face_size_and_codepoint() {
+        let base = key("wifi", IconVariant::Rounded, IconAxes::default(), 48);
+        let same = key("wifi", IconVariant::Rounded, IconAxes::default(), 48);
+        assert_eq!(base, same);
+
+        let axes = |fill, grad, opsz, weight| IconAxes {
+            fill,
+            grad,
+            opsz: Some(opsz),
+            weight: Some(weight),
+        };
+        let variants = [
+            key("wifi", IconVariant::Outlined, IconAxes::default(), 48),
+            key("wifi", IconVariant::Sharp, IconAxes::default(), 48),
+            key("home", IconVariant::Rounded, IconAxes::default(), 48),
+            key("wifi", IconVariant::Rounded, IconAxes::default(), 49),
+            key("wifi", IconVariant::Rounded, axes(0.5, 0.0, 24.0, 400), 48),
+            key("wifi", IconVariant::Rounded, axes(0.0, 50.0, 24.0, 400), 48),
+            key("wifi", IconVariant::Rounded, axes(0.0, 0.0, 32.0, 400), 48),
+            key("wifi", IconVariant::Rounded, axes(0.0, 0.0, 24.0, 500), 48),
+        ];
+        for (index, other) in variants.iter().enumerate() {
+            assert_ne!(base, *other, "variant {index} aliased with default key");
+            for (later, candidate) in variants.iter().enumerate().skip(index + 1) {
+                assert_ne!(other, candidate, "axis keys {index} and {later} aliased");
+            }
+        }
+
+        // Out-of-range values resolve to the same canonical key as the clamp bound.
+        let clamped = key(
+            "wifi",
+            IconVariant::Rounded,
+            IconAxes {
+                fill: 99.0,
+                grad: 999.0,
+                opsz: Some(999.0),
+                weight: Some(9999),
+            },
+            48,
+        );
+        let bound = key(
+            "wifi",
+            IconVariant::Rounded,
+            IconAxes {
+                fill: ICON_FILL_MAX,
+                grad: ICON_GRAD_MAX,
+                opsz: Some(ICON_OPSZ_MAX),
+                weight: Some(ICON_WEIGHT_MAX),
+            },
+            48,
+        );
+        assert_eq!(clamped, bound);
+    }
+
     #[test]
     fn bundled_fonts_are_valid_ttf_with_expected_family() {
         let mut db = fontdb::Database::new();
@@ -213,5 +363,4 @@ mod tests {
             assert!(face.weight.0 <= 400);
         }
     }
-
 }

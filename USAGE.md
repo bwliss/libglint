@@ -94,24 +94,39 @@ update shaping for all subsequent frames.
   `"wifi"`, `"volume_up"` and `"battery_full"` draw through
   `FontFamily::Icons` in `Scene::text`. Icons are rendered from the bundled
   variable TTFs via Skrifa outlines, using the authoritative name → codepoint
-  table and all four variable axes (`FILL`, `GRAD`, `opsz`, `wght`).
-  Existing `Scene::text` callsites default to `IconVariant::Rounded`;
-  `glint::icons::IconVariant::{Outlined, Rounded, Sharp}` selects a face and
-  `Scene::icon_variant`, `Scene::icon_fill` (0..=1) and `Scene::text_icon`
-  expose explicit selection while `TextItem::symbol_filled` remains supported
-  as the boolean fill shortcut. The glyph is cached by codepoint, face,
-  fill, weight and pixel size.
+  table and all four variable axes. The inspected Google font ranges and
+  defaults (identical for Outlined, Rounded and Sharp) are `FILL` 0–1
+  (default 0), `GRAD` -50–200 (default 0), `opsz` 20–48 (default 24),
+  `wght` 100–700 (default 400); all inputs are clamped. Existing `Scene::text`
+  callsites default to `IconVariant::Rounded`, FILL from `symbol_filled`,
+  GRAD 0, automatic `opsz` from the rendered pixel size (rounded up and
+  clamped 20–48) and `wght` from the text item weight.
+  `glint::icons::IconVariant::{Outlined, Rounded, Sharp}` selects a face;
+  `IconAxes { fill, grad, opsz, weight }` and `Scene::icon_variant`,
+  `Scene::icon_fill`, `Scene::icon_grad`, `Scene::icon_opsz`,
+  `Scene::icon_weight`, `Scene::icon_axes`, `Scene::text_icon` and
+  `Scene::text_icon_axes` expose explicit selection while
+  `TextItem::symbol_filled` remains supported as the boolean fill shortcut.
+  `opsz: None` and `weight: None` preserve automatic/existing behavior.
 ```rust
-use glint::icons::IconVariant;
+use glint::icons::{IconAxes, IconVariant};
 use glint::render::{hex, FontFamily, Scene, TextAnchor};
 
-scene.text_icon(
-    24.0, 24.0, "wifi", 24.0, 600, hex(0xffffff, 1.0),
-    IconVariant::Sharp, 1.0, TextAnchor::Start,
+scene.text_icon_axes(
+    24.0, 24.0, "wifi", 24.0, 500, hex(0xffffff, 1.0),
+    IconVariant::Sharp,
+    IconAxes { fill: 1.0, grad: 100.0, opsz: Some(32.0), weight: Some(650) },
+    TextAnchor::Start,
 );
-// Existing callsites stay valid and use the rounded face:
+// Existing callsites stay valid and use the rounded face + default axes:
 scene.text(24.0, 60.0, "folder", 24.0, 500, hex(0xffffff, 1.0), FontFamily::Icons);
 ```
+  Glyph masks are cached in a bounded LRU (`ICON_CACHE_CAPACITY = 512`)
+  keyed by codepoint, face, effective FILL/GRAD/opsz/wght bits and pixel size.
+  `Renderer::icon_render_stats()` reports requests, hits, misses,
+  rasterizations, evictions, cache clears, current entries/capacity and hit
+  rate; `Renderer::reset_icon_render_stats()` clears counters while keeping
+  the cache warm.
 - Themes: `ThemePalette` carries the Material color roles and loads/merges
   matugen role files (`ThemePalette::load`, `overlay`, `from_roles` style
   overlays). `glint::design` exposes shape radii, state-layer opacities,
@@ -245,6 +260,12 @@ Event syntax (separate with `;`):
 | `key:tab`, `key:shift+tab`, `key:enter`, `key:space`, `key:left`, `key:right`, `key:home`, `key:end`, `key:escape`, `key:backspace` | keyboard input |
 | `text:a` | insert a character into focused text input |
 | `tick:ms` | advance animation time |
+
+`--bench-icons N` renders the showcase once cold, resets counters, then
+repeats the same render `N` times and prints wall-clock timings plus icon
+cache hit/miss/rasterization/eviction statistics. Timings are measurements,
+not a guarantee of constant frame cost; cold renders include shader/atlas
+setup while repeated renders exercise the warm symbol cache.
 
 `--width N --height N` set the PNG size and `--type-scale F` changes the
 demo typography scale (default `0.95`). The showcase is solved from

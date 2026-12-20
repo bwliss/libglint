@@ -615,11 +615,58 @@ fn icon_scene_builder_sets_variant_and_fill() {
     assert_eq!(scene.texts[0].family, FontFamily::Icons);
     assert_eq!(scene.texts[0].icon_variant, crate::icons::IconVariant::Sharp);
     assert_eq!(scene.texts[0].icon_fill, Some(1.0));
+    assert_eq!(scene.texts[0].icon_grad, 0.0);
+    assert_eq!(scene.texts[0].icon_opsz, None);
+    assert_eq!(scene.texts[0].icon_weight, None);
     assert_eq!(scene.texts[1].icon_variant, crate::icons::IconVariant::Outlined);
     assert_eq!(scene.texts[1].icon_fill, Some(0.25));
+
+    scene.text_icon_axes(
+        10.0,
+        80.0,
+        "battery_full",
+        28.0,
+        400,
+        hex(0xffffff, 1.0),
+        crate::icons::IconVariant::Rounded,
+        crate::icons::IconAxes {
+            fill: 2.0,
+            grad: 999.0,
+            opsz: Some(30.0),
+            weight: Some(650),
+        },
+        TextAnchor::Start,
+    );
+    // Builder methods clamp values to the font axes immediately.
+    assert_eq!(scene.texts[2].icon_fill, Some(1.0));
+    assert_eq!(scene.texts[2].icon_grad, 200.0);
+    assert_eq!(scene.texts[2].icon_opsz, Some(30.0));
+    assert_eq!(scene.texts[2].icon_weight, Some(650));
+    scene.text_anchored(0.0, 120.0, "check", 24.0, 400, hex(0xffffff, 1.0), FontFamily::Icons, TextAnchor::Start)
+        .icon_grad(75.0)
+        .icon_opsz(40.0)
+        .icon_weight(550);
+    assert_eq!(scene.texts[3].icon_grad, 75.0);
+    assert_eq!(scene.texts[3].icon_opsz, Some(40.0));
+    assert_eq!(scene.texts[3].icon_weight, Some(550));
+
     let mut combined = Scene::new(hex(0x000000, 0.0));
     combined.append_transformed(&scene, (5.0, 5.0), 1.0);
     assert_eq!(combined.texts[0].icon_variant, crate::icons::IconVariant::Sharp);
     assert_eq!(combined.texts[1].icon_fill, Some(0.25));
+    assert_eq!(combined.texts[2].icon_grad, 200.0);
+    assert_eq!(combined.texts[2].icon_opsz, Some(30.0));
+    assert_eq!(combined.texts[2].icon_weight, Some(650));
+    assert_eq!(combined.texts[3].icon_grad, 75.0);
+}
+
+#[test]
+fn icon_render_stats_hit_rate_is_bounded() {
+    let mut stats = crate::render::IconRenderStats::default();
+    assert_eq!(stats.hit_rate(), 0.0);
+    stats.requests = 10;
+    stats.hits = 7;
+    stats.misses = 3;
+    assert!((stats.hit_rate() - 0.7).abs() < 1e-6);
 }
 

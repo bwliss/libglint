@@ -571,6 +571,9 @@ impl Scene {
             symbol_filled: false,
             icon_variant: IconVariant::Rounded,
             icon_fill: None,
+            icon_grad: 0.0,
+            icon_opsz: None,
+            icon_weight: None,
             tabular: false,
             tracking_em: None,
         });
@@ -622,6 +625,9 @@ impl Scene {
             symbol_filled: false,
             icon_variant: IconVariant::Rounded,
             icon_fill: None,
+            icon_grad: 0.0,
+            icon_opsz: None,
+            icon_weight: None,
             tabular,
             tracking_em,
         });
@@ -645,6 +651,82 @@ impl Scene {
         self
     }
 
+    /// Sets the Material Symbols GRAD axis (`-50..=200`) on the most recent
+    /// text item.
+    pub fn icon_grad(&mut self, grad: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.icon_grad = if grad.is_finite() {
+                let clamped = grad.clamp(
+                    crate::icons::ICON_GRAD_MIN,
+                    crate::icons::ICON_GRAD_MAX,
+                );
+                if clamped == 0.0 { 0.0 } else { clamped }
+            } else {
+                crate::icons::ICON_GRAD_DEFAULT
+            };
+        }
+        self
+    }
+
+    /// Sets an explicit Material Symbols opsz override (`20..=48`) on the most
+    /// recent text item. `None`/NaN clears the override and follows pixel size.
+    pub fn icon_opsz(&mut self, opsz: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.icon_opsz = if opsz.is_finite() {
+                Some(opsz.clamp(
+                    crate::icons::ICON_OPSZ_MIN,
+                    crate::icons::ICON_OPSZ_MAX,
+                ))
+            } else {
+                None
+            };
+        }
+        self
+    }
+
+    /// Sets an explicit Material Symbols wght override (`100..=700`) on the
+    /// most recent text item.
+    pub fn icon_weight(&mut self, weight: u16) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.icon_weight = Some(weight.clamp(
+                crate::icons::ICON_WEIGHT_MIN,
+                crate::icons::ICON_WEIGHT_MAX,
+            ));
+        }
+        self
+    }
+
+    /// Applies a full [`IconAxes`] override to the most recently added text
+    /// item. This explicitly sets FILL (overriding `symbol_filled`), GRAD,
+    /// opsz and wght according to the axes' clamped values.
+    pub fn icon_axes(&mut self, axes: IconAxes) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.icon_fill = Some(if axes.fill.is_finite() {
+                axes.fill.clamp(crate::icons::ICON_FILL_MIN, crate::icons::ICON_FILL_MAX)
+            } else {
+                crate::icons::ICON_FILL_DEFAULT
+            });
+            item.icon_grad = if axes.grad.is_finite() {
+                let clamped = axes.grad.clamp(
+                    crate::icons::ICON_GRAD_MIN,
+                    crate::icons::ICON_GRAD_MAX,
+                );
+                if clamped == 0.0 { 0.0 } else { clamped }
+            } else {
+                crate::icons::ICON_GRAD_DEFAULT
+            };
+            item.icon_opsz = axes.opsz.and_then(|value| {
+                value.is_finite().then(|| {
+                    value.clamp(crate::icons::ICON_OPSZ_MIN, crate::icons::ICON_OPSZ_MAX)
+                })
+            });
+            item.icon_weight = axes.weight.map(|weight| {
+                weight.clamp(crate::icons::ICON_WEIGHT_MIN, crate::icons::ICON_WEIGHT_MAX)
+            });
+        }
+        self
+    }
+
     /// Draws a Material Symbols icon with explicit face, fill and anchor.
     #[allow(clippy::too_many_arguments)]
     pub fn text_icon(
@@ -661,6 +743,26 @@ impl Scene {
     ) -> &mut Self {
         self.text_anchored(x, y, icon, size, weight, color, FontFamily::Icons, anchor);
         self.icon_variant(variant).icon_fill(fill)
+    }
+
+    /// Draws a Material Symbols icon with explicit face, full variable axes and
+    /// anchor. `axes.weight: None` uses `weight`; `axes.opsz: None` follows the
+    /// rendered pixel size.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_icon_axes(
+        &mut self,
+        x: f32,
+        y: f32,
+        icon: impl Into<String>,
+        size: f32,
+        weight: u16,
+        color: Rgba,
+        variant: IconVariant,
+        axes: IconAxes,
+        anchor: TextAnchor,
+    ) -> &mut Self {
+        self.text_anchored(x, y, icon, size, weight, color, FontFamily::Icons, anchor);
+        self.icon_variant(variant).icon_axes(axes)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -687,6 +789,9 @@ impl Scene {
             symbol_filled: false,
             icon_variant: IconVariant::Rounded,
             icon_fill: None,
+            icon_grad: 0.0,
+            icon_opsz: None,
+            icon_weight: None,
             tabular: false,
             tracking_em: None,
         });
@@ -797,6 +902,9 @@ impl Scene {
                 symbol_filled: text.symbol_filled,
                 icon_variant: text.icon_variant,
                 icon_fill: text.icon_fill,
+                icon_grad: text.icon_grad,
+                icon_opsz: text.icon_opsz,
+                icon_weight: text.icon_weight,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
             });
@@ -930,6 +1038,9 @@ impl Scene {
                 symbol_filled: text.symbol_filled,
                 icon_variant: text.icon_variant,
                 icon_fill: text.icon_fill,
+                icon_grad: text.icon_grad,
+                icon_opsz: text.icon_opsz,
+                icon_weight: text.icon_weight,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
             });

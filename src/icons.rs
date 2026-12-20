@@ -88,6 +88,105 @@ impl IconVariant {
     }
 }
 
+
+/// Minimum Material Symbols FILL axis value.
+pub const ICON_FILL_MIN: f32 = 0.0;
+/// Maximum Material Symbols FILL axis value.
+pub const ICON_FILL_MAX: f32 = 1.0;
+/// Default Material Symbols FILL axis value.
+pub const ICON_FILL_DEFAULT: f32 = 0.0;
+/// Minimum Material Symbols GRAD axis value.
+pub const ICON_GRAD_MIN: f32 = -50.0;
+/// Maximum Material Symbols GRAD axis value.
+pub const ICON_GRAD_MAX: f32 = 200.0;
+/// Default Material Symbols GRAD axis value.
+pub const ICON_GRAD_DEFAULT: f32 = 0.0;
+/// Minimum Material Symbols opsz axis value.
+pub const ICON_OPSZ_MIN: f32 = 20.0;
+/// Maximum Material Symbols opsz axis value.
+pub const ICON_OPSZ_MAX: f32 = 48.0;
+/// Default Material Symbols opsz axis value.
+pub const ICON_OPSZ_DEFAULT: f32 = 24.0;
+/// Minimum Material Symbols wght axis value.
+pub const ICON_WEIGHT_MIN: u16 = 100;
+/// Maximum Material Symbols wght axis value.
+pub const ICON_WEIGHT_MAX: u16 = 700;
+/// Default Material Symbols wght axis value.
+pub const ICON_WEIGHT_DEFAULT: u16 = 400;
+/// Maximum number of cached rasterized Material Symbols glyph masks.
+pub const ICON_CACHE_CAPACITY: usize = 512;
+
+/// Public adjustable Material Symbols variation axes.
+///
+/// The field ranges match the official Google variable fonts exactly:
+/// `FILL` 0..=1 (default 0), `GRAD` -50..=200 (default 0), `opsz` 20..=48
+/// (default 24) and `wght` 100..=700 (default 400). Values are clamped to
+/// those ranges. `opsz: None` follows the rendered pixel size (rounded up and
+/// clamped to 20..=48, preserving the default icon behavior); `weight: None`
+/// uses the text item's weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconAxes {
+    /// FILL axis in `0..=1` (0 outlined, 1 filled).
+    pub fill: f32,
+    /// GRAD axis in `-50..=200` (0 default; negative thins, positive thickens).
+    pub grad: f32,
+    /// Explicit `opsz` override in `20..=48`; `None` follows pixel size.
+    pub opsz: Option<f32>,
+    /// Explicit `wght` override in `100..=700`; `None` follows the text weight.
+    pub weight: Option<u16>,
+}
+
+impl Default for IconAxes {
+    fn default() -> Self {
+        Self {
+            fill: ICON_FILL_DEFAULT,
+            grad: ICON_GRAD_DEFAULT,
+            opsz: None,
+            weight: None,
+        }
+    }
+}
+
+/// Effective, clamped Material Symbols axes used for rasterization and cache keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedIconAxes {
+    pub fill: f32,
+    pub grad: f32,
+    pub opsz: f32,
+    pub weight: u16,
+}
+
+fn clamp_axis(value: f32, default: f32, min: f32, max: f32) -> f32 {
+    if !value.is_finite() {
+        return default;
+    }
+    let value = value.clamp(min, max);
+    if value == 0.0 { 0.0 } else { value }
+}
+
+impl IconAxes {
+    /// Resolves and clamps all axes, deriving automatic `opsz` from the rendered
+    /// pixel size and `wght` from `fallback_weight` when not overridden.
+    pub fn resolve(self, pixel_size: f32, fallback_weight: u16) -> ResolvedIconAxes {
+        let fill = clamp_axis(self.fill, ICON_FILL_DEFAULT, ICON_FILL_MIN, ICON_FILL_MAX);
+        let grad = clamp_axis(self.grad, ICON_GRAD_DEFAULT, ICON_GRAD_MIN, ICON_GRAD_MAX);
+        let auto_opsz = if pixel_size.is_finite() {
+            pixel_size.ceil().clamp(ICON_OPSZ_MIN, ICON_OPSZ_MAX)
+        } else {
+            ICON_OPSZ_DEFAULT
+        };
+        let opsz = match self.opsz {
+            Some(value) => clamp_axis(value, ICON_OPSZ_DEFAULT, ICON_OPSZ_MIN, ICON_OPSZ_MAX),
+            None => auto_opsz,
+        };
+        let weight = self
+            .weight
+            .unwrap_or(fallback_weight)
+            .clamp(ICON_WEIGHT_MIN, ICON_WEIGHT_MAX);
+        ResolvedIconAxes { fill, grad, opsz, weight }
+    }
+}
+
 /// A normalized icon lookup: a freedesktop icon name (or absolute icon path)
 /// and the desired square output size in physical pixels.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -1889,5 +1988,67 @@ Type=Scalable
 
         let oversized = vec![0u8; MAX_RASTER_INPUT_BYTES + 1];
         assert!(IconAsset::from_encoded_raster(&oversized, 64).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod axis_tests {
+    use super::*;
+
+    #[test]
+    fn icon_axes_defaults_and_clamping_preserve_legacy_defaults() {
+        let resolved = IconAxes::default().resolve(24.0, 500);
+        assert_eq!(resolved.fill, 0.0);
+        assert_eq!(resolved.grad, 0.0);
+        assert_eq!(resolved.opsz, 24.0);
+        assert_eq!(resolved.weight, 500);
+
+        // Auto opsz follows rounded-up pixel size and clamps to the font range.
+        assert_eq!(IconAxes::default().resolve(8.0, 400).opsz, ICON_OPSZ_MIN);
+        assert_eq!(IconAxes::default().resolve(64.0, 400).opsz, ICON_OPSZ_MAX);
+        assert_eq!(IconAxes::default().resolve(20.2, 400).opsz, 21.0);
+
+        let clamped = IconAxes {
+            fill: 99.0,
+            grad: 999.0,
+            opsz: Some(1.0),
+            weight: Some(9999),
+        }
+        .resolve(24.0, 400);
+        assert_eq!(clamped.fill, ICON_FILL_MAX);
+        assert_eq!(clamped.grad, ICON_GRAD_MAX);
+        assert_eq!(clamped.opsz, ICON_OPSZ_MIN);
+        assert_eq!(clamped.weight, ICON_WEIGHT_MAX);
+
+        let low = IconAxes {
+            fill: -4.0,
+            grad: -999.0,
+            opsz: Some(999.0),
+            weight: Some(1),
+        }
+        .resolve(24.0, 400);
+        assert_eq!(low.fill, ICON_FILL_MIN);
+        assert_eq!(low.grad, ICON_GRAD_MIN);
+        assert_eq!(low.opsz, ICON_OPSZ_MAX);
+        assert_eq!(low.weight, ICON_WEIGHT_MIN);
+
+        let explicit = IconAxes {
+            fill: 0.5,
+            grad: 100.0,
+            opsz: Some(36.0),
+            weight: Some(650),
+        }
+        .resolve(24.0, 400);
+        assert_eq!(explicit, ResolvedIconAxes { fill: 0.5, grad: 100.0, opsz: 36.0, weight: 650 });
+
+        let nan = IconAxes {
+            fill: f32::NAN,
+            grad: f32::INFINITY,
+            opsz: Some(f32::NAN),
+            weight: None,
+        }
+        .resolve(24.0, 450);
+        assert_eq!(nan, ResolvedIconAxes { fill: 0.0, grad: 0.0, opsz: ICON_OPSZ_DEFAULT, weight: 450 });
     }
 }
