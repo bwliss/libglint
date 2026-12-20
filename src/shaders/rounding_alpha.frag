@@ -1,30 +1,30 @@
-// Adapted from niri (https://github.com/YaLTeR/niri), GPL-3.0-or-later.
-// Copyright (c) 2024-2026 Ivan Molodetskikh and niri contributors.
-// Modified for Glint. See ../../../../NOTICE.
-float niri_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius) {
-    vec2 center;
-    float radius;
+// Original Glint implementation, licensed under the Apache License 2.0.
+// Rounded-rectangle coverage from a signed distance, mirroring the CPU
+// reference in src/sdf.rs: the radius in effect is the one belonging to
+// the quadrant that contains the sample, the distance is measured to
+// that corner's arc (or to the nearest straight edge inside), and the
+// distance is mapped through a smoothstep one filter pixel wide.
+// `glint_scale` (physical px per logical px) must be declared by the
+// includer, as in the historical interface this replaces.
+float glint_rounded_distance(vec2 point, vec2 size, vec4 corner_radius)
+{
+    vec2 half_size = size * 0.5;
+    vec2 rel = point - half_size;
 
-    if (coords.x < corner_radius.x && coords.y < corner_radius.x) {
-        radius = corner_radius.x;
-        center = vec2(radius, radius);
-    } else if (size.x - corner_radius.y < coords.x && coords.y < corner_radius.y) {
-        radius = corner_radius.y;
-        center = vec2(size.x - radius, radius);
-    } else if (size.x - corner_radius.z < coords.x && size.y - corner_radius.z < coords.y) {
-        radius = corner_radius.z;
-        center = vec2(size.x - radius, size.y - radius);
-    } else if (coords.x < corner_radius.w && size.y - corner_radius.w < coords.y) {
-        radius = corner_radius.w;
-        center = vec2(radius, size.y - radius);
-    } else {
-        return 1.0;
-    }
+    float radius = rel.x < 0.0
+        ? (rel.y < 0.0 ? corner_radius.x : corner_radius.w)
+        : (rel.y < 0.0 ? corner_radius.y : corner_radius.z);
+    radius = clamp(radius, 0.0, min(half_size.x, half_size.y));
 
-    float dist = distance(coords, center);
+    vec2 q = abs(rel) - (half_size - vec2(radius));
+    float outside = length(max(q, vec2(0.0)));
+    float inside = min(max(q.x, q.y), 0.0);
+    return outside + inside - radius;
+}
 
-    // Manual smoothstep() between radius - half_px and radius + half_px
-    // to avoid a division in clamp().
-    float t = clamp((dist - radius) * niri_scale + 0.5, 0.0, 1.0);
-    return 1.0 - t * t * (3.0 - 2.0 * t);
+float glint_rounding_alpha(vec2 point, vec2 size, vec4 corner_radius)
+{
+    float dist = glint_rounded_distance(point, size, corner_radius);
+    float t = clamp(0.5 - dist * glint_scale, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
 }

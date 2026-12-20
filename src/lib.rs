@@ -44,8 +44,9 @@
 //! per-corner radii fitted to the rectangle, a one-pixel anti-aliased edge by
 //! default, and shadows expressed as a blurred rounded rectangle.
 //!
-//! Shader sources in [`shaders`] are adapted from niri's render helpers
-//! (GPL-3.0-or-later) and scenefx's blur pipeline (MIT). See `NOTICE`.
+//! Shader sources in [`shaders`] are original Glint GLSL implementations
+//! (Apache-2.0), written to match the CPU reference geometry in
+//! [`sdf`]. See `NOTICE` for the remaining third-party components.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]

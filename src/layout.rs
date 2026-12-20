@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Lightweight logical-pixel layout helpers for building Glint interfaces.
 
 use crate::render::Rect;

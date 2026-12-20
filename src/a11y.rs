@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Accessible node/role model consumed by screen readers and test harnesses.
 
 use crate::render::Rect;

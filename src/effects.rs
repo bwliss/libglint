@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Effect-geometry provider used by the Glint renderer.
 //!
 //! Glint can fit radii in-process (used by standalone tools and tests) or

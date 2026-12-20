@@ -31,9 +31,11 @@ The `compositor` feature no longer depends on winit.
 
 ## Credits
 
-Effect shaders and geometry derive from Kit/Copland work adapted from niri
-(GPL-3.0-or-later) and scenefx (MIT); see `NOTICE`. Material shape geometry
-is ported from AndroidX `androidx.graphics.shapes` (Apache-2.0). Bundled
-fonts are under the SIL Open Font License (see `assets/fonts/`). Material
-Symbols path data is from Google Material Symbols (Apache-2.0; see
-`assets/symbols/NOTICE`).
+Effect shaders and geometry in this repository are original Glint
+implementations (Apache-2.0); they historically derive from Kit/Copland
+work adapted from niri (GPL-3.0-or-later) and scenefx (MIT), which has
+been replaced — see `NOTICE` for what remains third-party and GPL.
+Material shape geometry is ported from AndroidX
+`androidx.graphics.shapes` (Apache-2.0). Bundled fonts are under the SIL
+Open Font License (see `assets/fonts/`). Material Symbols path data is
+from Google Material Symbols (Apache-2.0; see `assets/symbols/NOTICE`).

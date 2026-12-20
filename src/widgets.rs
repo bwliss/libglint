@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Ready-made Material 3 Expressive drawing helpers built on [`Scene`].
 //!
 //! These helpers are optional conveniences: every function only emits

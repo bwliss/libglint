@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Deterministic interaction and snapshot harness for driving real Glint UI.
 
 use crate::input::{InteractionState, UiEvent, UiInput};

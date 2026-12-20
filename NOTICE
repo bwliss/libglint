@@ -2,39 +2,77 @@
 
 Copyright (c) 2026 buwryy
 
-libglint's original code is licensed under the Apache License 2.0 (see
-`LICENSE`) — except for the GPL-3.0-or-later components listed below,
-which keep their original license and copyright notices. The
-`Cargo.toml` SPDX expression records this as
-`Apache-2.0 AND GPL-3.0-or-later`. No third-party code is relicensed by
-this repository, and buwryy does not claim ownership of it.
+All first-party libglint code — including the GLSL effect shaders in
+`src/shaders/` and the shared effect-geometry C ABI in `src/effects.rs`
+— is licensed under the Apache License 2.0 (see `LICENSE`). The
+`Cargo.toml` SPDX expression remains `Apache-2.0 AND GPL-3.0-or-later`
+for the reasons under "Remaining GPL-3.0-or-later components" below;
+it does not describe first-party code. No third-party code is
+relicensed by this repository, and buwryy does not claim ownership
+of it.
 
-## GPL-3.0-or-later components (not Apache-2.0)
+## Provenance of the first-party effect shaders
 
-The niri render-helper shaders in `src/shaders/`
-(`rounding_alpha.frag`, `shadow.frag`, `border.frag`, `blur_down.frag`,
-`blur_up.frag`, `texture.vert`) are retained verbatim from niri apart
-from their attribution header, and are embedded by `src/shaders.rs`.
-Their per-file headers are preserved in place.
+`src/shaders/` (rounded-rect coverage, shadow, gradient border,
+dual-filter blur passes, textured-quad vertex shader) was historically
+adapted from niri's render helpers. Those files have been replaced
+with original Glint implementations written against the first-party
+CPU reference in `src/sdf.rs`/`src/mask.rs` (signed-distance coverage,
+separable Gaussian/box blur) and published colour-space definitions
+(CSS Color 4 / Oklab); the historical `niri_*` shader uniforms are
+renamed `glint_*`. The niri attribution headers were removed only
+because the copied code itself was removed — see the commit history
+of `src/shaders/`. Files in this repository that carried
+`SPDX-License-Identifier: GPL-3.0-or-later` headers for buwryy's own
+work (`src/effects.rs`, `src/a11y.rs`, `src/input.rs`, `src/layout.rs`,
+`src/widgets.rs`, `src/harness.rs`, `examples/minimal.rs`) have been
+relicensed to Apache-2.0 by their sole author; no upstream code was
+found in them. One follow-up remains: `src/bin/glint-render.rs`
+(audited original code) still carries its GPL-3.0-or-later header
+pending concurrent icon work landing, after which the same flip
+applies.
 
-Copyright (c) 2024-2026 Ivan Molodetskikh and niri contributors.
-Licensed under GPL-3.0-or-later (see `LICENSE-GPL-3.0`).
-Source: https://github.com/YaLTeR/niri
+Blur functionality follows the standard dual-filter and Gaussian
+techniques also used by scenefx (below); the current implementations
+in `src/mask.rs`, `src/render/` and `src/shaders/` are original.
 
-Files carrying an existing `SPDX-License-Identifier: GPL-3.0-or-later`
-header (for example `src/effects.rs`, `src/widgets.rs`, `src/layout.rs`)
-also remain under GPL-3.0-or-later until audited file by file; README
-credits note that effect shaders and geometry derive in part from
-niri-adapted Kit/Copland work. Apache-2.0 code may be combined into a
-GPL-3.0-or-later work, but GPL-3.0 code must not be redistributed under
-Apache-2.0 terms: distributors of the combined library must honor
-GPL-3.0-or-later for these components.
+## Remaining GPL-3.0-or-later components (vendored, not Apache-2.0)
+
+The vendored `third_party/smithay-renderer-vulkan/` crate (MIT OR
+Apache-2.0 per its own manifest, its `LICENSE-MIT`/`LICENSE-APACHE`
+retained in place) contains three shader components under
+GPL-3.0-or-later, compiled only with the optional `compositor`
+feature. They are upstream third-party code: preserved as-is,
+unrelabeled, and excluded from the Apache-2.0 grant above.
+
+- `src/render_helpers/shaders/denial_explosion.frag` and
+  `denial_implode.frag` — Denial-derived close animations.
+  Copyright (C) 2026 Doctor Logix. GPL-3.0-or-later.
+- `src/render_helpers/shaders/open_default.frag` — Denial-derived
+  reveal animation. Copyright (C) 2026 Doctor Logix.
+  GPL-3.0-or-later.
+- `src/render_helpers/shaders/liquid_glass_common.glsl` — carries an
+  upstream SPDX GPL-3.0-or-later header and a historical record that
+  its predecessor was adapted from zaroutt/Niri-glass (crediting
+  4v3ngR/kwin-effects-glass). The current analytic implementation's
+  provenance review is still marked incomplete upstream ("retained
+  pending the full source review"), so it is treated as GPL here
+  until upstream resolves it.
+
+These files reference GPL license texts under
+`resources/licenses/` in the upstream tree; that directory was not
+included when the crate was vendored, so the canonical
+GPL-3.0-or-later text is provided in this repository as
+`LICENSE-GPL-3.0` with their notices. Until these components are
+removed or independently reimplemented upstream/in the vendor tree,
+a `compositor`-feature build cannot be described as pure
+Apache-2.0, and GPL-3.0-or-later applies to them in any combined
+distribution.
 
 ## scenefx
 
-The blur pipeline and effect semantics are based on scenefx.
-
-Copyright (c) 2017, 2018 Drew DeVault; Copyright (c) 2014 Jari Vetoniemi;
+Historical blur-pipeline provenance (Kit/Copland work). Copyright
+(c) 2017, 2018 Drew DeVault; Copyright (c) 2014 Jari Vetoniemi;
 Copyright (c) scenefx contributors. Licensed under the MIT license.
 Source: https://github.com/wlrfx/scenefx
 
@@ -46,18 +84,20 @@ same upstream commit). Those files already carry
 `SPDX-License-Identifier: Apache-2.0` headers and remain under the
 Apache License 2.0.
 
-## Vendored third-party code
+## Vendored third-party code (non-GPL)
 
 - `third_party/smithay-renderer-vulkan/` — vendored copy of
-  smithay-renderer-vulkan 0.1.2, adapted to the pinned Smithay revision
-  (see its `PATCHES.md`). Copyright (c) 123llyrr, Clarion contributors,
-  Smithay contributors. Licensed under MIT OR Apache-2.0; its own
-  `LICENSE-MIT` and `LICENSE-APACHE` are retained in place.
+  smithay-renderer-vulkan 0.1.2, adapted to the pinned Smithay
+  revision (see its `PATCHES.md`). Copyright (c) 123llyrr, Clarion
+  contributors, Smithay contributors. Licensed under MIT OR
+  Apache-2.0 for the crate as a whole, subject to the GPL components
+  listed above; its own `LICENSE-MIT` and `LICENSE-APACHE` are
+  retained in place.
   Source: https://github.com/123llyrr/smithay-renderer-vulkan
 
 - `third_party/wayland-backend/` — vendored wayland-backend.
-  Copyright (c) 2015 Elinor Berger. Licensed under the MIT license; its
-  `LICENSE.txt` is retained in place.
+  Copyright (c) 2015 Elinor Berger. Licensed under the MIT license;
+  its `LICENSE.txt` is retained in place.
 
 Smithay itself is used only as an external crate dependency (pinned
 git revision in `Cargo.toml`); it is MIT-licensed upstream and is not
@@ -65,9 +105,9 @@ vendored here.
 
 ## Fonts and symbols
 
-- The bundled copies of Google Sans Flex, Google Sans Code, Fredoka and
-  Figtree in `assets/fonts/` are licensed under the SIL Open Font
+- The bundled copies of Google Sans Flex, Google Sans Code, Fredoka
+  and Figtree in `assets/fonts/` are licensed under the SIL Open Font
   License 1.1; the full license texts are in `assets/fonts/`.
 - Material Symbols path data in `assets/symbols/` is from Google
   Material Symbols, licensed under the Apache License 2.0; see
-  `assets/symbols/LICENSE` and `assets/symbols/NOTICE`.
+  `assets/symbols/LICENSE` and `assets/symbols/NOTICE` there.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: Apache-2.0
 //! Input dispatch, hit testing, focus navigation and interactive state.
 
 use std::collections::BTreeMap;

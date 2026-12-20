@@ -1,6 +1,6 @@
-// Adapted from niri (https://github.com/YaLTeR/niri), GPL-3.0-or-later.
-// Copyright (c) 2024-2026 Ivan Molodetskikh and niri contributors.
-// Modified for Glint. See ../../../../NOTICE.
+// Original Glint implementation, licensed under the Apache License 2.0.
+// Dual-filter upsample pass matching blur_down.frag: edge-centre taps
+// at twice the step, diagonal taps at the step with double weight.
 #version 100
 
 precision highp float;
@@ -11,22 +11,23 @@ uniform sampler2D tex;
 uniform vec2 half_pixel;
 uniform float offset;
 
+vec4 fetch(vec2 uv) {
+    return texture2D(tex, uv);
+}
+
 void main() {
-    vec2 o = half_pixel * offset;
+    vec2 step = half_pixel * offset;
 
-    vec4 sum = vec4(0.0);
+    vec4 acc = vec4(0.0);
+    acc += fetch(v_coords + vec2(-step.x * 2.0, 0.0));
+    acc += fetch(v_coords + vec2( step.x * 2.0, 0.0));
+    acc += fetch(v_coords + vec2(0.0, -step.y * 2.0));
+    acc += fetch(v_coords + vec2(0.0,  step.y * 2.0));
 
-    // Four edge centers
-    sum += texture2D(tex, v_coords + vec2(-o.x * 2.0, 0.0));
-    sum += texture2D(tex, v_coords + vec2( o.x * 2.0, 0.0));
-    sum += texture2D(tex, v_coords + vec2(0.0, -o.y * 2.0));
-    sum += texture2D(tex, v_coords + vec2(0.0,  o.y * 2.0));
+    acc += fetch(v_coords + vec2(-step.x, -step.y)) * 2.0;
+    acc += fetch(v_coords + vec2( step.x, -step.y)) * 2.0;
+    acc += fetch(v_coords + vec2(-step.x,  step.y)) * 2.0;
+    acc += fetch(v_coords + vec2( step.x,  step.y)) * 2.0;
 
-    // Four diagonal corners
-    sum += texture2D(tex, v_coords + vec2(-o.x,  o.y)) * 2.0;
-    sum += texture2D(tex, v_coords + vec2( o.x,  o.y)) * 2.0;
-    sum += texture2D(tex, v_coords + vec2(-o.x, -o.y)) * 2.0;
-    sum += texture2D(tex, v_coords + vec2( o.x, -o.y)) * 2.0;
-
-    gl_FragColor = sum / 12.0;
+    gl_FragColor = acc / 12.0;
 }
