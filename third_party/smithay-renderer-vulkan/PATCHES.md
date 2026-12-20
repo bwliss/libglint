@@ -59,3 +59,20 @@ hardware-gated tests are ignored without a DRM render node).
    warm_formats_async` also pre-compiles the common scene/output formats
    on a worker thread at device preparation so first frames do not stall
    on synchronous compilation.
+
+9. Licensing documentation only (no code change): this crate's manifest
+   declares `MIT OR Apache-2.0`, which does not cover four bundled
+   shader components that carry GPL-3.0-or-later notices in-tree:
+   `src/render_helpers/shaders/denial_explosion.frag`,
+   `denial_implode.frag`, and `open_default.frag` (Denial-derived,
+   Copyright (C) 2026 Doctor Logix), and
+   `src/render_helpers/shaders/liquid_glass_common.glsl` (SPDX
+   GPL-3.0-or-later; upstream record cites zaroutt/Niri-glass with
+   provenance review still marked incomplete), together with the
+   prebuilt SPIR-V compiled from them. The `resources/licenses/`
+   texts those files reference were not vendored; the canonical
+   GPL-3.0-or-later text is supplied by the enclosing libglint
+   repository as `LICENSE-GPL-3.0`, and the enclosing repository's
+   `NOTICE` lists these components. This crate remains a separate
+   package under libglint's optional `compositor` feature; libglint's
+   own Apache-2.0 grant does not cover these files.

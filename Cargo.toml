@@ -3,7 +3,12 @@ name = "glint"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.89"
-license = "Apache-2.0 AND GPL-3.0-or-later"
+# Apache-2.0 covers the glint package's own code. The optional
+# `compositor` feature pulls in the separately packaged vendored
+# smithay-renderer-vulkan crate under third_party/, whose own
+# licensing (including GPL-3.0-or-later shader components listed in
+# NOTICE) is unchanged and not covered by this grant.
+license = "Apache-2.0"
 authors = ["buwryy <hello@buwryy.net>"]
 repository = "https://git.buwryy.net/bwliss/libglint"
 description = "Glint — a handy Material 3 Expressive UI and graphics library for Rust using wgpu and Vulkan (libglint.so)"

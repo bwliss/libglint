@@ -4,12 +4,21 @@ Copyright (c) 2026 buwryy
 
 All first-party libglint code — including the GLSL effect shaders in
 `src/shaders/` and the shared effect-geometry C ABI in `src/effects.rs`
-— is licensed under the Apache License 2.0 (see `LICENSE`). The
-`Cargo.toml` SPDX expression remains `Apache-2.0 AND GPL-3.0-or-later`
-for the reasons under "Remaining GPL-3.0-or-later components" below;
-it does not describe first-party code. No third-party code is
-relicensed by this repository, and buwryy does not claim ownership
-of it.
+— is licensed under the Apache License 2.0 (see `LICENSE`), and the
+`glint` package's `Cargo.toml` license is accordingly `Apache-2.0`.
+
+Component boundary: the vendored `smithay-renderer-vulkan` crate under
+`third_party/` is a separate Cargo package (its own manifest and
+license files), pulled in only by the optional `compositor` feature.
+The default (`client`) build — the `libglint.so` C ABI and Rust
+library — does not compile it at all (`cargo tree` shows neither the
+vendored renderer nor wayland-backend in the default graph). The
+vendored package keeps its own licensing, including the
+GPL-3.0-or-later shader components listed below; those components are
+not covered by libglint's Apache-2.0 grant, and a `compositor`-feature
+build that links them must honor GPL-3.0-or-later for them. No
+third-party code is relicensed by this repository, and buwryy does
+not claim ownership of it.
 
 ## Provenance of the first-party effect shaders
 
@@ -27,10 +36,8 @@ of `src/shaders/`. Files in this repository that carried
 work (`src/effects.rs`, `src/a11y.rs`, `src/input.rs`, `src/layout.rs`,
 `src/widgets.rs`, `src/harness.rs`, `examples/minimal.rs`) have been
 relicensed to Apache-2.0 by their sole author; no upstream code was
-found in them. One follow-up remains: `src/bin/glint-render.rs`
-(audited original code) still carries its GPL-3.0-or-later header
-pending concurrent icon work landing, after which the same flip
-applies.
+found in them. `src/bin/glint-render.rs` (also audited original
+code) received the same flip once concurrent icon work on it landed.
 
 Blur functionality follows the standard dual-filter and Gaussian
 techniques also used by scenefx (below); the current implementations
@@ -40,10 +47,18 @@ in `src/mask.rs`, `src/render/` and `src/shaders/` are original.
 
 The vendored `third_party/smithay-renderer-vulkan/` crate (MIT OR
 Apache-2.0 per its own manifest, its `LICENSE-MIT`/`LICENSE-APACHE`
-retained in place) contains three shader components under
-GPL-3.0-or-later, compiled only with the optional `compositor`
-feature. They are upstream third-party code: preserved as-is,
-unrelabeled, and excluded from the Apache-2.0 grant above.
+retained in place) contains shader components under GPL-3.0-or-later,
+compiled only with the optional `compositor` feature. They are
+upstream third-party code: preserved as-is, unrelabeled, and excluded
+from libglint's Apache-2.0 grant above. Current in-tree consumers do
+not select them at runtime — KitWM never requests the denial close
+programs or the default open/close bodies (it installs its own
+Open/Resize programs and animations, and sets the liquid-glass push
+constant weight to zero) — but they remain part of the vendored
+crate's public API and prebuilt SPIR-V, so removing them would be a
+vendored-crate API break, not a licensing relabel; that removal is
+not done here. See the licensing note in
+`third_party/smithay-renderer-vulkan/PATCHES.md`.
 
 - `src/render_helpers/shaders/denial_explosion.frag` and
   `denial_implode.frag` — Denial-derived close animations.
