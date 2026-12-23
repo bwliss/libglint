@@ -149,6 +149,22 @@ scene.text(24.0, icon_vcenter(72.0, 24.0), "folder", 24.0, 500, hex(0xffffff, 1.
   overlays). `glint::design` exposes shape radii, state-layer opacities,
   Expressive/Standard spring specs and `lerp_theme`.
 
+## Content-aware backdrop dimming and large wallpapers
+
+`glint::backdrop::ImageTone::from_asset(&asset)` samples an image's
+premultiplied pixels (at most ~4096 samples) for perceived luminance and
+chroma. `ImageTone::dim_alpha()` returns a content-aware scrim alpha
+(`0.62..=0.90`) that dims bright or vivid art more than dark art, and
+`ImageTone::dim_color(surface_rgb)` returns that scrim as an `Rgba` colour.
+The media dialog backdrop and the lock-screen wallpaper scrim share this
+rule.
+
+For full-resolution wallpaper/backdrop files, `glint::icons::decode_backdrop_asset(bytes, max_dim)`
+accepts larger inputs than the icon decoder (up to 8192 px per side, 40 MP
+source pixels and 64 MiB encoded, output clamped to `8..=2048` px). Use it
+for wallpapers that need a bounded blurred backdrop rather than the
+512 px icon cap.
+
 ## Motion, shapes and custom drawing
 
 ```rust
@@ -194,6 +210,60 @@ scene.shape_morph(
   vertical rounded handle with a clear gap, end-stop dot, hover/press swell,
   disabled opacity and keyboard focus ring. `Elevation::{Flat,Low,Medium,High}`
   combine tonal surface roles with layered soft shadows via `widgets::shadow`.
+
+## Slide views (pagers)
+
+`glint::SlideView` (also re-exported as `glint::widgets::SlideView`) is a
+built-in horizontal or vertical paged view. It owns the target page, the
+continuous painted position, the transition tween and pointer drag state, so
+pagers do not have to reimplement page math and easing.
+
+```rust
+use glint::render::Rect;
+use glint::{SlideAxis, SlideView};
+
+// Horizontal pages (media dialog, galleries), or vertical pages/sheets.
+let mut slides = SlideView::horizontal(3).with_duration(0.32);
+let viewport = Rect::new(40.0, 40.0, 360.0, 240.0);
+
+// Programmatic navigation; reduced motion snaps instead of animating.
+slides.reduced_motion = reduced_motion;
+slides.set_page(1);
+slides.next();
+slides.previous();
+
+// Pointer paging along the slide axis: start, follow, release.
+slides.begin_drag_at(x, y, viewport);
+let moved = slides.update_drag_at(x, y);
+if released {
+    slides.end_drag(48.0); // px threshold; returns true when page changed
+}
+
+// Per frame: returns true while a transition is active, including the
+// frame it settles. Keep repainting while true (or while is_animating()).
+if slides.advance(dt) {
+    // request repaint
+}
+
+// Paint visible pages into a clipped scene. The callback receives the page
+// index and its offset rect (shifted along the slide axis).
+let content = slides.paint(viewport, |page, page_rect, scene| {
+    // paint page into `scene` using `page_rect.x` / `page_rect.y`
+});
+
+// For layered/custom rendering, ask for offsets directly:
+let offset = slides.offset(1, viewport.w); // horizontal stride
+let rect = slides.page_rect(1, viewport);  // handles both axes
+let visible = slides.visible_range();      // current floor/ceil pages
+```
+
+For a vertical sheet, use `SlideView::vertical(2)` where page 0 is closed and
+page 1 is open (or `SlideView::with_axis(count, SlideAxis::Vertical)`), and
+use `position()` / `offset(1, viewport.h)` to drive any custom cover/wipe
+painting. Set `duration` from the app's motion scale and `reduced_motion`
+from the user's preference; `seek(position)` jumps to a continuous position
+without animation, and `set_page_count(count)` clamps and snaps when a
+dynamic list changes length.
 
 ## Input, focus, hit testing and accessibility
 
