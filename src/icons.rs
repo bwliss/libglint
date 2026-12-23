@@ -12,7 +12,9 @@ use std::time::UNIX_EPOCH;
 /// then hicolor and Adwaita as standard fallbacks.
 pub const DEFAULT_PREFERRED_THEMES: [&str; 4] = ["MacTahoe-dark", "MacTahoe", "hicolor", "Adwaita"];
 
+/// Minimum supported icon size.
 pub const MIN_ICON_SIZE: u32 = 8;
+/// Maximum supported icon size.
 pub const MAX_ICON_SIZE: u32 = 512;
 
 const MAX_ICON_FILE_BYTES: u64 = 4 * 1024 * 1024;
@@ -41,9 +43,12 @@ const MAX_NAME_LEN: usize = 1024;
 /// axes are applied when rendering icon glyphs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum IconVariant {
+    /// Outlined symbol design.
     Outlined,
     #[default]
+    /// Rounded symbol design.
     Rounded,
+    /// Sharp-cornered symbol design.
     Sharp,
 }
 
@@ -150,9 +155,13 @@ impl Default for IconAxes {
 /// Effective, clamped Material Symbols axes used for rasterization and cache keys.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedIconAxes {
+    /// Fill color in RGBA order.
     pub fill: f32,
+    /// Gradient definition.
     pub grad: f32,
+    /// Variable font optical size axis in points.
     pub opsz: f32,
+    /// Clamped Material Symbols weight axis.
     pub weight: u16,
 }
 
@@ -191,11 +200,14 @@ impl IconAxes {
 /// and the desired square output size in physical pixels.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IconRequest {
+    /// Human-readable name.
     pub name: String,
+    /// Dimensions of the item.
     pub size: u32,
 }
 
 impl IconRequest {
+    /// Creates a new icon request.
     pub fn new(name: impl Into<String>, size: u32) -> Self {
         Self {
             name: name.into(),
@@ -209,18 +221,26 @@ impl IconRequest {
 /// mean the same source pixels can be reused by the renderer atlas cache.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IconKey {
+    /// Filesystem path.
     pub path: PathBuf,
+    /// Dimensions of the item.
     pub size: u32,
+    /// File modification time in nanoseconds.
     pub mtime_ns: u128,
+    /// Content hash used to identify the asset.
     pub hash: u64,
 }
 
 /// A rasterized icon: premultiplied RGBA8 sRGB pixels in a square canvas.
 #[derive(Clone, Debug)]
 pub struct IconAsset {
+    /// Raster width in physical pixels.
     pub width: u32,
+    /// Raster height in physical pixels.
     pub height: u32,
+    /// Pixel data in RGBA byte order.
     pub pixels: Arc<[u8]>,
+    /// Identity used to look up this raster in the icon cache.
     pub key: IconKey,
 }
 
@@ -289,9 +309,10 @@ impl IconAsset {
         })
     }
 
-    /// Decodes a PNG or JPEG buffer into a premultiplied RGBA8 [`IconAsset`],
-    /// downscaling (never upscaling) to fit `max_dim x max_dim` while
-    /// preserving aspect ratio.
+    /// Decodes a PNG, JPEG, WebP, GIF, BMP, TIFF, QOI, PNM, TGA or ICO
+    /// buffer (animated formats decode their first frame) into a
+    /// premultiplied RGBA8 [`IconAsset`], downscaling (never upscaling)
+    /// to fit `max_dim x max_dim` while preserving aspect ratio.
     ///
     /// `max_dim` is clamped to `8..=512`. Inputs larger than
     /// [`MAX_RASTER_INPUT_BYTES`], dimensions above [`MAX_RASTER_DIMENSION`],
@@ -351,26 +372,210 @@ impl IconAsset {
         {
             return Err("decoded raster buffer size mismatch".to_owned());
         }
-        let mut pixels = rgba.into_raw();
-        for pixel in pixels.chunks_exact_mut(4) {
-            let alpha = pixel[3];
-            pixel[0] = premultiply_channel(pixel[0], alpha);
-            pixel[1] = premultiply_channel(pixel[1], alpha);
-            pixel[2] = premultiply_channel(pixel[2], alpha);
-        }
         let (dst_w, dst_h) = fit_raster_dimensions(width, height, max_dim);
-        let pixels = if (dst_w, dst_h) == (width, height) {
-            pixels
-        } else {
-            resize_premul_rgba(&pixels, width, height, dst_w, dst_h)?
-        };
+        let pixels = rgba_to_premul_fitted(rgba.into_raw(), width, height, max_dim)?;
         Self::from_premultiplied_rgba(dst_w, dst_h, pixels)
     }
+}
+
+/// One decoded frame of an animated image (e.g. GIF) with its display delay.
+#[derive(Clone, Debug)]
+pub struct AnimationFrame {
+    /// Premultiplied RGBA icon asset ready for `Scene::image_rounded`.
+    pub asset: Arc<IconAsset>,
+    /// Frame duration in milliseconds, clamped to a safe playback range.
+    pub delay_ms: u32,
+}
+
+const MIN_FRAME_DELAY_MS: u32 = 20;
+const MAX_FRAME_DELAY_MS: u32 = 2000;
+const DEFAULT_FRAME_DELAY_MS: u32 = 100;
+
+fn rgba_to_premul_fitted(
+    mut pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    max_dim: u32,
+) -> Result<Vec<u8>, String> {
+    for pixel in pixels.chunks_exact_mut(4) {
+        let alpha = pixel[3];
+        pixel[0] = premultiply_channel(pixel[0], alpha);
+        pixel[1] = premultiply_channel(pixel[1], alpha);
+        pixel[2] = premultiply_channel(pixel[2], alpha);
+    }
+    let (dst_w, dst_h) = fit_raster_dimensions(width, height, max_dim);
+    if (dst_w, dst_h) == (width, height) {
+        Ok(pixels)
+    } else {
+        resize_premul_rgba(&pixels, width, height, dst_w, dst_h)
+    }
+}
+
+fn clamp_frame_delay_ms(raw_ms: u128) -> u32 {
+    if raw_ms == 0 {
+        DEFAULT_FRAME_DELAY_MS
+    } else {
+        raw_ms.clamp(u128::from(MIN_FRAME_DELAY_MS), u128::from(MAX_FRAME_DELAY_MS)) as u32
+    }
+}
+
+/// Decodes an animated GIF into bounded premultiplied RGBA frames, or falls
+/// back to a single-frame result for any other supported raster format
+/// (PNG, JPEG, WebP, BMP, TIFF, QOI, PNM, TGA, ICO).
+///
+/// Shares the same size/pixel/format validation and premultiplied resize
+/// pipeline as [`IconAsset::from_encoded_raster`].
+pub fn decode_animated_image(
+    bytes: &[u8],
+    max_dim: u32,
+    max_frames: usize,
+) -> Result<Vec<AnimationFrame>, String> {
+    if bytes.is_empty() {
+        return Err("empty raster input".to_owned());
+    }
+    if bytes.len() > MAX_RASTER_INPUT_BYTES {
+        return Err(format!(
+            "raster input {} bytes exceeds maximum {MAX_RASTER_INPUT_BYTES}",
+            bytes.len()
+        ));
+    }
+    if max_frames == 0 {
+        return Err("max_frames must be at least 1".to_owned());
+    }
+    let max_dim = clamp_icon_size(max_dim);
+    let (format, width, height) = probe_raster(bytes)?;
+    let pixel_count = u64::from(width)
+        .checked_mul(u64::from(height))
+        .ok_or_else(|| "raster dimensions overflow".to_owned())?;
+    if width == 0
+        || height == 0
+        || width > MAX_RASTER_DIMENSION
+        || height > MAX_RASTER_DIMENSION
+    {
+        return Err(format!(
+            "raster dimensions {width}x{height} exceed maximum {MAX_RASTER_DIMENSION}"
+        ));
+    }
+    if pixel_count > MAX_RASTER_PIXELS {
+        return Err(format!(
+            "raster pixel count {pixel_count} exceeds maximum {MAX_RASTER_PIXELS}"
+        ));
+    }
+
+    if format == image::ImageFormat::Gif {
+        use image::AnimationDecoder;
+        let decoder = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
+            .map_err(|err| format!("gif decode failed: {err}"))?;
+        let (dst_w, dst_h) = fit_raster_dimensions(width, height, max_dim);
+        let mut out = Vec::new();
+        for frame_result in decoder.into_frames().take(max_frames) {
+            let frame = frame_result.map_err(|err| format!("gif frame decode failed: {err}"))?;
+            let (num, denom) = frame.delay().numer_denom_ms();
+            let raw_ms = if denom == 0 {
+                u128::from(DEFAULT_FRAME_DELAY_MS)
+            } else {
+                u128::from(num) / u128::from(denom)
+            };
+            let buffer = frame.into_buffer();
+            let (fw, fh) = (buffer.width(), buffer.height());
+            let pixels = rgba_to_premul_fitted(buffer.into_raw(), fw, fh, max_dim)?;
+            let (actual_w, actual_h) = fit_raster_dimensions(fw, fh, max_dim);
+            let _ = (dst_w, dst_h);
+            let asset = Arc::new(IconAsset::from_premultiplied_rgba(actual_w, actual_h, pixels)?);
+            out.push(AnimationFrame {
+                asset,
+                delay_ms: clamp_frame_delay_ms(raw_ms),
+            });
+        }
+        if out.is_empty() {
+            return Err("gif contained no decodable frames".to_owned());
+        }
+        return Ok(out);
+    }
+
+    let asset = Arc::new(IconAsset::from_encoded_raster(bytes, max_dim)?);
+    Ok(vec![AnimationFrame {
+        asset,
+        delay_ms: DEFAULT_FRAME_DELAY_MS,
+    }])
 }
 
 /// Free-function alias for [`IconAsset::from_encoded_raster`].
 pub fn decode_raster_asset(bytes: &[u8], max_dim: u32) -> Result<IconAsset, String> {
     IconAsset::from_encoded_raster(bytes, max_dim)
+}
+
+/// Maximum encoded payload for [`decode_backdrop_asset`].
+pub const MAX_BACKDROP_INPUT_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum source width or height for [`decode_backdrop_asset`].
+pub const MAX_BACKDROP_DIMENSION: u32 = 8192;
+/// Maximum source pixel count for [`decode_backdrop_asset`] (40 MP covers 8K).
+pub const MAX_BACKDROP_PIXELS: u64 = 40 * 1024 * 1024;
+/// Maximum output dimension for [`decode_backdrop_asset`].
+pub const MAX_BACKDROP_OUTPUT_DIM: u32 = 2048;
+
+/// Decodes a large wallpaper/backdrop image downscaled to fit `max_dim`
+/// (`8..=2048`), using relaxed source limits compared with
+/// [`decode_raster_asset`]: up to 8192 px per side, 40 MP source pixels and
+/// a 64 MiB encoded payload. This lets full-resolution wallpapers (for
+/// example 5932×3337 JPEGs) decode into a bounded blurred backdrop asset
+/// instead of failing the icon-size limits.
+pub fn decode_backdrop_asset(bytes: &[u8], max_dim: u32) -> Result<IconAsset, String> {
+    if bytes.is_empty() {
+        return Err("empty backdrop input".to_owned());
+    }
+    if bytes.len() > MAX_BACKDROP_INPUT_BYTES {
+        return Err(format!(
+            "backdrop input {} bytes exceeds maximum {MAX_BACKDROP_INPUT_BYTES}",
+            bytes.len()
+        ));
+    }
+    let max_dim = max_dim.clamp(MIN_ICON_SIZE, MAX_BACKDROP_OUTPUT_DIM);
+    let (format, width, height) = probe_raster(bytes)?;
+    let pixel_count = u64::from(width)
+        .checked_mul(u64::from(height))
+        .ok_or_else(|| "backdrop dimensions overflow".to_owned())?;
+    if width == 0
+        || height == 0
+        || width > MAX_BACKDROP_DIMENSION
+        || height > MAX_BACKDROP_DIMENSION
+    {
+        return Err(format!(
+            "backdrop dimensions {width}x{height} exceed maximum {MAX_BACKDROP_DIMENSION}"
+        ));
+    }
+    if pixel_count > MAX_BACKDROP_PIXELS {
+        return Err(format!(
+            "backdrop pixel count {pixel_count} exceeds maximum {MAX_BACKDROP_PIXELS}"
+        ));
+    }
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
+    reader.set_format(format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_BACKDROP_DIMENSION);
+    limits.max_image_height = Some(MAX_BACKDROP_DIMENSION);
+    limits.max_alloc = Some(
+        MAX_BACKDROP_PIXELS
+            .saturating_mul(4)
+            .saturating_add(16 * 1024 * 1024),
+    );
+    reader.limits(limits);
+    let image = reader
+        .decode()
+        .map_err(|err| format!("backdrop decode failed: {err}"))?;
+    if image.width() != width || image.height() != height {
+        return Err("backdrop dimensions changed during decode".to_owned());
+    }
+    let rgba = image.into_rgba8();
+    if rgba.width() != width
+        || rgba.height() != height
+        || rgba.len() as u64 != pixel_count.saturating_mul(4)
+    {
+        return Err("decoded backdrop buffer size mismatch".to_owned());
+    }
+    let (dst_w, dst_h) = fit_raster_dimensions(width, height, max_dim);
+    let pixels = rgba_to_premul_fitted(rgba.into_raw(), width, height, max_dim)?;
+    IconAsset::from_premultiplied_rgba(dst_w, dst_h, pixels)
 }
 
 fn hash_raster_pixels(width: u32, height: u32, pixels: &[u8]) -> u64 {
@@ -402,8 +607,20 @@ fn probe_raster(bytes: &[u8]) -> Result<(image::ImageFormat, u32, u32), String> 
     let Some(format) = probe.format() else {
         return Err("unrecognized raster format".to_owned());
     };
-    if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
-        return Err("unsupported raster format (expected PNG or JPEG)".to_owned());
+    if !matches!(
+        format,
+        image::ImageFormat::Png
+            | image::ImageFormat::Jpeg
+            | image::ImageFormat::WebP
+            | image::ImageFormat::Gif
+            | image::ImageFormat::Bmp
+            | image::ImageFormat::Tiff
+            | image::ImageFormat::Qoi
+            | image::ImageFormat::Pnm
+            | image::ImageFormat::Tga
+            | image::ImageFormat::Ico
+    ) {
+        return Err("unsupported raster format".to_owned());
     }
     let (width, height) = probe
         .into_dimensions()
@@ -496,7 +713,9 @@ fn resize_premul_rgba(
 /// Lightweight public description of an icon theme's inheritance metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconTheme {
+    /// Human-readable name.
     pub name: String,
+    /// Parent icon themes searched after this theme.
     pub inherits: Vec<String>,
 }
 
@@ -578,6 +797,7 @@ pub struct IconCache {
 }
 
 impl IconCache {
+    /// Creates a new icon cache.
     pub fn new(preferred: Vec<String>) -> Self {
         Self::with_search_paths(preferred, default_search_paths())
     }
@@ -835,17 +1055,25 @@ impl IconCache {
         };
 
         let chain = self.theme_chain();
-        for theme in chain {
-            let index = if let Some(index) = self.themes.get(&theme).cloned() {
+        for theme in &chain {
+            let index = if let Some(index) = self.themes.get(theme).cloned() {
                 index
             } else {
-                let loaded = load_theme(&self.search_paths, &theme);
+                let loaded = load_theme(&self.search_paths, theme);
                 self.themes.insert(theme.clone(), loaded.clone());
                 loaded
             };
             let Some((_, resolved)) = find_in_theme(&index, &filenames, size) else {
                 continue;
             };
+            return Some(resolved);
+        }
+
+        // Some installed themes ship icon directories their index.theme
+        // never lists (hicolor installs 384x384/1024x1024/apps, which its
+        // Directories= omits — Qt/GTK lookups still find e.g. zeron.png
+        // there). Fall back to a bounded scan of the chain's theme dirs.
+        if let Some(resolved) = find_unlisted_in_themes(&self.search_paths, &chain, &filenames, size) {
             return Some(resolved);
         }
 
@@ -1194,6 +1422,111 @@ fn find_in_theme(
         }
     }
     best
+}
+
+/// Effective size from a directory name like `1024x1024`, `48x48@2` or
+/// `scalable` (`None` when the name carries no size).
+fn dir_effective_size(name: &str, wanted: u32) -> Option<u32> {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("scalable") {
+        return Some(wanted);
+    }
+    let (base, scale) = match lower.split_once('@') {
+        Some((base, scale)) => (base, scale.parse::<u32>().ok().filter(|s| *s > 0).unwrap_or(1)),
+        None => (lower.as_str(), 1),
+    };
+    let (w, h) = base.split_once('x')?;
+    let w: u32 = w.parse().ok()?;
+    let h: u32 = h.parse().ok()?;
+    (w > 0 && w == h).then(|| w.saturating_mul(scale))
+}
+
+/// Bounded scan for icons in theme directories the theme's index.theme
+/// does not list. Theme order dominates (as in [`find_in_theme`]); within
+/// a theme the closest size wins, SVG before PNG.
+fn find_unlisted_in_themes(
+    search_paths: &[PathBuf],
+    chain: &[String],
+    filenames: &[String],
+    size: u32,
+) -> Option<ResolvedIcon> {
+    const MAX_CHECKS: usize = 8192;
+    let mut checks = 0usize;
+    'theme: for theme in chain {
+        let mut best: Option<(CandidateScore, ResolvedIcon)> = None;
+        for root in search_paths {
+            let theme_dir = root.join(theme);
+            let Ok(top) = fs::read_dir(&theme_dir) else {
+                continue;
+            };
+            // Candidate parent dirs: theme root, its children, grandchildren
+            // (hicolor layout is <theme>/<size>/<category>/<icon>).
+            let mut parents: Vec<(PathBuf, Option<u32>)> = vec![(theme_dir.clone(), None)];
+            for entry in top.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let effective = dir_effective_size(&name, size);
+                parents.push((path.clone(), effective));
+                if let Ok(mid) = fs::read_dir(&path) {
+                    for sub in mid.flatten() {
+                        let sub_path = sub.path();
+                        if sub_path.is_dir() {
+                            let sub_name = sub.file_name().to_string_lossy().into_owned();
+                            let eff = dir_effective_size(&sub_name, size).or(effective);
+                            parents.push((sub_path, eff));
+                        }
+                    }
+                }
+                if parents.len() > 2048 {
+                    break;
+                }
+            }
+            for (dir, effective) in &parents {
+                for filename in filenames {
+                    if checks >= MAX_CHECKS {
+                        break 'theme;
+                    }
+                    checks += 1;
+                    let Some(format) = IconFormat::from_filename(filename) else {
+                        continue;
+                    };
+                    let Some(resolved) = inspect_icon_file(&dir.join(filename), size, format)
+                    else {
+                        continue;
+                    };
+                    let effective = effective.unwrap_or(size);
+                    let (size_group, distance) = if effective >= size {
+                        (0u8, effective - size)
+                    } else {
+                        (1u8, size - effective)
+                    };
+                    let score = CandidateScore {
+                        format_rank: match format {
+                            IconFormat::Svg => 0,
+                            IconFormat::Png => 1,
+                        },
+                        size_group,
+                        distance,
+                        kind_rank: 1,
+                        dir_index: 0,
+                    };
+                    if best
+                        .as_ref()
+                        .is_none_or(|(best_score, _)| score < *best_score)
+                    {
+                        best = Some((score, resolved));
+                    }
+                }
+            }
+        }
+        if let Some((_, resolved)) = best {
+            return Some(resolved);
+        }
+    }
+    None
 }
 
 fn read_bounded(path: &Path, limit: u64) -> Option<Vec<u8>> {
@@ -1649,6 +1982,26 @@ Type=Fixed
     }
 
     #[test]
+    fn finds_icon_in_theme_directory_missing_from_index() {
+        // hicolor ships 1024x1024/apps (e.g. zeron.png) without listing it
+        // in Directories=; the lookup must still find the icon there.
+        let fixture = fixture();
+        fixture.tree.write(
+            "icons/hicolor/1024x1024/apps/unlisted.png",
+            &solid_png(4, 4, [9, 8, 7, 255]),
+        );
+        let mut cache =
+            IconCache::with_search_paths(vec!["Preferred".into()], fixture.search_paths.clone());
+        let asset = cache.load("unlisted", 96).unwrap();
+        assert!(asset
+            .key
+            .path
+            .to_string_lossy()
+            .ends_with("hicolor/1024x1024/apps/unlisted.png"));
+        assert_eq!(pixel(&asset, 48, 48), [9, 8, 7, 255]);
+    }
+
+    #[test]
     fn prefers_scalable_svg_and_closest_size_not_below() {
         let fixture = fixture();
         let mut cache =
@@ -1969,6 +2322,51 @@ Type=Scalable
     }
 
     #[test]
+    fn backdrop_decoder_accepts_larger_output_than_icon_limit() {
+        let png = solid_png(600, 300, [200, 100, 50, 255]);
+        // Unlike from_encoded_raster (clamped to 512), backdrops can keep
+        // dimensions above the icon cap while still fitting the output.
+        assert!(IconAsset::from_encoded_raster(&png, 1024).unwrap().width <= 512);
+        let big = decode_backdrop_asset(&png, 1024).unwrap();
+        assert_eq!((big.width, big.height), (600, 300));
+        assert_eq!(decode_backdrop_asset(&png, 16).unwrap().width, 16);
+        assert!(decode_backdrop_asset(&[], 64).is_err());
+        assert!(decode_backdrop_asset(b"not an image", 64).is_err());
+        let oversized = vec![0u8; MAX_BACKDROP_INPUT_BYTES + 1];
+        assert!(decode_backdrop_asset(&oversized, 64).is_err());
+    }
+
+    #[test]
+    fn encoded_raster_decodes_webp_gif_and_bmp() {
+        let rgba: Vec<u8> = (0..8_u32)
+            .flat_map(|_| [200u8, 40, 90, 255])
+            .collect::<Vec<_>>()
+            .repeat(8);
+        let rgba8 = rgba.clone();
+        let mut webp = Vec::new();
+        image::codecs::webp::WebPEncoder::new_lossless(&mut webp)
+            .encode(&rgba8, 8, 8, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let webp_asset = IconAsset::from_encoded_raster(&webp, 8).unwrap();
+        assert_eq!((webp_asset.width, webp_asset.height), (8, 8));
+        assert!(webp_asset.pixels[3] == 255);
+
+        let mut gif = Vec::new();
+        image::codecs::gif::GifEncoder::new(&mut gif)
+            .encode(&rgba8, 8, 8, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let gif_asset = IconAsset::from_encoded_raster(&gif, 8).unwrap();
+        assert_eq!((gif_asset.width, gif_asset.height), (8, 8));
+
+        let mut bmp = Vec::new();
+        image::codecs::bmp::BmpEncoder::new(&mut bmp)
+            .encode(&rgba8, 8, 8, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let bmp_asset = IconAsset::from_encoded_raster(&bmp, 8).unwrap();
+        assert_eq!((bmp_asset.width, bmp_asset.height), (8, 8));
+    }
+
+    #[test]
     fn encoded_raster_rejects_malformed_unsupported_and_oversized_inputs() {
         assert!(IconAsset::from_encoded_raster(&[], 64).is_err());
         assert!(IconAsset::from_encoded_raster(b"not an image", 64).is_err());
@@ -2050,5 +2448,67 @@ mod axis_tests {
         }
         .resolve(24.0, 450);
         assert_eq!(nan, ResolvedIconAxes { fill: 0.0, grad: 0.0, opsz: ICON_OPSZ_DEFAULT, weight: 450 });
+    }
+
+    #[test]
+    fn decode_animated_image_handles_multiframe_gif_and_static_png() {
+        let mut gif_bytes = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif_bytes);
+            encoder
+                .set_repeat(image::codecs::gif::Repeat::Infinite)
+                .expect("repeat");
+            let red = image::RgbaImage::from_pixel(16, 12, image::Rgba([255, 0, 0, 255]));
+            let blue = image::RgbaImage::from_pixel(16, 12, image::Rgba([0, 0, 255, 255]));
+            let f1 = image::Frame::from_parts(
+                red.clone(),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(60, 1),
+            );
+            let f2 = image::Frame::from_parts(
+                blue,
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(10, 1),
+            );
+            let f3 = image::Frame::from_parts(
+                red,
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(0, 1),
+            );
+            encoder.encode_frames([f1, f2, f3]).expect("encode gif");
+        }
+        let frames = decode_animated_image(&gif_bytes, 64, 8).expect("decode gif");
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[0].asset.width, 16);
+        assert_eq!(frames[0].asset.height, 12);
+        assert_eq!(frames[0].delay_ms, 60);
+        // 10ms (1 centisecond) clamps up to MIN_FRAME_DELAY_MS; 0ms defaults to 100ms.
+        assert_eq!(frames[1].delay_ms, MIN_FRAME_DELAY_MS);
+        assert_eq!(frames[2].delay_ms, DEFAULT_FRAME_DELAY_MS);
+        // Frame cap is honored.
+        let capped = decode_animated_image(&gif_bytes, 64, 1).expect("capped gif");
+        assert_eq!(capped.len(), 1);
+        // max_frames=0 and empty input fail loudly.
+        assert!(decode_animated_image(&gif_bytes, 64, 0).is_err());
+        assert!(decode_animated_image(&[], 64, 4).is_err());
+
+        // Static PNG falls back to one frame reusing IconAsset::from_encoded_raster.
+        use image::ImageEncoder;
+        let mut png_bytes = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut png_bytes)
+            .write_image(
+                &[20u8, 120, 220, 255].repeat(4 * 4),
+                4,
+                4,
+                image::ExtendedColorType::Rgba8,
+            )
+            .expect("encode png");
+        let static_frames = decode_animated_image(&png_bytes, 64, 8).expect("decode png");
+        assert_eq!(static_frames.len(), 1);
+        assert_eq!(static_frames[0].delay_ms, DEFAULT_FRAME_DELAY_MS);
+        assert_eq!(static_frames[0].asset.width, 4);
     }
 }
