@@ -9,74 +9,184 @@ use crate::render::Rect;
 /// Mouse/pointer button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PointerButton {
+    /// Primary action button.
     Primary,
+    /// Secondary or context-menu button.
     Secondary,
+    /// Middle pointer button.
     Middle,
 }
 
 /// Logical keyboard key used by the interaction harness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
+    /// Move focus to the next target.
     Tab,
+    /// Activate the focused target.
     Enter,
+    /// Activate the focused target with the space key.
     Space,
+    /// Cancel the current interaction.
     Escape,
+    /// Delete text before the cursor.
     Backspace,
+    /// Move the cursor or focus left.
     ArrowLeft,
+    /// Move the cursor or focus right.
     ArrowRight,
+    /// Move the cursor or focus up.
     ArrowUp,
+    /// Move the cursor or focus down.
     ArrowDown,
+    /// Move to the start of the current range.
     Home,
+    /// Move to the end of the current range.
     End,
 }
 
 /// Keyboard modifiers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
+    /// Whether Shift is held.
     pub shift: bool,
+    /// Whether Control is held.
     pub ctrl: bool,
+    /// Whether Alt is held.
     pub alt: bool,
+    /// Whether the platform logo key is held.
     pub logo: bool,
 }
 
 /// Input fed into [`InteractionState::handle`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UiInput {
-    PointerMove { x: f32, y: f32 },
-    PointerDown { x: f32, y: f32, button: PointerButton },
-    PointerUp { x: f32, y: f32, button: PointerButton },
-    Scroll { x: f32, y: f32, delta_x: f32, delta_y: f32 },
-    Key { key: Key, modifiers: Modifiers },
+    /// Move the pointer to logical coordinates `(x, y)`.
+    PointerMove {
+        /// Horizontal pointer coordinate in logical pixels.
+        x: f32,
+        /// Vertical pointer coordinate in logical pixels.
+        y: f32,
+    },
+    /// Press a pointer button at logical coordinates `(x, y)`.
+    PointerDown {
+        /// Horizontal pointer coordinate in logical pixels.
+        x: f32,
+        /// Vertical pointer coordinate in logical pixels.
+        y: f32,
+        /// Button that was pressed.
+        button: PointerButton,
+    },
+    /// Release a pointer button at logical coordinates `(x, y)`.
+    PointerUp {
+        /// Horizontal pointer coordinate in logical pixels.
+        x: f32,
+        /// Vertical pointer coordinate in logical pixels.
+        y: f32,
+        /// Button that was released.
+        button: PointerButton,
+    },
+    /// Scroll at logical coordinates `(x, y)`.
+    Scroll {
+        /// Horizontal pointer coordinate in logical pixels.
+        x: f32,
+        /// Vertical pointer coordinate in logical pixels.
+        y: f32,
+        /// Horizontal scroll distance in logical pixels.
+        delta_x: f32,
+        /// Vertical scroll distance in logical pixels.
+        delta_y: f32,
+    },
+    /// Press a key with the given modifiers.
+    Key {
+        /// Key that was pressed.
+        key: Key,
+        /// Modifier keys held with it.
+        modifiers: Modifiers,
+    },
+    /// Insert a text character.
     Text(char),
-    Tick { dt_ms: f32 },
+    /// Advance time-dependent interaction state.
+    Tick {
+        /// Elapsed time in milliseconds.
+        dt_ms: f32,
+    },
 }
 
 /// Semantic event emitted after input is processed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
+    /// The pointer entered or left a target; carries the new target id.
     HoverChanged(Option<String>),
+    /// A target received a press.
     Pressed(String),
+    /// A target received a release.
     Released(String),
+    /// A target was clicked.
     Clicked(String),
+    /// A target received a secondary click.
     SecondaryClicked(String),
-    FocusChanged { id: Option<String>, visible: bool },
-    Scrolled { id: Option<String>, delta_x: f32, delta_y: f32 },
-    Key { key: Key, modifiers: Modifiers },
-    TextInput { id: String, text: String },
-    ValueChanged { id: String, value: f32 },
-    Tick { dt_ms: f32 },
+    /// Keyboard focus changed.
+    FocusChanged {
+        /// Newly focused target id, or `None` when focus cleared.
+        id: Option<String>,
+        /// Whether focus is shown to the user.
+        visible: bool,
+    },
+    /// A target received a scroll event.
+    Scrolled {
+        /// Target id under the pointer, when present.
+        id: Option<String>,
+        /// Horizontal scroll distance in logical pixels.
+        delta_x: f32,
+        /// Vertical scroll distance in logical pixels.
+        delta_y: f32,
+    },
+    /// A key event reached the interaction state.
+    Key {
+        /// Key that was pressed.
+        key: Key,
+        /// Modifier keys held with it.
+        modifiers: Modifiers,
+    },
+    /// Text changed in a target.
+    TextInput {
+        /// Target id.
+        id: String,
+        /// Inserted text.
+        text: String,
+    },
+    /// A target's numeric value changed.
+    ValueChanged {
+        /// Target id.
+        id: String,
+        /// New value.
+        value: f32,
+    },
+    /// Time-dependent interaction state advanced.
+    Tick {
+        /// Elapsed time in milliseconds.
+        dt_ms: f32,
+    },
 }
 
 /// A hit-testable element registered with [`InteractionState`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct HitTarget {
+    /// Stable identifier used by events and focus state.
     pub id: String,
+    /// Hit-test bounds in logical coordinates.
     pub rect: Rect,
+    /// Draw order; larger values are hit first.
     pub z: i32,
+    /// Whether pointer and keyboard actions are accepted.
     pub enabled: bool,
+    /// Whether keyboard focus can land on this target.
     pub focusable: bool,
+    /// Semantic role reported to accessibility clients.
     pub role: Role,
+    /// Human-readable name for accessibility clients.
     pub label: String,
+    /// Current text or numeric value, when available.
     pub value: Option<String>,
 }
 
@@ -126,11 +236,17 @@ pub fn slider_fraction(rect: Rect, x: f32) -> f32 {
 /// Holds registered targets and the current hover/press/focus state.
 #[derive(Clone, Debug, Default)]
 pub struct InteractionState {
+    /// Hit-test targets in draw order.
     pub targets: Vec<HitTarget>,
+    /// Pointer position in logical coordinates.
     pub pointer: (f32, f32),
+    /// Whether the pointer is over the item.
     pub hovered: Option<String>,
+    /// Whether the item is pressed.
     pub pressed: Option<String>,
+    /// Whether the item has keyboard focus.
     pub focused: Option<String>,
+    /// Whether keyboard focus is visible.
     pub focus_visible: bool,
     /// Editable text state for [`Role::TextInput`] targets.
     pub text_values: BTreeMap<String, String>,

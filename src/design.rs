@@ -6,20 +6,32 @@ use crate::theme::{Rgb, ThemePalette};
 
 /// Shape scale in logical pixels (§4.1).
 pub const SHAPE_NONE: f32 = 0.0;
+/// Extra-small corner radius in logical pixels.
 pub const SHAPE_XS: f32 = 4.0;
+/// Small corner radius in logical pixels.
 pub const SHAPE_S: f32 = 8.0;
+/// Medium corner radius in logical pixels.
 pub const SHAPE_M: f32 = 12.0;
+/// Large corner radius in logical pixels.
 pub const SHAPE_L: f32 = 16.0;
+/// Large-increased corner radius in logical pixels.
 pub const SHAPE_L_INC: f32 = 20.0;
+/// Extra-large corner radius in logical pixels.
 pub const SHAPE_XL: f32 = 28.0;
+/// Extra-large-increased corner radius in logical pixels.
 pub const SHAPE_XL_INC: f32 = 32.0;
+/// Extra-extra-large corner radius in logical pixels.
 pub const SHAPE_XXL: f32 = 48.0;
 
 /// State-layer opacities (§2.4 `StateLayerTokens`).
-pub const STATE_HOVER: f32 = 0.08;
-pub const STATE_FOCUS: f32 = 0.10;
-pub const STATE_PRESSED: f32 = 0.10;
-pub const STATE_DRAGGED: f32 = 0.16;
+pub const STATE_HOVER: f32 = 0.15;
+/// Opacity of a focused state layer.
+pub const STATE_FOCUS: f32 = 0.14;
+/// Opacity of a pressed state layer.
+pub const STATE_PRESSED: f32 = 0.18;
+/// Opacity of a dragged state layer.
+pub const STATE_DRAGGED: f32 = 0.20;
+/// Opacity of a disabled state layer.
 pub const STATE_DISABLED: f32 = 0.38;
 
 /// Bwliss uses the Expressive scheme for all component motion (§5.1).
@@ -35,14 +47,17 @@ pub fn effects(value: f32, role: MotionRole) -> Spring {
     Spring::effects(value, SCHEME, role)
 }
 
+/// Returns whether the user requested reduced motion.
 pub fn reduced_motion_requested() -> bool {
     motion::reduced_motion_requested()
 }
 
+/// Interpolates between two values by `t`.
 pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+/// Interpolates between two RGB colors.
 pub fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let t = t.clamp(0.0, 1.0);
     let channel = |from: u8, to: u8| {
@@ -112,10 +127,10 @@ mod tests {
             ],
             [0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 28.0, 32.0, 48.0]
         );
-        assert_eq!(STATE_HOVER, 0.08);
-        assert_eq!(STATE_FOCUS, 0.10);
-        assert_eq!(STATE_PRESSED, 0.10);
-        assert_eq!(STATE_DRAGGED, 0.16);
+        assert_eq!(STATE_HOVER, 0.15);
+        assert_eq!(STATE_FOCUS, 0.14);
+        assert_eq!(STATE_PRESSED, 0.18);
+        assert_eq!(STATE_DRAGGED, 0.20);
         assert_eq!(STATE_DISABLED, 0.38);
     }
 
