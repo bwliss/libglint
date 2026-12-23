@@ -7,22 +7,30 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// RGB color with 8-bit red, green, and blue channels.
 pub type Rgb = [u8; 3];
 
 const MAX_PALETTE_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+/// Theme role used to tint the application mark.
 pub enum LogoColor {
     #[default]
+    /// Primary accent role.
     Accent,
+    /// Secondary role.
     Secondary,
+    /// Tertiary role.
     Tertiary,
+    /// Foreground role for a surface.
     OnSurface,
+    /// Use the mark’s source colors.
     Original,
 }
 
 impl LogoColor {
+    /// All supported logo color values.
     pub const ALL: [Self; 5] = [
         Self::Accent,
         Self::Secondary,
@@ -31,6 +39,7 @@ impl LogoColor {
         Self::Original,
     ];
 
+    /// Returns the display label for this logo color role.
     pub const fn label(self) -> &'static str {
         match self {
             Self::Accent => "Accent",
@@ -43,42 +52,79 @@ impl LogoColor {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Material color roles derived from a source color.
 pub struct ThemePalette {
+    /// Color used to derive the palette.
     pub source_color: Rgb,
+    /// Primary accent color.
     pub primary: Rgb,
+    /// Foreground color for the primary role.
     pub on_primary: Rgb,
+    /// Container color for the primary role.
     pub primary_container: Rgb,
+    /// Foreground color for the primary container.
     pub on_primary_container: Rgb,
+    /// Primary role used on inverse surfaces.
     pub inverse_primary: Rgb,
+    /// Secondary accent color.
     pub secondary: Rgb,
+    /// Foreground color for the secondary role.
     pub on_secondary: Rgb,
+    /// Container color for the secondary role.
     pub secondary_container: Rgb,
+    /// Foreground color for the secondary container.
     pub on_secondary_container: Rgb,
+    /// Tertiary accent color.
     pub tertiary: Rgb,
+    /// Foreground color for the tertiary role.
     pub on_tertiary: Rgb,
+    /// Container color for the tertiary role.
     pub tertiary_container: Rgb,
+    /// Foreground color for the tertiary container.
     pub on_tertiary_container: Rgb,
+    /// Error color.
     pub error: Rgb,
+    /// Foreground color for the error role.
     pub on_error: Rgb,
+    /// Container color for error states.
     pub error_container: Rgb,
+    /// Foreground color for the error container.
     pub on_error_container: Rgb,
+    /// Base surface color.
     pub surface: Rgb,
+    /// Foreground color for surfaces.
     pub on_surface: Rgb,
+    /// Alternate surface color.
     pub surface_variant: Rgb,
+    /// Foreground color for alternate surfaces.
     pub on_surface_variant: Rgb,
+    /// Dimmed surface color.
     pub surface_dim: Rgb,
+    /// Bright surface color.
     pub surface_bright: Rgb,
+    /// Tint applied to elevated surfaces.
     pub surface_tint: Rgb,
+    /// Lowest surface container tone.
     pub surface_container_lowest: Rgb,
+    /// Low surface container tone.
     pub surface_container_low: Rgb,
+    /// Default surface container tone.
     pub surface_container: Rgb,
+    /// High surface container tone.
     pub surface_container_high: Rgb,
+    /// Highest surface container tone.
     pub surface_container_highest: Rgb,
+    /// Outline color in RGBA order.
     pub outline: Rgb,
+    /// Subtle outline color.
     pub outline_variant: Rgb,
+    /// Surface color for inverse content.
     pub inverse_surface: Rgb,
+    /// Foreground color for inverse surfaces.
     pub inverse_on_surface: Rgb,
+    /// Shadow color.
     pub shadow: Rgb,
+    /// Color used behind modal content.
     pub scrim: Rgb,
 }
 
@@ -126,7 +172,82 @@ impl Default for ThemePalette {
     }
 }
 
+/// Anchor tone for palette-nearest lookups: Lucid's tooltip/backdrop
+/// brown-black. The rendered colour always comes from the active
+/// palette (see [`ThemePalette::nearest_role_to`]), never this value.
+pub const ANCHOR_BROWN: Rgb = [0x45, 0x42, 0x36];
+
 impl ThemePalette {
+    /// All palette role colours (source colour excluded: it duplicates
+    /// `primary` in generated palettes and would shadow it).
+    pub fn role_colors(&self) -> [Rgb; 34] {
+        [
+            self.primary,
+            self.on_primary,
+            self.primary_container,
+            self.on_primary_container,
+            self.inverse_primary,
+            self.secondary,
+            self.on_secondary,
+            self.secondary_container,
+            self.on_secondary_container,
+            self.tertiary,
+            self.on_tertiary,
+            self.tertiary_container,
+            self.on_tertiary_container,
+            self.error,
+            self.on_error,
+            self.error_container,
+            self.on_error_container,
+            self.surface,
+            self.on_surface,
+            self.surface_variant,
+            self.on_surface_variant,
+            self.surface_dim,
+            self.surface_bright,
+            self.surface_tint,
+            self.surface_container_lowest,
+            self.surface_container_low,
+            self.surface_container,
+            self.surface_container_high,
+            self.surface_container_highest,
+            self.outline,
+            self.outline_variant,
+            self.inverse_surface,
+            self.inverse_on_surface,
+            self.scrim,
+        ]
+    }
+
+    /// The palette role colour nearest to `target` (sRGB euclidean).
+    /// Used where Lucid hardcodes a tone but Bwliss must follow the
+    /// active palette (tooltips, media backdrop vignette).
+    pub fn nearest_role_to(&self, target: Rgb) -> Rgb {
+        let mut best = self.surface_container_high;
+        let mut best_dist = u32::MAX;
+        for role in self.role_colors() {
+            let dist: u32 = role
+                .iter()
+                .zip(target.iter())
+                .map(|(a, b)| {
+                    let d = i32::from(*a) - i32::from(*b);
+                    (d * d) as u32
+                })
+                .sum();
+            if dist < best_dist {
+                best_dist = dist;
+                best = role;
+            }
+        }
+        best
+    }
+
+    /// Palette colour nearest to Lucid's tooltip/backdrop anchor tone.
+    pub fn tooltip_anchor_color(&self) -> Rgb {
+        self.nearest_role_to(ANCHOR_BROWN)
+    }
+
+    /// Loads the theme palette from its configured source.
     pub fn load() -> Self {
         Self::default().refresh()
     }
@@ -260,6 +381,7 @@ impl ThemePalette {
         next
     }
 
+    /// Returns the color for the selected logo role, if available.
     pub const fn logo_tint(&self, choice: LogoColor) -> Option<Rgb> {
         match choice {
             LogoColor::Accent => Some(self.primary),
@@ -269,6 +391,97 @@ impl ThemePalette {
             LogoColor::Original => None,
         }
     }
+
+    /// Lucid's `Theme.isLight`: read off the palette, never off a preference,
+    /// so a half-regenerated light palette never light-rules a dark surface.
+    pub fn is_light(&self) -> bool {
+        tone_of(self.surface) > 50.0
+    }
+
+    /// Ink for text drawn on an accent-filled surface. Lucid's `fgOnFill`
+    /// rebuilds the container seed at tone 98 in light schemes and tone 20
+    /// in dark ones: a light scheme's accent is itself dark, so the dark
+    /// fallback from a matugen container is unreadable on it.
+    pub fn on_fill_ink(&self) -> Rgb {
+        let seed = if self.primary_container == [0, 0, 0] {
+            self.primary
+        } else {
+            self.primary_container
+        };
+        container_fill(seed, if self.is_light() { 98.0 } else { 20.0 }, 0.22)
+    }
+}
+
+/// Lucid `Theme.containerFill(c, tone, floor)`: rebuild the seed's hue at a
+/// minimum chroma, then scale its linear channels to the target L* tone.
+fn container_fill(seed: Rgb, tone: f32, floor: f32) -> Rgb {
+    let to01 = |v: u8| v as f32 / 255.0;
+    let (r, g, b) = (to01(seed[0]), to01(seed[1]), to01(seed[2]));
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) * 0.5;
+    let d = max - min;
+    let s = if d <= 1e-6 {
+        0.0
+    } else {
+        d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6)
+    };
+    let hue = if d <= 1e-6 {
+        None
+    } else if (max - r).abs() < 1e-6 {
+        Some(((g - b) / d).rem_euclid(6.0) / 6.0)
+    } else if (max - g).abs() < 1e-6 {
+        Some(((b - r) / d + 2.0) / 6.0)
+    } else {
+        Some(((r - g) / d + 4.0) / 6.0)
+    };
+    let Some(hue) = hue else {
+        return at_tone(seed, tone);
+    };
+    let sat = s.max(floor);
+    let hp = hue * 6.0;
+    let x = sat * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r1, g1, b1) = match hp as i32 {
+        0 => (sat, x, 0.0),
+        1 => (x, sat, 0.0),
+        2 => (0.0, sat, x),
+        3 => (0.0, x, sat),
+        4 => (x, 0.0, sat),
+        _ => (sat, 0.0, x),
+    };
+    let m = 0.5 - sat * 0.5;
+    let mut lr = linear_channel_f32(r1 + m);
+    let mut lg = linear_channel_f32(g1 + m);
+    let mut lb = linear_channel_f32(b1 + m);
+    let y = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+    if y <= 1e-9 {
+        return [0, 0, 0];
+    }
+    let target_y = if tone <= 8.0 {
+        tone / 903.2963
+    } else {
+        ((tone + 16.0) / 116.0).powi(3)
+    };
+    let k = target_y / y;
+    lr *= k;
+    lg *= k;
+    lb *= k;
+    let peak = lr.max(lg).max(lb);
+    if peak > 1.0 {
+        lr /= peak;
+        lg /= peak;
+        lb /= peak;
+        let yb = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+        let w = if yb >= 1.0 {
+            0.0
+        } else {
+            ((target_y - yb) / (1.0 - yb)).clamp(0.0, 1.0)
+        };
+        lr += (1.0 - lr) * w;
+        lg += (1.0 - lg) * w;
+        lb += (1.0 - lb) * w;
+    }
+    [srgb_channel(lr), srgb_channel(lg), srgb_channel(lb)]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -304,6 +517,14 @@ fn read_palette_stamped(path: &Path) -> Option<(PaletteStamp, Value)> {
     ))
 }
 
+fn linear_channel_f32(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 fn linear_channel(channel: u8) -> f32 {
     let c = f32::from(channel) / 255.0;
     if c <= 0.04045 {
@@ -313,10 +534,15 @@ fn linear_channel(channel: u8) -> f32 {
     }
 }
 
-fn luminance(rgb: Rgb) -> f32 {
+/// WCAG relative luminance, 0..=1.
+pub fn relative_luminance(rgb: Rgb) -> f32 {
     0.2126 * linear_channel(rgb[0])
         + 0.7152 * linear_channel(rgb[1])
         + 0.0722 * linear_channel(rgb[2])
+}
+
+fn luminance(rgb: Rgb) -> f32 {
+    relative_luminance(rgb)
 }
 
 /// CIE L* tone of a colour, matching Lucid Theme.qml's `toneOf`.
@@ -326,6 +552,31 @@ pub fn tone_of(rgb: Rgb) -> f32 {
         y * 903.2963
     } else {
         116.0 * y.cbrt() - 16.0
+    }
+}
+
+/// WCAG contrast ratio between two opaque colours, 1..=21.
+pub fn contrast_ratio(a: Rgb, b: Rgb) -> f32 {
+    let la = relative_luminance(a);
+    let lb = relative_luminance(b);
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Picks an ink that clears `min_ratio` against `fill`, preferring the
+/// requested colour when it already does. The fallbacks are tone 98 and
+/// tone 20 of the fill's own hue, which are the two extremes every M3
+/// scheme can reach.
+pub fn readable_on(fill: Rgb, preferred: Rgb, min_ratio: f32) -> Rgb {
+    if contrast_ratio(fill, preferred) >= min_ratio {
+        return preferred;
+    }
+    let light = at_tone(fill, 98.0);
+    let dark = at_tone(fill, 20.0);
+    if contrast_ratio(fill, light) >= contrast_ratio(fill, dark) {
+        light
+    } else {
+        dark
     }
 }
 
@@ -639,6 +890,18 @@ mod tests {
     }
 
     #[test]
+    fn nearest_role_picks_surface_bright_for_anchor_brown() {
+        let palette = ThemePalette::default();
+        // #454236 anchor: default palette winner is surface_bright.
+        assert_eq!(palette.tooltip_anchor_color(), palette.surface_bright);
+        assert_eq!(palette.tooltip_anchor_color(), [0x3b, 0x35, 0x40]);
+        // A palette containing the anchor itself returns it exactly.
+        let mut themed = palette;
+        themed.surface_container_high = ANCHOR_BROWN;
+        assert_eq!(themed.tooltip_anchor_color(), ANCHOR_BROWN);
+    }
+
+    #[test]
     fn default_palette_matches_the_warm_dark_fallback() {
         let palette = ThemePalette::default();
         assert_eq!(palette.primary, [0xff, 0xb8, 0x94]);
@@ -658,5 +921,57 @@ mod tests {
         assert_eq!(palette.primary_container, [0x63, 0x3a, 0x25]);
         assert_eq!(palette.on_primary_container, [0xff, 0xdc, 0xcb]);
         assert_eq!(palette.scrim, [0x07, 0x06, 0x0b]);
+    }
+
+    fn light_palette() -> ThemePalette {
+        ThemePalette::default().overlay(&serde_json::json!({
+            "primary": "#415b46",
+            "on_primary": "#ffffff",
+            "primary_container": "#c1d6c2",
+            "on_primary_container": "#001b0c",
+            "surface": "#fdfcff",
+            "on_surface": "#1a1c1b",
+            "surface_variant": "#dfe3e1",
+            "on_surface_variant": "#414743",
+            "surface_container": "#eff1ee",
+            "surface_container_high": "#e4e8e3",
+            "outline_variant": "#c4c9c4"
+        }))
+    }
+
+    #[test]
+    fn contrast_ratio_follows_wcag_and_is_symmetric() {
+        assert!((contrast_ratio([0, 0, 0], [255, 255, 255]) - 21.0).abs() < 0.01);
+        assert!((contrast_ratio([255, 255, 255], [0, 0, 0]) - 21.0).abs() < 0.01);
+        assert!((contrast_ratio([255, 255, 255], [255, 255, 255]) - 1.0).abs() < 1e-6);
+        let dark = ThemePalette::default();
+        assert!(contrast_ratio(dark.surface, dark.on_surface) >= 4.5);
+        assert!(contrast_ratio(dark.primary, dark.on_primary) >= 4.5);
+        assert!(contrast_ratio(dark.surface_container, dark.on_surface_variant) >= 4.5);
+    }
+
+    #[test]
+    fn light_palette_tokens_keep_readable_on_colors() {
+        let light = light_palette();
+        assert!(light.is_light());
+        assert!(!ThemePalette::default().is_light());
+        assert!(contrast_ratio(light.surface, light.on_surface) >= 4.5);
+        assert!(contrast_ratio(light.surface_container_high, light.on_surface_variant) >= 4.5);
+        assert!(contrast_ratio(light.primary, light.on_primary) >= 4.5);
+        assert!(contrast_ratio(light.primary_container, light.on_primary_container) >= 4.5);
+        // A light accent fill is dark, so its ink must be the pale extreme,
+        // not the dark tone a matugen container would suggest.
+        assert!(tone_of(light.on_fill_ink()) > 90.0);
+        assert!(contrast_ratio(light.primary, light.on_fill_ink()) >= 4.5);
+        assert!(tone_of(ThemePalette::default().on_fill_ink()) < 30.0);
+    }
+
+    #[test]
+    fn readable_on_fixes_an_unreadable_preferred_ink() {
+        let light = light_palette();
+        let bad = readable_on(light.primary, [0, 0, 0], 4.5);
+        assert!(contrast_ratio(light.primary, bad) >= 4.5);
+        let good = readable_on(light.primary, light.on_primary, 4.5);
+        assert_eq!(good, light.on_primary);
     }
 }

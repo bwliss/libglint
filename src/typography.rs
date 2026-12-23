@@ -34,24 +34,40 @@ pub const LEGACY_GOOGLE_SANS: &str = "Google Sans";
 /// (name, px at 1.0x, weight, rounded).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TypeRole {
+    /// Largest display text style.
     DisplayLarge,
+    /// Medium display text style.
     DisplayMedium,
+    /// Small display text style.
     DisplaySmall,
+    /// Largest headline text style.
     HeadlineLarge,
+    /// Medium headline text style.
     HeadlineMedium,
+    /// Small headline text style.
     HeadlineSmall,
+    /// Largest title text style.
     TitleLarge,
+    /// Medium title text style.
     TitleMedium,
+    /// Small title text style.
     TitleSmall,
+    /// Large body text style.
     BodyLarge,
+    /// Default body text style.
     BodyMedium,
+    /// Small body text style.
     BodySmall,
+    /// Large label text style.
     LabelLarge,
+    /// Medium label text style.
     LabelMedium,
+    /// Small label text style.
     LabelSmall,
 }
 
 impl TypeRole {
+    /// All supported type role values.
     pub const ALL: [Self; 15] = [
         Self::DisplayLarge,
         Self::DisplayMedium,
@@ -97,6 +113,7 @@ impl TypeRole {
         Self::from_name(name).unwrap_or(Self::BodyMedium)
     }
 
+    /// Returns the stable name of this text role.
     pub const fn name(self) -> &'static str {
         match self {
             Self::DisplayLarge => "displayLarge",
@@ -181,6 +198,19 @@ impl TypeRole {
             0.0
         }
     }
+}
+
+/// Lucid `Theme.fs(role)`: an authored role size through the effective type
+/// scale (`fontScale * typeBaseline * uiScale`), rounded like QML's
+/// `Math.round`. Scenes that do not thread a scale through use the 0.9
+/// baseline so their text still matches a default Lucid shell.
+pub fn role_size(role: TypeRole, type_scale: f32) -> f32 {
+    let scale = if type_scale.is_finite() && type_scale > 0.0 {
+        type_scale
+    } else {
+        0.9
+    };
+    js_round(role.authored_px() * scale)
 }
 
 /// Resolves a configured family name the way `Theme.qml` does:
@@ -276,11 +306,15 @@ pub fn snap_opsz(px: f32) -> f32 {
 /// `opsz`/`rond` are the values Lucid would render with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlexAxes {
+    /// Variable font weight axis.
     pub wght: u16,
+    /// Variable font optical size axis in points.
     pub opsz: f32,
+    /// Variable font roundness axis.
     pub rond: f32,
 }
 
+/// Returns variable font axes for the requested size, weight, and roundness.
 pub fn flex_axes(px: f32, weight: u16, rounded: u16) -> FlexAxes {
     FlexAxes {
         wght: flex_weight(weight),
@@ -404,6 +438,19 @@ mod tests {
             TypeRole::from_name_or_default("nope"),
             TypeRole::BodyMedium
         );
+    }
+
+    #[test]
+    fn role_size_applies_lucid_font_scale_and_rounding() {
+        assert_eq!(role_size(TypeRole::BodyLarge, 1.0), 15.0);
+        assert_eq!(role_size(TypeRole::BodyMedium, 1.0), 13.0);
+        assert_eq!(role_size(TypeRole::BodyLarge, 0.9), 14.0);
+        // Live prefs: 1.05 * 0.9 * 0.85 = 0.80325.
+        let live = 1.05_f32 * 0.9 * 0.85;
+        assert_eq!(role_size(TypeRole::BodyLarge, live), 12.0);
+        assert_eq!(role_size(TypeRole::BodyMedium, live), 10.0);
+        assert_eq!(role_size(TypeRole::LabelLarge, live), 10.0);
+        assert_eq!(role_size(TypeRole::BodyLarge, f32::NAN), 14.0);
     }
 
     #[test]
