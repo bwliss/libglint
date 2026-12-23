@@ -650,9 +650,9 @@ pub fn tooltip(
     };
     let pad_edge = 4.0_f32.min((bounds.w - w).max(0.0) * 0.5);
     let x = (center_x - w * 0.5).clamp(bounds.x + pad_edge, (bounds.right() - w - pad_edge).max(bounds.x));
-    let y = raw_y.clamp(bounds.y, (bounds.bottom() - h).max(bounds.y));
     let y_offset = if style.y_offset.is_finite() { style.y_offset } else { 0.0 };
-    let rect = Rect::new(x, y + y_offset, w, h);
+    let y = (raw_y + y_offset).clamp(bounds.y, (bounds.bottom() - h).max(bounds.y));
+    let rect = Rect::new(x, y, w, h);
     let alpha = style.alpha.clamp(0.0, 1.0);
     let radius = (style.radius * scale).min(h * 0.5).max(0.0);
     // Background: palette colour nearest Lucid's anchor brown (never
@@ -1820,6 +1820,47 @@ mod tests {
 
         scene.vertical_fade_rect(0.0, 0.0, 100.0, 28.0, [0.0; 4], rgba(theme.surface, 1.0), 1.0, 0.5, 0.0);
         assert!(matches!(scene.rects.last().unwrap().mask, RectMask::VerticalAlpha([a, b, c]) if (a - 1.0).abs() < 1e-5 && (b - 0.5).abs() < 1e-5 && c.abs() < 1e-5));
+    }
+
+    #[test]
+    fn tooltip_offset_never_leaves_bounds() {
+        let bounds = Rect::new(0.0, 0.0, 200.0, 80.0);
+        let theme = theme();
+
+        // Negative lift at the top edge (dock tooltip at rest above a
+        // magnified icon) must not push the card out of the surface.
+        let mut scene = Scene::new(hex(0, 0.0));
+        let mut style = TooltipStyle::lucid(1.0, 1.0);
+        style.y_offset = -30.0;
+        let tip = tooltip(
+            &mut scene,
+            bounds,
+            TooltipAnchor::Above { center_x: 100.0, bottom_y: 12.0 },
+            "Ghostty",
+            Some("1 window"),
+            &theme,
+            style,
+        )
+        .expect("tooltip rect");
+        assert!(tip.y >= bounds.y, "{tip:?}");
+        assert!(tip.bottom() <= bounds.bottom(), "{tip:?}");
+
+        // Positive entrance shift at the bottom edge likewise.
+        let mut scene = Scene::new(hex(0, 0.0));
+        let mut style = TooltipStyle::lucid(1.0, 1.0);
+        style.y_offset = 30.0;
+        let tip = tooltip(
+            &mut scene,
+            bounds,
+            TooltipAnchor::Below { center_x: 100.0, top_y: 70.0 },
+            "Tray",
+            None,
+            &theme,
+            style,
+        )
+        .expect("tooltip rect");
+        assert!(tip.y >= bounds.y, "{tip:?}");
+        assert!(tip.bottom() <= bounds.bottom(), "{tip:?}");
     }
 
     #[test]
