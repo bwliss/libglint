@@ -15,8 +15,8 @@ use glint::harness::Harness;
 use glint::icons::{IconAsset, IconCache, IconVariant};
 use glint::input::{HitTarget, Key, Modifiers, PointerButton, UiEvent, UiInput};
 use glint::layout::{
-    centered_text_y, centered_icon_y, column, estimate_text_width, flex_row, row,
-    space_between_column, wrap_row, Constraints, Insets, Size,
+    centered_text_y, centered_icon_y, column, estimate_text_width, row, space_between_column,
+    wrap_row, Constraints, Insets,
 };
 use glint::motion::{MotionRole, Spring};
 use glint::render::{FontFamily, Rect, Scene, TextAnchor};
@@ -175,7 +175,6 @@ impl DemoLayout {
             heights.push(callout_h);
         }
         let controls = space_between_column(right_inner, &heights, 74.0 * sf);
-        let title_rect = controls[0];
         let switch_row = controls[1];
         let slider_section = controls[2];
         let chips_section = controls[3];

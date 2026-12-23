@@ -13,27 +13,22 @@ const CAP_STEPS: usize = 8;
 /// Parameters for a flowing wavy active track with optional end stop dot.
 #[derive(Clone, Copy, Debug)]
 pub struct WaveSpec {
+    /// Animation phase in radians.
     pub phase: f32,
+    /// Wave height in logical pixels.
     pub amplitude: f32,
+    /// Wave period in logical pixels.
     pub wavelength: f32,
     /// Optional end stop dot `(diameter, alpha)`.
     pub stop: Option<(f32, f32)>,
 }
 
+/// Returns the slider fraction at the supplied horizontal position.
 pub fn fraction_at(track: Rect, handle: f32, x: f32) -> f32 {
     if !x.is_finite() || track.w <= handle {
         return 0.0;
     }
     ((x - track.x - handle * 0.5) / (track.w - handle)).clamp(0.0, 1.0)
-}
-
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn wave_envelope(x: f32, start: f32, ramp_len: f32, end: f32) -> f32 {
-    smoothstep((x - start) / ramp_len).min(smoothstep((end - x) / ramp_len))
 }
 
 fn normalized_polygon(points: &[(f32, f32)]) -> Option<(f32, f32, f32, f32, ShapeGeometry)> {
@@ -94,20 +89,18 @@ fn wave_ribbon(
         return None;
     }
     let period = spec.wavelength.max(1.0);
-    // Match Lucid Mpris.qml: smoothstep ramps flat across 1.4 wavelengths at both ends.
-    let ramp_len = (period * 1.4).max(1.0);
+    // Persistently wavy: full amplitude along the whole ribbon (no
+    // flat ease-in at the ends); the round caps close the ribbon.
     let step = (period / 24.0).clamp(0.5, 1.0);
     let mut centers = Vec::with_capacity((span / step).ceil() as usize + 2);
     let mut x = start;
     while x < end - 1e-4 {
-        let env = wave_envelope(x, start, ramp_len, end);
         let angle = (x - origin_x) * TAU / period - spec.phase;
-        centers.push((x, center_y + spec.amplitude * angle.sin() * env));
+        centers.push((x, center_y + spec.amplitude * angle.sin()));
         x += step;
     }
-    let end_env = wave_envelope(end, start, ramp_len, end);
     let end_angle = (end - origin_x) * TAU / period - spec.phase;
-    centers.push((end, center_y + spec.amplitude * end_angle.sin() * end_env));
+    centers.push((end, center_y + spec.amplitude * end_angle.sin()));
     if centers.len() < 2 {
         return None;
     }
@@ -165,21 +158,30 @@ fn wave_ribbon(
     normalized_polygon(&outline)
 }
 
+/// Geometry and colors used to paint a slider.
 pub struct Slider {
+    /// Slider track bounds.
     pub track: Rect,
+    /// Handle width in logical pixels.
     pub handle_w: f32,
+    /// Handle height in logical pixels.
     pub handle_h: f32,
+    /// Space between the handle and track.
     pub gap: f32,
+    /// Color or state used for the active part.
     pub active: Rgba,
+    /// Color or state used for the inactive part.
     pub inactive: Rgba,
 }
 
 impl Slider {
+    /// Returns the handle center for the supplied fraction.
     pub fn center(&self, fraction: f32) -> f32 {
         let w = self.handle_w.min(self.track.w);
         self.track.x + w * 0.5 + (self.track.w - w) * fraction.clamp(0.0, 1.0)
     }
 
+    /// Adds the track and handle to the scene at the supplied fraction.
     pub fn paint(&self, scene: &mut Scene, fraction: f32, wave: Option<WaveSpec>) {
         let r = self.track;
         if !(r.x.is_finite() && r.y.is_finite() && r.w.is_finite() && r.h.is_finite()) || r.h <= 0.0
@@ -295,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn wave_ribbon_clears_thumb_tapers_ends_and_draws_stop_dot() {
+    fn wave_ribbon_clears_thumb_full_amplitude_to_ends_and_draws_stop_dot() {
         let slider = Slider {
             track: Rect {
                 x: 16.,
@@ -323,9 +325,13 @@ mod tests {
         assert!(wave.x >= 16. - 1e-4);
         assert!(wave.x + wave.w <= center - 8. + 1e-4);
         assert!(wave.h > slider.track.h + 2.0, "expected visible wave amplitude");
-        assert_eq!(wave_envelope(10., 10., 36., 100.), 0.0);
-        assert_eq!(wave_envelope(100., 10., 36., 100.), 0.0);
-        assert!(wave_envelope(55., 10., 36., 100.) > 0.99);
+        // Full amplitude reaches the ribbon ends: bbox height covers
+        // nearly the whole stroke + 2*amplitude swing.
+        assert!(
+            wave.h > slider.track.h + 2.0 * spec.amplitude * 0.9,
+            "wave tapered at ends: h={}",
+            wave.h
+        );
 
         let thumb = scene.rects.pop().unwrap();
         assert!((thumb.x - (center - 2.)).abs() < 1e-4);

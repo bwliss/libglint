@@ -3,6 +3,22 @@
 
 use super::*;
 
+/// Converts a logical-px [`BlurClip`] into the fullscreen blur
+/// instance's local-space cutout (centre relative to the fullscreen
+/// rect centre, physical px). `tint.b = 1` inverts the shader cutout
+/// into this keep-inside mask.
+fn blur_clip_cutout(clip: Option<BlurClip>, scale: f32, width: u32, height: u32) -> ([f32; 4], f32) {
+    let Some(clip) = clip else {
+        return ([0.0; 4], 0.0);
+    };
+    let cx = (clip.rect[0] + clip.rect[2] * 0.5) * scale - width as f32 * 0.5;
+    let cy = (clip.rect[1] + clip.rect[3] * 0.5) * scale - height as f32 * 0.5;
+    (
+        [cx, cy, clip.rect[2] * 0.5 * scale, clip.rect[3] * 0.5 * scale],
+        clip.radius * scale,
+    )
+}
+
 impl Renderer {
     /// Creates the Vulkan instance, selects the best hardware GPU and builds the
     /// shared UI pipelines. Fails rather than falling back to a CPU adapter.
@@ -21,6 +37,73 @@ impl Renderer {
         Self::with_geometry(EffectsGeometry::in_process())
     }
 
+    /// Separable foreground-blur passes over `layer` (content already
+    /// rendered into `raw_view`): one horizontal pass, ping-ponging
+    /// extra H/V rounds at large radii. A single 25-tap pass at a
+    /// 64px+ radius taps sparsely and truncates the kernel (visible
+    /// banding on static backdrops like the lockscreen wallpaper);
+    /// repeated rounds widen the effective kernel smoothly. Final
+    /// vertical pass runs in the composite shader, sampling `h_view`.
+    fn blur_foreground_passes(
+        &mut self,
+        layer: &BlurLayer,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        phys_radius: f32,
+    ) -> Result<(), RenderError> {
+        let pass_frame = |dir: [f32; 4]| FrameData {
+            images: vec![ImageInstance {
+                rect: [0., 0., width as f32, height as f32],
+                uv: [0., 0., 1., 1.],
+                alpha: 1.,
+                radius: 0.,
+                monochrome: -phys_radius,
+                tint: dir,
+                cutout_rect: [0.0; 4],
+                cutout_radius: 0.0,
+                rotation: 0.0,
+            }],
+            ..FrameData::default()
+        };
+        // Horizontal: raw -> h.
+        self.gpu.render_frame(
+            &pass_frame([1., 0., 0., 0.]),
+            &layer.h_view,
+            [0.; 4],
+            format,
+            None,
+            Some(&layer.raw_binding),
+            None,
+            false,
+        )?;
+        let rounds = 1 + usize::from(phys_radius > 28.0) + usize::from(phys_radius > 96.0);
+        for _ in 1..rounds {
+            // Vertical: h -> raw, then horizontal again: raw -> h.
+            self.gpu.render_frame(
+                &pass_frame([0., 1., 0., 0.]),
+                &layer.raw_view,
+                [0.; 4],
+                format,
+                None,
+                Some(&layer.h_binding),
+                None,
+                false,
+            )?;
+            self.gpu.render_frame(
+                &pass_frame([1., 0., 0., 0.]),
+                &layer.h_view,
+                [0.; 4],
+                format,
+                None,
+                Some(&layer.raw_binding),
+                None,
+                false,
+            )?;
+        }
+        Ok(())
+    }
+
     fn with_geometry(geometry: EffectsGeometry) -> Result<Self, RenderError> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN,
@@ -34,9 +117,172 @@ impl Renderer {
         Ok(Self {
             instance,
             gpu,
-            fonts,
+            fonts: Some(fonts),
+            warmup_rx: None,
+            warmup_pending: None,
             geometry,
         })
+    }
+
+    fn apply_warmup_payload(&mut self, (fonts, shaped): TextWarmupPayload) {
+        self.fonts = Some(fonts);
+        for (text, params, runs) in shaped {
+            self.gpu.shaped_cache.insert(text, params, runs);
+        }
+        if let Some((texts, scale)) = self.warmup_pending.take() {
+            let mut scene = Scene::new([0.0; 4]);
+            scene.texts = texts;
+            if let Some(fonts) = self.fonts.as_mut() {
+                let _ = self.gpu.prepare_frame(
+                    Some(fonts),
+                    &scene,
+                    &self.geometry,
+                    scale,
+                    (800, 1024),
+                    false,
+                );
+            }
+        }
+    }
+
+    /// Completes an in-flight background text warmup if its worker finished.
+    pub fn poll_text_warmup(&mut self) {
+        let Some(rx) = self.warmup_rx.take() else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(payload) => self.apply_warmup_payload(payload),
+            Err(std::sync::mpsc::TryRecvError::Empty) => self.warmup_rx = Some(rx),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                eprintln!("glint: text warmup thread disconnected unexpectedly");
+                self.warmup_pending = None;
+                self.fonts = Some(Fonts::new());
+            }
+        }
+    }
+
+    /// Returns true while background text shaping/fallback warmup is running.
+    pub fn is_text_warming_up(&mut self) -> bool {
+        self.poll_text_warmup();
+        self.warmup_rx.is_some()
+    }
+
+    /// Pre-shapes `scene.texts` (including font-fallback scans and CPU glyph
+    /// masks) on a background thread so exotic glyph fallbacks never freeze the
+    /// UI thread. Textless scenes (e.g. loading spinner) keep rendering live.
+    pub fn spawn_text_warmup(&mut self, scene: &Scene, scale: f32) {
+        self.poll_text_warmup();
+        if self.warmup_rx.is_some() {
+            return;
+        }
+        let texts: Vec<TextItem> = scene
+            .texts
+            .iter()
+            .filter(|item| !item.text.is_empty() && item.color[3] > 0.0)
+            .cloned()
+            .collect();
+        if texts.is_empty() {
+            return;
+        }
+        let Some(mut fonts) = self.fonts.take() else {
+            return;
+        };
+        let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker_texts = texts.clone();
+        let spawned = std::thread::Builder::new()
+            .name("glint-text-warmup".to_owned())
+            .spawn(move || {
+                let mut shaped = Vec::new();
+                let sans_family = fonts.sans_family.clone();
+                let mono_family = fonts.mono_family.clone();
+                for item in &worker_texts {
+                    if item.family == FontFamily::Icons {
+                        continue;
+                    }
+                    let size = (item.size * scale).max(1.0);
+                    let family = match item.family {
+                        FontFamily::Icons => Family::Name(item.icon_variant.family_name()),
+                        FontFamily::Display if sans_family.is_some() => {
+                            Family::Name(sans_family.as_deref().unwrap())
+                        }
+                        FontFamily::Display if fonts.has_display => Family::Name("Fredoka"),
+                        FontFamily::Display if fonts.has_ui => Family::Name("Figtree"),
+                        FontFamily::Display => Family::SansSerif,
+                        FontFamily::Mono if mono_family.is_some() => {
+                            Family::Name(mono_family.as_deref().unwrap())
+                        }
+                        FontFamily::Mono if fonts.has_mono => Family::Name("Google Sans Code"),
+                        FontFamily::Mono => Family::Monospace,
+                        FontFamily::Sans if sans_family.is_some() => {
+                            Family::Name(sans_family.as_deref().unwrap())
+                        }
+                        FontFamily::Sans if fonts.has_sans => Family::Name("Google Sans Flex"),
+                        FontFamily::Sans if fonts.has_ui => Family::Name("Figtree"),
+                        FontFamily::Sans => Family::SansSerif,
+                    };
+                    let wrap_width = match item.max_width {
+                        Some(width) if item.anchor == TextAnchor::Start => Some(width * scale),
+                        _ => None,
+                    };
+                    let params = ShapeParams {
+                        size_bits: size.to_bits(),
+                        scale_bits: scale.to_bits(),
+                        weight: item.weight,
+                        family: item.family,
+                        anchor: item.anchor,
+                        wrap_width_bits: wrap_width.map(f32::to_bits),
+                        tabular: item.tabular,
+                        tracking_bits: item.tracking_em.map(f32::to_bits),
+                    };
+                    let runs: Arc<[ShapedRun]> = Arc::from(shape_text(
+                        &mut fonts,
+                        &item.text,
+                        size,
+                        item.weight,
+                        item.family,
+                        family,
+                        scale,
+                        wrap_width,
+                        item.tabular,
+                        item.tracking_em,
+                    ));
+                    for run in runs.iter() {
+                        for glyph in &run.glyphs {
+                            let physical_glyph = glyph.physical((0.0, run.line_y), 1.0);
+                            let _ = fonts
+                                .swash
+                                .get_image(&mut fonts.system, physical_glyph.cache_key);
+                        }
+                    }
+                    shaped.push((item.text.clone(), params, runs));
+                }
+                let _ = tx.send((fonts, shaped));
+            });
+        match spawned {
+            Ok(_) => {
+                self.warmup_rx = Some(rx);
+                self.warmup_pending = Some((texts, scale));
+            }
+            Err(err) => {
+                eprintln!("glint: could not spawn text warmup thread: {err}");
+                self.fonts = Some(Fonts::new());
+            }
+        }
+    }
+
+    pub(super) fn ensure_fonts(&mut self) -> &mut Fonts {
+        self.poll_text_warmup();
+        if let Some(rx) = self.warmup_rx.take() {
+            match rx.recv() {
+                Ok(payload) => self.apply_warmup_payload(payload),
+                Err(_) => {
+                    self.warmup_pending = None;
+                    self.fonts = Some(Fonts::new());
+                }
+            }
+        }
+        self.fonts.as_mut().expect("fonts restored")
     }
 
     /// Renders a scene into an offscreen RGBA8 image of `width` by `height`
@@ -70,8 +316,9 @@ impl Renderer {
         });
         let view = texture.create_view(&Default::default());
         let linear = true;
+        let _ = self.ensure_fonts();
         let mut frame = self.gpu.prepare_frame(
-            &mut self.fonts,
+            self.fonts.as_mut(),
             scene,
             &self.geometry,
             1.0,
@@ -80,9 +327,9 @@ impl Renderer {
         )?;
         // The offscreen path does not implement the Wayland foreground-blur
         // compositor pass; flatten any foreground blur content in order.
-        if let Some((content, _radius)) = &scene.foreground_blur {
+        if let Some((content, _radius, _clip)) = &scene.foreground_blur {
             let mut flat = self.gpu.prepare_frame(
-                &mut self.fonts,
+                self.fonts.as_mut(),
                 content,
                 &self.geometry,
                 1.0,
@@ -95,6 +342,7 @@ impl Renderer {
             frame.marks.splice(0..0, flat.marks.drain(..));
             frame.compact_marks.splice(0..0, flat.compact_marks.drain(..));
             frame.glyphs.splice(0..0, flat.glyphs.drain(..));
+            frame.glow_glyphs.splice(0..0, flat.glow_glyphs.drain(..));
         }
         let mut clear = to_linear(scene.clear);
         let alpha = clear[3];
@@ -176,10 +424,12 @@ impl Renderer {
         Ok(RenderedImage { width, height, rgba })
     }
 
+    /// Returns details for the selected GPU adapter.
     pub fn adapter_summary(&self) -> AdapterSummary {
         self.gpu.summary.clone()
     }
 
+    /// Returns the underlying GPU device.
     pub fn device(&self) -> &wgpu::Device {
         &self.gpu.device
     }
@@ -196,25 +446,38 @@ impl Renderer {
         self.gpu.reset_icon_render_stats();
     }
 
+    /// Selects the sans-serif family used by subsequent text.
     pub fn set_font_family(&mut self, name: &str) {
         // Lucid Theme.qml: "" or the legacy "Google Sans" selects the
         // bundled Google Sans Flex brand; any other configured family
         // (e.g. the live "Allo Variable") is used verbatim.
-        let resolved = crate::typography::resolve_sans_family(name, self.fonts.has_sans);
+        let has_sans = self.ensure_fonts().has_sans;
+        let resolved = crate::typography::resolve_sans_family(name, has_sans);
         let effective = self
             .find_installed_family(&resolved)
-            .unwrap_or_else(|| resolved.clone());
-        if self.fonts.sans_family.as_deref() != Some(effective.as_str()) {
-            self.fonts.sans_family = Some(effective);
+            .unwrap_or_else(|| {
+                // Surface the miss instead of silently shaping in the
+                // platform fallback font.
+                eprintln!(
+                    "glint: configured font family {resolved:?} is not installed; \
+                     text will fall back to the platform sans"
+                );
+                resolved.clone()
+            });
+        let fonts = self.ensure_fonts();
+        if fonts.sans_family.as_deref() != Some(effective.as_str()) {
+            fonts.sans_family = Some(effective);
             self.gpu.shaped_cache = TextShapeCache::default();
         }
     }
 
+    /// Selects the monospaced family used by subsequent text.
     pub fn set_mono_family(&mut self, name: &str) {
         let lookup = name.trim();
         let found = self.find_installed_family(lookup);
-        if self.fonts.mono_family != found {
-            self.fonts.mono_family = found;
+        let fonts = self.ensure_fonts();
+        if fonts.mono_family != found {
+            fonts.mono_family = found;
             self.gpu.shaped_cache = TextShapeCache::default();
         }
     }
@@ -222,26 +485,58 @@ impl Renderer {
     /// Pushes Lucid's effective type scale (`LookConfig::type_scale`)
     /// so shaping can recover authored role sizes for LText tracking.
     pub fn set_type_scale(&mut self, type_scale: f32) {
-        if type_scale.is_finite() && type_scale > 0.0 && self.fonts.type_scale != type_scale {
-            self.fonts.type_scale = type_scale;
+        let fonts = self.ensure_fonts();
+        if type_scale.is_finite() && type_scale > 0.0 && fonts.type_scale != type_scale {
+            fonts.type_scale = type_scale;
             self.gpu.shaped_cache = TextShapeCache::default();
         }
     }
 
-    fn find_installed_family(&self, lookup: &str) -> Option<String> {
+    fn find_installed_family(&mut self, lookup: &str) -> Option<String> {
         if lookup.is_empty() || lookup.eq_ignore_ascii_case("Default") {
             return None;
         }
         // Exact family first, then style-suffixed forms such as
         // "Geist Mono Medium" (family + style, as fontconfig accepts).
-        for candidate in crate::typography::family_candidates(lookup) {
-            if let Some(family) = self
-                .fonts
+        let mut candidates = crate::typography::family_candidates(lookup);
+        // Variable-font naming drift: configs variously write "Allo" and
+        // "Allo Variable" for the same installed face. Try both spellings
+        // before giving up — a miss here silently falls back to the
+        // platform sans (Noto Sans) at shaping time.
+        for candidate in candidates.clone() {
+            if candidate.to_ascii_lowercase().ends_with(" variable") {
+                candidates
+                    .push(candidate[..candidate.len() - " Variable".len()].to_owned());
+            } else {
+                candidates.push(format!("{candidate} Variable"));
+            }
+        }
+        let fonts = self.ensure_fonts();
+        for candidate in &candidates {
+            if let Some(family) = fonts
                 .system
                 .db()
                 .faces()
                 .flat_map(|face| &face.families)
-                .find(|(family, _)| family.eq_ignore_ascii_case(&candidate))
+                .find(|(family, _)| family.eq_ignore_ascii_case(candidate))
+                .map(|(family, _)| family.clone())
+            {
+                return Some(family);
+            }
+        }
+        // Prefix scan: a configured stem ("Allo") matching the installed
+        // family ("Allo Variable") the way fontconfig accepts it.
+        for candidate in &candidates {
+            let prefix = format!("{} ", candidate.trim());
+            if let Some(family) = fonts
+                .system
+                .db()
+                .faces()
+                .flat_map(|face| &face.families)
+                .find(|(family, _)| {
+                    family.len() > prefix.len()
+                        && family[..prefix.len()].eq_ignore_ascii_case(&prefix)
+                })
                 .map(|(family, _)| family.clone())
             {
                 return Some(family);
@@ -361,6 +656,7 @@ impl Renderer {
         })
     }
 
+    /// Clears the cached backdrop for a surface target.
     pub fn clear_backdrop(&self, target: &mut SurfaceTarget) {
         target.backdrop = None;
         target.backdrop_rect = None;
@@ -379,6 +675,7 @@ impl Renderer {
         target.backdrop_rect = placement;
     }
 
+    /// Sets the backdrop image and tone for a surface target.
     pub fn set_backdrop(
         &self,
         target: &mut SurfaceTarget,
@@ -449,6 +746,16 @@ impl Renderer {
         target: &mut SurfaceTarget,
         scene: &Scene,
     ) -> Result<RenderOutcome, RenderError> {
+        self.poll_text_warmup();
+        if self.fonts.is_none()
+            && (!scene.texts.is_empty()
+                || scene
+                    .foreground_blur
+                    .as_ref()
+                    .is_some_and(|(content, _, _)| !content.texts.is_empty()))
+        {
+            return Ok(RenderOutcome::Deferred);
+        }
         let frame_texture = match target.surface.get_current_texture() {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -472,12 +779,12 @@ impl Renderer {
         let linear = target.config.format.is_srgb();
         let dimensions = (target.config.width, target.config.height);
         let mut blurred = None;
-        if let Some((content, radius)) = &scene.foreground_blur {
+        if let Some((content, radius, clip)) = &scene.foreground_blur {
             let layer = target
                 .blur
                 .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
             let frame = self.gpu.prepare_frame(
-                &mut self.fonts,
+                self.fonts.as_mut(),
                 content,
                 &self.geometry,
                 scale,
@@ -496,41 +803,20 @@ impl Renderer {
             )?;
             let phys_radius = (radius * scale).max(0.0);
             if phys_radius > 0.05 {
-                let h_frame = FrameData {
-                    images: vec![ImageInstance {
-                        rect: [
-                            0.,
-                            0.,
-                            target.config.width as f32,
-                            target.config.height as f32,
-                        ],
-                        uv: [0., 0., 1., 1.],
-                        alpha: 1.,
-                        radius: 0.,
-                        monochrome: -phys_radius,
-                        tint: [1., 0., 0., 0.],
-                        cutout_rect: [0.0; 4],
-                        cutout_radius: 0.0,
-                    }],
-                    ..FrameData::default()
-                };
-                self.gpu.render_frame(
-                    &h_frame,
-                    &layer.h_view,
-                    [0.; 4],
+                                self.blur_foreground_passes(
+                    layer,
+                    target.config.width,
+                    target.config.height,
                     target.config.format,
-                    None,
-                    Some(&layer.raw_binding),
-                    None,
-                    false,
+                    phys_radius,
                 )?;
-                blurred = Some((&layer.h_binding, phys_radius));
+                blurred = Some((&layer.h_binding, phys_radius, *clip));
             } else {
-                blurred = Some((&layer.raw_binding, 0.0));
+                blurred = Some((&layer.raw_binding, 0.0, *clip));
             }
         }
         let mut frame = self.gpu.prepare_frame(
-            &mut self.fonts,
+            self.fonts.as_mut(),
             scene,
             &self.geometry,
             scale,
@@ -553,9 +839,10 @@ impl Renderer {
                 tint: [0., 0., 0., 0.],
                 cutout_rect: [0.0; 4],
                 cutout_radius: 0.0,
+                        rotation: 0.0,
             });
         }
-        if let Some((_, radius)) = blurred {
+        if let Some((_, radius, clip)) = blurred {
             frame.images.push(ImageInstance {
                 rect: [
                     0.,
@@ -567,9 +854,10 @@ impl Renderer {
                 alpha: 1.,
                 radius: 0.,
                 monochrome: -radius,
-                tint: [0., 1., 0., 0.],
-                cutout_rect: [0.0; 4],
-                cutout_radius: 0.0,
+                tint: if clip.is_some() { [0., 1., 1., 0.] } else { [0., 1., 0., 0.] },
+                cutout_rect: blur_clip_cutout(clip, scale, target.config.width, target.config.height).0,
+                cutout_radius: blur_clip_cutout(clip, scale, target.config.width, target.config.height).1,
+                        rotation: 0.0,
             });
         }
         let mut clear = if linear {
@@ -617,7 +905,7 @@ impl Renderer {
             target.config.format,
             multisampled.map(|view| &*view),
             target.backdrop.as_ref(),
-            blurred.map(|(binding, _)| binding),
+            blurred.map(|(binding, _, _)| binding),
             false,
         )?;
         frame_texture.present();
@@ -637,6 +925,18 @@ impl Renderer {
         }
         if scenes.len() == 1 {
             return self.render(target, scenes[0]);
+        }
+        self.poll_text_warmup();
+        if self.fonts.is_none()
+            && scenes.iter().any(|scene| {
+                !scene.texts.is_empty()
+                    || scene
+                        .foreground_blur
+                        .as_ref()
+                        .is_some_and(|(content, _, _)| !content.texts.is_empty())
+            })
+        {
+            return Ok(RenderOutcome::Deferred);
         }
         let frame_texture = match target.surface.get_current_texture() {
             Ok(frame) => frame,
@@ -661,12 +961,12 @@ impl Renderer {
         let dimensions = (target.config.width, target.config.height);
         let mut blurred = None;
         let base = scenes[0];
-        if let Some((content, radius)) = &base.foreground_blur {
+        if let Some((content, radius, clip)) = &base.foreground_blur {
             let layer = target
                 .blur
                 .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
             let frame = self.gpu.prepare_frame(
-                &mut self.fonts,
+                self.fonts.as_mut(),
                 content,
                 &self.geometry,
                 scale,
@@ -685,41 +985,20 @@ impl Renderer {
             )?;
             let phys_radius = (radius * scale).max(0.0);
             if phys_radius > 0.05 {
-                let h_frame = FrameData {
-                    images: vec![ImageInstance {
-                        rect: [
-                            0.,
-                            0.,
-                            target.config.width as f32,
-                            target.config.height as f32,
-                        ],
-                        uv: [0., 0., 1., 1.],
-                        alpha: 1.,
-                        radius: 0.,
-                        monochrome: -phys_radius,
-                        tint: [1., 0., 0., 0.],
-                        cutout_rect: [0.0; 4],
-                        cutout_radius: 0.0,
-                    }],
-                    ..FrameData::default()
-                };
-                self.gpu.render_frame(
-                    &h_frame,
-                    &layer.h_view,
-                    [0.; 4],
+                                self.blur_foreground_passes(
+                    layer,
+                    target.config.width,
+                    target.config.height,
                     target.config.format,
-                    None,
-                    Some(&layer.raw_binding),
-                    None,
-                    false,
+                    phys_radius,
                 )?;
-                blurred = Some((&layer.h_binding, phys_radius));
+                blurred = Some((&layer.h_binding, phys_radius, *clip));
             } else {
-                blurred = Some((&layer.raw_binding, 0.0));
+                blurred = Some((&layer.raw_binding, 0.0, *clip));
             }
         }
         let mut frame = self.gpu.prepare_frame(
-            &mut self.fonts,
+            self.fonts.as_mut(),
             base,
             &self.geometry,
             scale,
@@ -742,9 +1021,10 @@ impl Renderer {
                 tint: [0., 0., 0., 0.],
                 cutout_rect: [0.0; 4],
                 cutout_radius: 0.0,
+                        rotation: 0.0,
             });
         }
-        if let Some((_, radius)) = blurred {
+        if let Some((_, radius, clip)) = blurred {
             frame.images.push(ImageInstance {
                 rect: [
                     0.,
@@ -756,9 +1036,10 @@ impl Renderer {
                 alpha: 1.,
                 radius: 0.,
                 monochrome: -radius,
-                tint: [0., 1., 0., 0.],
-                cutout_rect: [0.0; 4],
-                cutout_radius: 0.0,
+                tint: if clip.is_some() { [0., 1., 1., 0.] } else { [0., 1., 0., 0.] },
+                cutout_rect: blur_clip_cutout(clip, scale, target.config.width, target.config.height).0,
+                cutout_radius: blur_clip_cutout(clip, scale, target.config.width, target.config.height).1,
+                        rotation: 0.0,
             });
         }
         let mut clear = if linear {
@@ -775,18 +1056,75 @@ impl Renderer {
             target.config.format,
             None,
             target.backdrop.as_ref(),
-            blurred.map(|(binding, _)| binding),
+            blurred.map(|(binding, _, _)| binding),
             false,
         )?;
         for scene in &scenes[1..] {
-            let frame = self.gpu.prepare_frame(
-                &mut self.fonts,
+            let mut layer_blurred = None;
+            if let Some((content, radius, clip)) = &scene.foreground_blur {
+                let layer = target
+                    .blur
+                    .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
+                let prep = self.gpu.prepare_frame(
+                    self.fonts.as_mut(),
+                    content,
+                    &self.geometry,
+                    scale,
+                    dimensions,
+                    linear,
+                )?;
+                self.gpu.render_frame(
+                    &prep,
+                    &layer.raw_view,
+                    [0.; 4],
+                    target.config.format,
+                    None,
+                    None,
+                    None,
+                    false,
+                )?;
+                let phys_radius = (radius * scale).max(0.0);
+                if phys_radius > 0.05 {
+                                        self.blur_foreground_passes(
+                        layer,
+                        target.config.width,
+                        target.config.height,
+                        target.config.format,
+                        phys_radius,
+                    )?;
+                    layer_blurred = Some((&layer.h_binding, phys_radius, *clip));
+                } else {
+                    layer_blurred = Some((&layer.raw_binding, 0.0, *clip));
+                }
+            }
+            let mut frame = self.gpu.prepare_frame(
+                self.fonts.as_mut(),
                 *scene,
                 &self.geometry,
                 scale,
                 dimensions,
                 linear,
             )?;
+            if let Some((_, radius, clip)) = layer_blurred {
+                let (cutout_rect, cutout_radius) =
+                    blur_clip_cutout(clip, scale, target.config.width, target.config.height);
+                frame.images.push(ImageInstance {
+                    rect: [
+                        0.,
+                        0.,
+                        target.config.width as f32,
+                        target.config.height as f32,
+                    ],
+                    uv: [0., 0., 1., 1.],
+                    alpha: 1.,
+                    radius: 0.,
+                    monochrome: -radius,
+                    tint: if clip.is_some() { [0., 1., 1., 0.] } else { [0., 1., 0., 0.] },
+                    cutout_rect,
+                    cutout_radius,
+                    rotation: 0.0,
+                });
+            }
             self.gpu.render_frame(
                 &frame,
                 &view,
@@ -794,12 +1132,32 @@ impl Renderer {
                 target.config.format,
                 None,
                 None,
-                None,
+                layer_blurred.map(|(binding, _, _)| binding),
                 true,
             )?;
         }
         frame_texture.present();
         Ok(RenderOutcome::Presented)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blur_clip_cutout_uses_half_extents_and_handles_none() {
+        assert_eq!(blur_clip_cutout(None, 1.5, 1920, 1080), ([0.0; 4], 0.0));
+        let clip = BlurClip {
+            rect: [100.0, 50.0, 400.0, 240.0],
+            radius: 28.0,
+        };
+        let (cutout, radius) = blur_clip_cutout(Some(clip), 1.5, 1920, 1080);
+        assert!((cutout[0] - ((100.0 + 200.0) * 1.5 - 960.0)).abs() < 1e-4);
+        assert!((cutout[1] - ((50.0 + 120.0) * 1.5 - 540.0)).abs() < 1e-4);
+        assert!((cutout[2] - 300.0).abs() < 1e-4);
+        assert!((cutout[3] - 180.0).abs() < 1e-4);
+        assert!((radius - 42.0).abs() < 1e-4);
     }
 }
 

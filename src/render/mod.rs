@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Hardware-Vulkan wgpu UI renderer shared by the bar and Configure System.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 use cosmic_text::{
-    Attrs, Buffer, Color as CosmicColor, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph,
-    Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap,
+    Attrs, Buffer, CacheKeyFlags, Color as CosmicColor, Fallback, Family, FeatureTag,
+    FontFeatures, FontSystem, LayoutGlyph, Metrics, PlatformFallback, Shaping, SwashCache,
+    SwashContent, Weight, Wrap,
 };
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
@@ -20,11 +22,17 @@ use crate::effects::{EffectsError, EffectsGeometry};
 pub mod slider;
 mod symbols;
 
+/// Text line-height multiplier.
 pub const LINE_HEIGHT_FACTOR: f32 = 1.32;
 
 const ATLAS_SIZE: u32 = 2048;
-/// Icons are packed into a separate 1024² RGBA8 atlas (4 MiB on the GPU).
-const IMAGE_ATLAS_SIZE: u32 = 1024;
+/// Icons and overview workspace thumbnails share a 2048² RGBA8 atlas
+/// (16 MiB on the GPU) so >6 480×270 workspace previews fit in one pass.
+const IMAGE_ATLAS_SIZE: u32 = 2048;
+/// RGBA atlas for colour (emoji) glyphs, rasterized by swash as
+/// `SwashContent::Color` bitmaps. Sized at 2048² so dense emoji picker
+/// grids fit in one pass even with large CBDT strikes (e.g. 109px Noto).
+const COLOR_ATLAS_SIZE: u32 = 2048;
 const RECT_INSTANCE_BYTES: usize = std::mem::size_of::<RectInstance>();
 const GLYPH_INSTANCE_BYTES: usize = std::mem::size_of::<GlyphInstance>();
 const IMAGE_INSTANCE_BYTES: usize = std::mem::size_of::<ImageInstance>();
@@ -42,11 +50,15 @@ const COMPACT_TEX_H: u32 = 520;
 const COMPACT_ASPECT: f32 = 220.0 / 260.0;
 
 #[derive(Debug, Clone)]
+/// Error returned when renderer setup or rendering fails.
 pub struct RenderError(pub String);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Result of presenting a scene to a surface.
 pub enum RenderOutcome {
+    /// The scene was presented.
     Presented,
+    /// Presentation was deferred.
     Deferred,
 }
 
@@ -96,6 +108,7 @@ impl IconRenderStats {
     }
 }
 
+/// RGBA color with floating-point red, green, blue, and alpha channels.
 pub type Rgba = [f32; 4];
 
 /// A straight-alpha sRGB colour from `0xRRGGBB` plus an alpha in `0..=1`.
@@ -108,14 +121,17 @@ pub fn hex(hex: u32, alpha: f32) -> Rgba {
     ]
 }
 
+/// Builds an RGBA color from 8-bit RGB channels and alpha.
 pub fn rgb(color: [u8; 3], alpha: f32) -> Rgba {
     [color[0] as f32 / 255.0, color[1] as f32 / 255.0, color[2] as f32 / 255.0, alpha]
 }
 
+/// Returns `color` with the supplied alpha channel.
 pub fn with_alpha(color: Rgba, alpha: f32) -> Rgba {
     [color[0], color[1], color[2], alpha]
 }
 
+/// Interpolates between two colors by `t`.
 pub fn mix_rgb(a: Rgba, b: Rgba, t: f32) -> Rgba {
     let t = t.clamp(0.0, 1.0);
     [
@@ -144,44 +160,105 @@ fn to_linear(color: Rgba) -> Rgba {
     ]
 }
 
+/// Returns the text line height for the supplied font size.
 pub fn line_height(size: f32) -> f32 {
     size * LINE_HEIGHT_FACTOR
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Text face selected for a scene text item.
 pub enum FontFamily {
+    /// Sans-serif text face.
     Sans,
+    /// Display text face.
     Display,
+    /// Monospaced text face.
     Mono,
+    /// Material Symbols icon face.
     Icons,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Horizontal alignment used when drawing text.
 pub enum TextAnchor {
+    /// Align text at the leading edge.
     Start,
+    /// Center text on the anchor point.
     Center,
+    /// Align text at the trailing edge.
     End,
 }
 
 #[derive(Clone, Debug)]
+/// Filled rectangle and its optional border.
 pub struct RectItem {
+    /// Horizontal coordinate in logical pixels.
     pub x: f32,
+    /// Vertical coordinate in logical pixels.
     pub y: f32,
+    /// Width in logical pixels.
     pub w: f32,
+    /// Height in logical pixels.
     pub h: f32,
+    /// Corner radii in top-left, top-right, bottom-right, bottom-left order.
     pub radii: [f32; 4],
+    /// Fill color in RGBA order.
     pub fill: Rgba,
+    /// Optional border width and RGBA color.
     pub border: Option<(f32, Rgba)>,
+    /// Shape mask applied while drawing the rectangle.
     pub mask: RectMask,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+/// Mask applied while drawing a rectangle.
 pub enum RectMask {
     #[default]
+    /// Draw the rectangle without a mask.
     None,
+    /// Reveal the rectangle from its bottom edge by the given fraction.
     FillFromBottom(f32),
-    Circle { center: (f32, f32), radius: f32 },
+    /// Keep pixels inside an analytic circular mask.
+    Circle {
+        /// Circle center in logical coordinates.
+        center: (f32, f32),
+        /// Circle radius in logical pixels.
+        radius: f32,
+    },
+    /// Apply three vertical alpha stops.
     VerticalAlpha([f32; 3]),
+    /// Analytic Gaussian-blurred silhouette of the rect itself: fragment
+    /// coverage is `0.5 * erfc(sdf / (sigma * sqrt(2)))` instead of the
+    /// hard 1px edge, where `sigma` is in logical pixels. The rect's own
+    /// geometry (position, size, radii) plus its fill color define the
+    /// shadow; callers shift/expand the rect and lower the fill alpha per
+    /// layer instead of stacking solid silhouettes.
+    SoftShadow(f32),
+    /// Smooth vignette inside the rounded rect, strongest at the edge and
+    /// fading over `reach` logical pixels toward the centre.
+    EdgeVignette(f32),
+    /// Analytic circular arc with round caps inside the rect's inscribed
+    /// circle. `start` and `sweep` are radians clockwise from +x (screen
+    /// coordinates, so `-FRAC_PI_2` is 12 o'clock); the stroke thickness is
+    /// carried by the rect's border width (see [`Scene::ring_arc`]).
+    RingArc {
+        /// Start angle in radians clockwise from the positive x axis.
+        start: f32,
+        /// Arc sweep in radians.
+        sweep: f32,
+    },
+    /// Aspect-matched elliptical radial vignette (GNOME-style scrim): alpha
+    /// is `fill.a * center_ratio` at the center and smoothly ramps to `fill.a`
+    /// toward the edges/corners using a quintic smootherstep + IGN dither.
+    RadialVignette {
+        /// Center alpha as a fraction of the rectangle's fill alpha.
+        center_ratio: f32,
+    },
+    /// Analytic SDF round-cap Material checkmark drawn progressively from
+    /// `0.0` (hidden) to `1.0` (fully written). Stroke thickness rides in
+    /// the rect's border width.
+    /// Reveal an analytic round-cap checkmark by progress from `0.0` to `1.0`.
+    CheckMark(f32),
 }
 
 impl RectMask {
@@ -195,6 +272,17 @@ impl RectMask {
                 radius * scale,
             ],
             Self::VerticalAlpha([top, middle, bottom]) => [top, middle, -2.0 - bottom],
+            // sigma (physical px) in x; sentinel -10 in z selects the
+            // shadow falloff in fs_rect and the expanded pad in vs_rect.
+            // VerticalAlpha encodes z in [-2, -3] for bottom in [0, 1], so
+            // -10 cannot collide with another mode.
+            Self::SoftShadow(sigma) => [sigma * scale, 0.0, -10.0],
+            Self::EdgeVignette(reach) => [reach * scale, 0.0, -20.0],
+            // start and sweep (radians) in x/y; sentinel -30 in z. The
+            // stroke thickness rides in border_width (physical px).
+            Self::RingArc { start, sweep } => [start, sweep, -30.0],
+            Self::RadialVignette { center_ratio } => [center_ratio.clamp(0.0, 1.0), 0.0, -40.0],
+            Self::CheckMark(progress) => [progress.clamp(0.0, 1.0), 0.0, -50.0],
         }
     }
 }
@@ -202,18 +290,28 @@ impl RectMask {
 /// Axis-aligned logical-pixel rectangle used by hit testing and layout.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
+    /// Horizontal coordinate in logical pixels.
     pub x: f32,
+    /// Vertical coordinate in logical pixels.
     pub y: f32,
+    /// Width in logical pixels.
     pub w: f32,
+    /// Height in logical pixels.
     pub h: f32,
 }
 
 impl Rect {
+    /// Creates a rectangle in logical coordinates.
     pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self { Self { x, y, w, h } }
+    /// Returns the x coordinate of the right edge.
     pub fn right(self) -> f32 { self.x + self.w }
+    /// Returns the y coordinate of the bottom edge.
     pub fn bottom(self) -> f32 { self.y + self.h }
+    /// Returns the horizontal center coordinate.
     pub fn cx(self) -> f32 { self.x + self.w * 0.5 }
+    /// Returns the vertical center coordinate.
     pub fn cy(self) -> f32 { self.y + self.h * 0.5 }
+    /// Returns whether the rectangle contains `(px, py)`.
     pub fn contains(self, px: f32, py: f32) -> bool {
         px >= self.x && px < self.right() && py >= self.y && py < self.bottom()
     }
@@ -226,6 +324,7 @@ pub trait RippleTiming {
 }
 
 #[derive(Clone, Copy, Debug)]
+/// State and geometry for a Material press ripple.
 pub struct MaterialRipple {
     bounds: Rect,
     origin: (f32, f32),
@@ -234,6 +333,7 @@ pub struct MaterialRipple {
 }
 
 impl MaterialRipple {
+    /// Creates a ripple centered at `point` within `bounds`.
     pub fn new(bounds: Rect, point: (f32, f32), radius: f32) -> Self {
         Self {
             bounds,
@@ -243,6 +343,7 @@ impl MaterialRipple {
         }
     }
 
+    /// Adds the ripple to the scene and reports whether it remains active.
     pub fn draw<T: RippleTiming + ?Sized>(self, scene: &mut Scene, tint: Rgba, timing: &T) -> bool {
         let elapsed = self.started.elapsed().as_secs_f32() * 1000.0;
         let fade = ((elapsed - timing.ms(160.0)) / timing.ms(300.0).max(1.0)).clamp(0.0, 1.0);
@@ -261,7 +362,19 @@ impl MaterialRipple {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+/// Color and spread of a text glow pass.
+pub struct TextGlow {
+    /// Color in RGBA order.
+    pub color: Rgba,
+    /// Blur radius in logical pixels.
+    pub radius: f32,
+    /// Glow opacity.
+    pub intensity: f32,
+}
+
 #[derive(Clone, Debug)]
+/// Text content and layout stored in a scene.
 pub struct TextItem {
     /// Left edge, or the anchor point for centred/end-aligned text.
     pub x: f32,
@@ -271,14 +384,21 @@ pub struct TextItem {
     /// line-height inset (so icon callers pass centre − size/2, not a
     /// text-vcentred line-box top).
     pub y: f32,
+    /// Text content.
     pub text: String,
+    /// Dimensions of the item.
     pub size: f32,
+    /// Font weight for the text item.
     pub weight: u16,
+    /// Color in RGBA order.
     pub color: Rgba,
+    /// Text face used for this item.
     pub family: FontFamily,
+    /// Anchor point in logical coordinates.
     pub anchor: TextAnchor,
     /// When set, the text wraps at this width (logical pixels).
     pub max_width: Option<f32>,
+    /// Whether the symbol uses its filled design.
     pub symbol_filled: bool,
     /// Material Symbols face for [`FontFamily::Icons`] items.
     pub icon_variant: IconVariant,
@@ -297,22 +417,43 @@ pub struct TextItem {
     /// Explicit Lucid letter spacing (em); `None` uses the role-size
     /// heuristic in [`crate::typography::tracking_em`].
     pub tracking_em: Option<f32>,
+    /// Horizontal fade interval relative to the text anchor.
+    pub fade_right: Option<(f32, f32)>,
+    /// Mirror of `fade_right` on the left edge (marquee clipping).
+    pub fade_left: Option<(f32, f32)>,
+    /// Flex `ROND` axis in `0..=100`; 0 keeps the default outline. Fonts
+    /// without a `ROND` axis silently drop it.
+    pub rond: f32,
+    /// Optional glow drawn behind the text.
+    pub glow: Option<TextGlow>,
 }
 
 /// A native desktop icon drawn from a cached premultiplied RGBA asset. The
 /// scene rectangle is the target box; the asset's pixels are sampled directly.
 #[derive(Clone, Debug)]
 pub struct ImageItem {
+    /// Horizontal coordinate in logical pixels.
     pub x: f32,
+    /// Vertical coordinate in logical pixels.
     pub y: f32,
+    /// Width in logical pixels.
     pub w: f32,
+    /// Height in logical pixels.
     pub h: f32,
+    /// Decoded icon image.
     pub asset: Arc<IconAsset>,
+    /// Opacity from `0.0` (transparent) to `1.0` (opaque).
     pub alpha: f32,
     /// Corner radius in logical pixels (0 = square corners).
     pub radius: f32,
+    /// Rotation in radians about the image center.
+    pub rotation: f32,
     tint: [f32; 4],
     monochrome: bool,
+    /// Optional normalized sub-rect `[u0, v0, u1, v1]` of the asset to
+    /// sample (cover-crop), intersected with the atlas entry at draw
+    /// time. `None` samples the whole asset.
+    crop: Option<[f32; 4]>,
     /// Optional inverted rounded-rect alpha cutout `[cx, cy, half_w, half_h, radius]`
     /// in local logical pixels relative to image center.
     cutout: Option<[f32; 5]>,
@@ -323,20 +464,30 @@ pub struct ImageItem {
 /// draws the exact gradient artwork.
 #[derive(Clone, Debug)]
 pub struct MarkItem {
+    /// Horizontal coordinate in logical pixels.
     pub x: f32,
+    /// Vertical coordinate in logical pixels.
     pub y: f32,
+    /// Dimensions of the item.
     pub size: f32,
+    /// Optional RGBA tint for the application mark.
     pub tint: Option<[u8; 3]>,
+    /// Opacity from `0.0` (transparent) to `1.0` (opaque).
     pub alpha: f32,
 }
 
 /// Monochrome compact Bwliss glyph from the supplied `bwliss-white.svg`.
 #[derive(Clone, Debug)]
 pub struct CompactMarkItem {
+    /// Horizontal coordinate in logical pixels.
     pub x: f32,
+    /// Vertical coordinate in logical pixels.
     pub y: f32,
+    /// Height in logical pixels.
     pub height: f32,
+    /// Optional RGBA tint for the compact mark.
     pub tint: [u8; 3],
+    /// Opacity from `0.0` (transparent) to `1.0` (opaque).
     pub alpha: f32,
 }
 
@@ -348,8 +499,11 @@ pub enum ShapeSource {
     /// Real AndroidX feature-matching morph from `from` at progress 0 to `to`
     /// at progress 1. Progress may extrapolate slightly for spring overshoot.
     Morph {
+        /// Starting Material shape for the morph.
         from: MaterialShape,
+        /// Target Material shape for the morph.
         to: MaterialShape,
+        /// Transition progress from `0.0` to `1.0`.
         progress: f32,
     },
     /// A caller-supplied normalized cubic outline.
@@ -372,11 +526,17 @@ impl ShapeSource {
 /// A Material shape or morph rendered through CPU tessellation.
 #[derive(Clone, Debug)]
 pub struct ShapeItem {
+    /// Horizontal coordinate in logical pixels.
     pub x: f32,
+    /// Vertical coordinate in logical pixels.
     pub y: f32,
+    /// Width in logical pixels.
     pub w: f32,
+    /// Height in logical pixels.
     pub h: f32,
+    /// Shape geometry to draw.
     pub source: ShapeSource,
+    /// Fill color in RGBA order.
     pub fill: Rgba,
     /// Border `(width, color)` drawn as a centered stroke after the fill.
     pub border: Option<(f32, Rgba)>,
@@ -386,18 +546,37 @@ pub struct ShapeItem {
     pub rotation: f32,
 }
 
+/// Rounded-rectangle clip for a foreground-blur composite: the blurred
+/// result is masked to this shape so Gaussian spread cannot halo
+/// outside the panel it backs (logical px: `x, y, w, h` + corner radius).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlurClip {
+    /// Bounds in logical coordinates.
+    pub rect: [f32; 4],
+    /// Corner radius in logical pixels.
+    pub radius: f32,
+}
+
 /// Painter's-ordered-friendly scene: rounded rectangles paint first, then
 /// Material shapes/morphs, then images, then the brand marks, then text.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
-    foreground_blur: Option<(Box<Scene>, f32)>,
+    foreground_blur: Option<(Box<Scene>, f32, Option<BlurClip>)>,
+    /// Scene background color in RGBA order.
     pub clear: Rgba,
+    /// Optional clipping rectangle in logical coordinates.
     pub clip: Option<[f32; 4]>,
+    /// Rectangle items in draw order.
     pub rects: Vec<RectItem>,
+    /// Shape items in draw order.
     pub shapes: Vec<ShapeItem>,
+    /// Image items in draw order.
     pub images: Vec<ImageItem>,
+    /// Mark items in draw order.
     pub marks: Vec<MarkItem>,
+    /// Compact mark items in draw order.
     pub compact_marks: Vec<CompactMarkItem>,
+    /// Text items in draw order.
     pub texts: Vec<TextItem>,
 }
 
@@ -515,6 +694,56 @@ fn append_aa_fringe(
     }
 }
 
+fn append_stroke_aa_fringe(
+    vertices: &mut Vec<ShapeVertex>,
+    pixel: &ShapeGeometry,
+    stroke_width: f32,
+    color: Rgba,
+    fringe: f32,
+) {
+    let pts = pixel.flatten(0.01);
+    if pts.len() < 3 || fringe <= 0.0 || stroke_width <= 0.0 {
+        return;
+    }
+    let n = pts.len();
+    let half = stroke_width * 0.5;
+    let outer = [color[0], color[1], color[2], 0.0];
+    let mut normals = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let len = (dx * dx + dy * dy).sqrt();
+        if len <= 1e-5 {
+            normals.push(None);
+        } else {
+            normals.push(Some([dy / len, -dx / len]));
+        }
+    }
+    for i in 0..n {
+        let Some(ni) = normals[i] else {
+            continue;
+        };
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        for side in [-1.0_f32, 1.0_f32] {
+            let nx = ni[0] * side;
+            let ny = ni[1] * side;
+            let a0 = [a[0] + nx * half, a[1] + ny * half];
+            let b0 = [b[0] + nx * half, b[1] + ny * half];
+            let a1 = [a[0] + nx * (half + fringe), a[1] + ny * (half + fringe)];
+            let b1 = [b[0] + nx * (half + fringe), b[1] + ny * (half + fringe)];
+            vertices.push(ShapeVertex { pos: a0, color });
+            vertices.push(ShapeVertex { pos: b0, color });
+            vertices.push(ShapeVertex { pos: b1, color: outer });
+            vertices.push(ShapeVertex { pos: a0, color });
+            vertices.push(ShapeVertex { pos: b1, color: outer });
+            vertices.push(ShapeVertex { pos: a1, color: outer });
+        }
+    }
+}
+
 fn build_shape_vertices(items: &[ShapeItem], scale: f32, linear: bool) -> Vec<ShapeVertex> {
     let transform = |color: Rgba| if linear { to_linear(color) } else { color };
     let style = ShapeStyle { tolerance: 0.01 };
@@ -554,13 +783,15 @@ fn build_shape_vertices(items: &[ShapeItem], scale: f32, linear: bool) -> Vec<Sh
                 && border_color[3].is_finite()
                 && border_color[3] > 0.0
             {
-                let mesh = shapes::stroke_outline(&pixel, border_width * scale, style);
+                let width_px = border_width * scale;
+                let mesh = shapes::stroke_outline(&pixel, width_px, style);
                 let color = transform(border_color);
                 for &index in &mesh.indices {
                     if let Some(&pos) = mesh.vertices.get(index as usize) {
                         vertices.push(ShapeVertex { pos, color });
                     }
                 }
+                append_stroke_aa_fringe(&mut vertices, &pixel, width_px, color, 0.75);
             }
         }
     }
@@ -568,10 +799,15 @@ fn build_shape_vertices(items: &[ShapeItem], scale: f32, linear: bool) -> Vec<Sh
 }
 
 #[derive(Clone, Debug)]
+/// Name and driver details for the selected GPU adapter.
 pub struct AdapterSummary {
+    /// Human-readable name.
     pub name: String,
+    /// Adapter hardware category.
     pub device_type: wgpu::DeviceType,
+    /// GPU driver name.
     pub driver: String,
+    /// Version details reported by the GPU driver.
     pub driver_info: String,
 }
 
@@ -591,16 +827,305 @@ impl From<EffectsError> for RenderError {
     }
 }
 
+type TextWarmupPayload = (Fonts, Vec<(String, ShapeParams, Arc<[ShapedRun]>)>);
+
+/// GPU-backed renderer for Glint scenes and surfaces.
 pub struct Renderer {
     instance: wgpu::Instance,
     gpu: Gpu,
-    fonts: Fonts,
+    fonts: Option<Fonts>,
+    warmup_rx: Option<std::sync::mpsc::Receiver<TextWarmupPayload>>,
+    warmup_pending: Option<(Vec<TextItem>, f32)>,
     geometry: EffectsGeometry,
+}
+
+const KNOWN_EMOJI_FAMILIES: &[&str] = &[
+    "Noto Color Emoji",
+    "Noto Sans Emoji",
+    "Apple Color Emoji",
+    "Twemoji",
+    "Twemoji Mozilla",
+    "Twitter Color Emoji",
+    "JoyPixels",
+    "OpenMoji",
+    "Segoe UI Emoji",
+    "Blobmoji",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FontconfigMatch {
+    family: String,
+    file: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct EmojiFontConfig {
+    preferred_families: Vec<String>,
+    preferred_files: Vec<PathBuf>,
+    rejected_families: HashSet<String>,
+    family_aliases: HashMap<String, String>,
+}
+
+fn is_emoji_family_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower.contains("emoji") || lower == "twemoji" || lower == "joypixels" || lower == "openmoji"
+}
+
+fn push_unique_ci(list: &mut Vec<String>, value: &str) {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if !list.iter().any(|existing| existing.eq_ignore_ascii_case(trimmed)) {
+        list.push(trimmed.to_owned());
+    }
+}
+
+fn resolve_emoji_fontconfig_with<M, L>(mut fc_match: M, mut fc_list_present: L) -> EmojiFontConfig
+where
+    M: FnMut(&str) -> Option<FontconfigMatch>,
+    L: FnMut(&str) -> bool,
+{
+    let mut cfg = EmojiFontConfig::default();
+
+    if let Some(matched) = fc_match("emoji") {
+        if is_emoji_family_name(&matched.family) {
+            push_unique_ci(&mut cfg.preferred_families, &matched.family);
+            cfg.family_aliases
+                .insert("emoji".to_owned(), matched.family.clone());
+            if let Some(file) = matched.file.filter(|f| !f.trim().is_empty()) {
+                let path = PathBuf::from(file);
+                if !cfg.preferred_files.contains(&path) {
+                    cfg.preferred_files.push(path);
+                }
+            }
+        }
+    }
+
+    for &candidate in KNOWN_EMOJI_FAMILIES {
+        let lower = candidate.to_ascii_lowercase();
+        let present = fc_list_present(candidate);
+        let matched = fc_match(candidate);
+        let substituted_to_emoji = matched.as_ref().is_some_and(|m| {
+            !m.family.eq_ignore_ascii_case(candidate) && is_emoji_family_name(&m.family)
+        });
+        if let Some(m) = matched {
+            if substituted_to_emoji {
+                cfg.family_aliases.insert(lower.clone(), m.family.clone());
+                push_unique_ci(&mut cfg.preferred_families, &m.family);
+                if let Some(file) = m.file.filter(|f| !f.trim().is_empty()) {
+                    let path = PathBuf::from(file);
+                    if !cfg.preferred_files.contains(&path) {
+                        cfg.preferred_files.push(path);
+                    }
+                }
+            }
+        }
+        // Only reject real font families when fontconfig explicitly hides them
+        // (fc-list empty). Avoid marking a substituted alias target rejected.
+        if !present && candidate != "Noto Sans Emoji" {
+            cfg.rejected_families.insert(lower);
+        }
+    }
+
+    // Never keep a rejected family in the preferred fallback list.
+    cfg.preferred_families
+        .retain(|family| !cfg.rejected_families.contains(&family.to_ascii_lowercase()));
+
+    cfg
+}
+
+#[cfg(unix)]
+fn query_fc_match(pattern: &str) -> Option<FontconfigMatch> {
+    let output = std::process::Command::new("fc-match")
+        .args(["--format=%{family[0]}\n%{file}\n", pattern])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines = text.lines();
+    let family = lines.next()?.trim().to_owned();
+    if family.is_empty() {
+        return None;
+    }
+    let file = lines
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some(FontconfigMatch { family, file })
+}
+
+#[cfg(unix)]
+fn query_fc_list_present(family: &str) -> bool {
+    let Ok(output) = std::process::Command::new("fc-list")
+        .args(["--format=%{family[0]}\n", family])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return true;
+    };
+    if !output.status.success() {
+        return true;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|line| line.trim().eq_ignore_ascii_case(family))
+}
+
+#[cfg(unix)]
+fn system_emoji_fontconfig() -> EmojiFontConfig {
+    static FC_AVAILABLE: OnceLock<bool> = OnceLock::new();
+    let available = *FC_AVAILABLE.get_or_init(|| {
+        std::process::Command::new("fc-match")
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    });
+    if !available {
+        return EmojiFontConfig::default();
+    }
+    resolve_emoji_fontconfig_with(query_fc_match, query_fc_list_present)
+}
+
+#[cfg(not(unix))]
+fn system_emoji_fontconfig() -> EmojiFontConfig {
+    EmojiFontConfig::default()
+}
+
+fn build_emoji_fallback_names(cfg: &EmojiFontConfig) -> Vec<String> {
+    let mut out = Vec::new();
+    push_unique_ci(&mut out, "Noto Sans");
+    for family in &cfg.preferred_families {
+        push_unique_ci(&mut out, family);
+    }
+    for default_emoji in ["Noto Color Emoji", "Apple Color Emoji"] {
+        if !cfg
+            .rejected_families
+            .contains(&default_emoji.to_ascii_lowercase())
+        {
+            push_unique_ci(&mut out, default_emoji);
+        }
+    }
+    for tail in [
+        "DejaVu Sans",
+        "FreeSans",
+        "Noto Sans Mono",
+        "DejaVu Sans Mono",
+        "FreeMono",
+        "Noto Sans Symbols",
+        "Noto Sans Symbols2",
+    ] {
+        push_unique_ci(&mut out, tail);
+    }
+    out
+}
+
+fn apply_emoji_fontconfig_to_db(db: &mut fontdb::Database, cfg: &EmojiFontConfig) {
+    if !cfg.rejected_families.is_empty() {
+        let to_remove: Vec<fontdb::ID> = db
+            .faces()
+            .filter(|face| {
+                face.families
+                    .iter()
+                    .any(|(name, _)| cfg.rejected_families.contains(&name.to_ascii_lowercase()))
+            })
+            .map(|face| face.id)
+            .collect();
+        for id in to_remove {
+            db.remove_face(id);
+        }
+    }
+
+    for file in &cfg.preferred_files {
+        if !file.is_file() {
+            continue;
+        }
+        let target_canon = std::fs::canonicalize(file).unwrap_or_else(|_| file.clone());
+        let already_loaded = db.faces().any(|face| {
+            if let fontdb::Source::File(existing) = &face.source {
+                let canon = std::fs::canonicalize(existing).unwrap_or_else(|_| existing.clone());
+                canon == target_canon
+            } else {
+                false
+            }
+        });
+        if already_loaded {
+            continue;
+        }
+        // Skip loading a duplicate 100MB emoji file when the preferred family
+        // is already available in fontdb from another system font directory.
+        let family_already_present = cfg.preferred_families.iter().any(|pref| {
+            db.faces().any(|face| {
+                face.families
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(pref))
+            })
+        });
+        if family_already_present {
+            continue;
+        }
+        let _ = db.load_font_file(file);
+    }
+}
+
+/// Platform fallback with the system fontconfig-resolved color emoji fonts
+/// promoted ahead of generic sans fallbacks (DejaVu Sans carries monochrome
+/// emoji outlines). Script and forbidden lists delegate unchanged.
+struct EmojiFirstFallback(PlatformFallback);
+
+fn system_emoji_fallback_list() -> &'static [&'static str] {
+    static FALLBACK: OnceLock<&'static [&'static str]> = OnceLock::new();
+    FALLBACK.get_or_init(|| {
+        let cfg = system_emoji_fontconfig();
+        let leaked: Vec<&'static str> = build_emoji_fallback_names(&cfg)
+            .into_iter()
+            .map(|s| &*Box::leak(s.into_boxed_str()))
+            .collect();
+        Box::leak(leaked.into_boxed_slice())
+    })
+}
+
+impl Fallback for EmojiFirstFallback {
+    fn common_fallback(&self) -> &'static [&'static str] {
+        #[cfg(unix)]
+        {
+            system_emoji_fallback_list()
+        }
+        #[cfg(not(unix))]
+        {
+            static PLATFORM: PlatformFallback = PlatformFallback;
+            PLATFORM.common_fallback()
+        }
+    }
+
+    fn forbidden_fallback(&self) -> &'static [&'static str] {
+        static PLATFORM: PlatformFallback = PlatformFallback;
+        PLATFORM.forbidden_fallback()
+    }
+
+    fn script_fallback(
+        &self,
+        script: unicode_script::Script,
+        locale: &str,
+    ) -> &'static [&'static str] {
+        static PLATFORM: PlatformFallback = PlatformFallback;
+        PLATFORM.script_fallback(script, locale)
+    }
 }
 
 struct Fonts {
     system: FontSystem,
     swash: SwashCache,
+    rond_scale: swash::scale::ScaleContext,
     has_sans: bool,
     has_display: bool,
     has_ui: bool,
@@ -608,6 +1133,13 @@ struct Fonts {
     has_icons: bool,
     sans_family: Option<String>,
     mono_family: Option<String>,
+    /// Lower-cased emoji family aliases resolved from system fontconfig
+    /// (e.g. `noto color emoji` / `noto sans emoji` -> `Apple Color Emoji`).
+    emoji_aliases: HashMap<String, String>,
+    /// Lower-cased family names whose faces carry a `wght` axis.
+    /// Variable families take exact (25-snapped) weights in shaping,
+    /// like the Flex brand, instead of Qt named-weight quantization.
+    variable_families: HashSet<String>,
     /// Lucid `Theme.fontScale` (`font_scale * 0.9 * ui_scale`), pushed
     /// by the shell via `Renderer::set_type_scale`; used to recover
     /// authored role sizes for LText tracking. Defaults to the 0.9
@@ -626,8 +1158,31 @@ impl Fonts {
                 variant.font_bytes().to_vec(),
             )));
         }
-        let mut system = FontSystem::new_with_fonts(sources);
-        system.db_mut().load_system_fonts();
+        // Built manually so emoji fallback follows system fontconfig
+        // (including substitutions and <rejectfont>) and stays ahead of
+        // DejaVu Sans monochrome outlines.
+        let emoji_cfg = system_emoji_fontconfig();
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        apply_emoji_fontconfig_to_db(&mut db, &emoji_cfg);
+        for source in sources {
+            db.load_font_source(source);
+        }
+        let variable_families = register_variable_weights(&mut db);
+        db.set_monospace_family("Noto Sans Mono");
+        db.set_sans_serif_family("Open Sans");
+        db.set_serif_family("DejaVu Serif");
+        let locale = std::env::var("LC_ALL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var("LANG").ok().filter(|v| !v.is_empty()))
+            .map(|v| v.split('.').next().unwrap_or("en-US").replace('_', "-"))
+            .unwrap_or_else(|| "en-US".to_owned());
+        let system = FontSystem::new_with_locale_and_db_and_fallback(
+            locale,
+            db,
+            EmojiFirstFallback(PlatformFallback),
+        );
 
         let mut has_sans = false;
         let mut has_display = false;
@@ -660,6 +1215,7 @@ impl Fonts {
         Self {
             system,
             swash: SwashCache::new(),
+            rond_scale: swash::scale::ScaleContext::new(),
             has_sans,
             has_display,
             has_ui,
@@ -673,9 +1229,47 @@ impl Fonts {
                 None
             },
             mono_family: None,
+            emoji_aliases: emoji_cfg.family_aliases,
+            variable_families,
             type_scale: 0.9,
         }
     }
+}
+
+// cosmic-text 0.18 requires an exact metadata weight match before it tries
+// the requested family. fontdb exposes variable fonts as a single face,
+// typically weight 400, so bold text otherwise silently falls back to an
+// unrelated static font. Register aliases for the weights we request; the
+// underlying variable face and its actual wght axis remain unchanged.
+fn register_variable_weights(db: &mut fontdb::Database) -> HashSet<String> {
+    use cosmic_text::skrifa::{FontRef, MetadataProvider, Tag};
+    let mut variable_families = HashSet::new();
+    let faces: Vec<_> = db.faces().cloned().collect();
+    for face in faces {
+        let range = db.with_face_data(face.id, |data, index| {
+            let font = FontRef::from_index(data, index).ok()?;
+            let axis = font.axes().get_by_tag(Tag::new(b"wght"))?;
+            Some((axis.min_value(), axis.max_value()))
+        }).flatten();
+        let Some((min, max)) = range else { continue };
+        for (name, _) in &face.families {
+            variable_families.insert(name.trim().to_ascii_lowercase());
+        }
+        let flex = face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case("Google Sans Flex"));
+        // Every variable face (not just the Flex brand) gets step-25
+        // aliases: shaping paths that pass raw weights (450/560/640…)
+        // must still land on the requested family instead of falling
+        // back to an unrelated static font.
+        let _ = flex;
+        let weights: Vec<u16> = (1..=40).map(|n| n * 25).collect();
+        for weight in weights {
+            if weight == face.weight.0 || (weight as f32) < min || (weight as f32) > max { continue; }
+            let mut alias = face.clone();
+            alias.weight = fontdb::Weight(weight);
+            db.push_face_info(alias);
+        }
+    }
+    variable_families
 }
 
 /// Returns None for software and CPU adapters so they can never be selected.
@@ -762,7 +1356,9 @@ fn backdrop_draw_rect(
 /// An offscreen RGBA8 sRGB image returned by [`Renderer::render_to_image`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderedImage {
+    /// Width in logical pixels.
     pub width: u32,
+    /// Height in logical pixels.
     pub height: u32,
     /// Row-major, tightly packed RGBA8 pixels.
     pub rgba: Vec<u8>,
@@ -813,8 +1409,11 @@ pub struct SurfaceTarget {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     multisampled: Option<wgpu::TextureView>,
+    /// Logical width of the surface.
     pub logical_w: u32,
+    /// Logical height of the surface.
     pub logical_h: u32,
+    /// Scale factor.
     pub scale: f64,
 }
 
@@ -826,6 +1425,11 @@ struct BlurLayer {
 }
 
 impl SurfaceTarget {
+    /// Physical pixel dimensions `(width, height)` of the configured surface.
+    pub fn physical_size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
     /// Updates logical size and/or scale, reconfiguring only when needed.
     pub fn resize(&mut self, device: &wgpu::Device, logical_w: u32, logical_h: u32, scale: f64) {
         if physical_dim(logical_w, scale) != self.config.width
@@ -885,6 +1489,19 @@ struct GlyphInstance {
     rect: [f32; 4],
     uv: [f32; 4],
     color: [f32; 4],
+    /// (left_start, left_end, right_start, right_end) in physical px;
+    /// a zero-width pair disables that side.
+    fade: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct GlowGlyphInstance {
+    rect: [f32; 4],
+    uv: [f32; 4],
+    color: [f32; 4],
+    params: [f32; 4],
+    fade: [f32; 4],
 }
 
 #[repr(C)]
@@ -898,6 +1515,7 @@ struct ImageInstance {
     tint: [f32; 4],
     cutout_rect: [f32; 4],
     cutout_radius: f32,
+    rotation: f32,
 }
 
 #[repr(C)]
@@ -928,9 +1546,14 @@ struct FrameData {
     marks: Vec<MarkInstance>,
     compact_marks: Vec<MarkInstance>,
     glyphs: Vec<GlyphInstance>,
+    /// Colour-emoji glyph instances, appended after `glyphs` in the
+    /// shared glyph instance buffer and drawn with the colour pipeline.
+    color_glyphs: Vec<GlyphInstance>,
+    glow_glyphs: Vec<GlowGlyphInstance>,
 }
 
 const MARK_INSTANCE_BYTES: usize = std::mem::size_of::<MarkInstance>();
+const GLOW_GLYPH_INSTANCE_BYTES: usize = std::mem::size_of::<GlowGlyphInstance>();
 
 #[derive(Clone, Copy)]
 struct AtlasGlyph {
@@ -939,6 +1562,10 @@ struct AtlasGlyph {
     top: i32,
     w: f32,
     h: f32,
+    /// True for colour-emoji glyphs: `uv` addresses the RGBA colour
+    /// atlas and the entry is drawn with the colour text pipeline
+    /// instead of sampling the mask atlas.
+    color: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1074,7 +1701,15 @@ fn shape_text(
     // label/display authored-size rules, converted px -> em.
     let flex = match &family {
         Family::Name(name) => {
+            // Flex brand keeps exact weights; so does any family with
+            // a real `wght` axis (Allo Variable, Inter Variable, …):
+            // cosmic/swash applies the exact variation, and Qt-style
+            // quantization only ever rounds those weights down to a
+            // named instance the font does not need.
             crate::typography::is_flex_family(name, fonts.has_sans)
+                || fonts
+                    .variable_families
+                    .contains(&name.trim().to_ascii_lowercase())
         }
         _ => false,
     };
@@ -1093,9 +1728,27 @@ fn shape_text(
             fonts.type_scale,
         )
     });
+    let family = match family {
+        Family::Name(name) => fonts
+            .emoji_aliases
+            .get(&name.trim().to_ascii_lowercase())
+            .map(|resolved| Family::Name(resolved.as_str()))
+            .unwrap_or(family),
+        other => other,
+    };
     let mut attrs = Attrs::new()
         .family(family)
         .weight(Weight(effective_weight))
+        // No TrueType hinting: it is defined for integer ppem, but our
+        // sizes are frequently fractional (13.5px at the live type
+        // scale). Measured on Allo Variable, swash hinting moved ink
+        // heights by up to 2px non-monotonically (caps stuck at 9px
+        // for 12-13px, jumping to 11px at 13.5px, curved glyphs
+        // dropping to 11px at 15px where the outline is 13px), so
+        // neighbouring glyphs in one line rendered at visibly
+        // different heights. Unhinted AA raster keeps ink
+        // proportional to the outline at every size.
+        .cache_key_flags(CacheKeyFlags::DISABLE_HINTING)
         .color(CosmicColor::rgba(255, 255, 255, 255));
     if tracking.abs() > 1e-4 {
         attrs = attrs.letter_spacing(tracking);
@@ -1138,9 +1791,14 @@ enum GlyphRaster {
 
 mod gpu;
 mod renderer_impl;
+mod reveal;
 mod scene_impl;
 mod shaders;
 use gpu::Gpu;
+pub use reveal::{
+    DesktopReveal, RevealBlurConfig, RevealFrame, RevealLayerFrame, RevealLayerSpec,
+    RevealWallFrame, RevealWindowFrame, RevealWindowSpec,
+};
 
 #[cfg(test)]
 mod tests;

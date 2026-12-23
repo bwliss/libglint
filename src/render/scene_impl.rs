@@ -44,10 +44,39 @@ impl Scene {
         self
     }
 
+    /// Adds foreground content with a blur radius to the scene.
     pub fn blur_foreground(&mut self, content: Scene, radius: f32) {
-        self.foreground_blur = Some((Box::new(content), radius));
+        self.foreground_blur = Some((Box::new(content), radius, None));
     }
 
+    /// Like [`Scene::blurred`] but the blurred composite is masked to
+    /// `clip` (logical `x, y, w, h` + corner `radius`), so the blur
+    /// cannot bleed outside the panel it backs.
+    pub fn blurred_clipped(self, radius: f32, clip: BlurClip) -> Self {
+        if radius <= 0.25 {
+            return self;
+        }
+        let mut scene = Self::new([0.; 4]);
+        scene.clip = self.clip;
+        scene.foreground_blur = Some((Box::new(self), radius, Some(clip)));
+        scene
+    }
+
+    /// Like [`Self::blurred_clipped`] but always wraps, even at radius
+    /// 0: the composite is rendered to a texture and drawn back
+    /// masked to `clip`'s rounded shape, giving arbitrary scene
+    /// content (text, images, shapes) a true rounded-rect clip —
+    /// the scissor `clip` alone is rectangular and leaks content
+    /// into the panel's corner cutouts during morphs. A nonzero
+    /// `radius` additionally Gaussian-blurs the composite.
+    pub fn clipped_rounded(self, radius: f32, clip: BlurClip) -> Self {
+        let mut scene = Self::new([0.; 4]);
+        scene.clip = self.clip;
+        scene.foreground_blur = Some((Box::new(self), radius.max(0.0), Some(clip)));
+        scene
+    }
+
+    /// Returns a copy of the scene with foreground content blurred.
     pub fn blurred(self, radius: f32) -> Self {
         if radius <= 0.25 {
             return self;
@@ -58,6 +87,7 @@ impl Scene {
         scene
     }
 
+    /// Creates an empty scene with the given background color.
     pub fn new(clear: Rgba) -> Self {
         Self {
             foreground_blur: None,
@@ -70,6 +100,51 @@ impl Scene {
             compact_marks: Vec::new(),
             texts: Vec::new(),
         }
+    }
+
+    /// Sets the scene's hardware scissor clip rectangle in logical pixels.
+    pub fn with_clip(mut self, clip: Rect) -> Self {
+        if clip.w > 0.0 && clip.h > 0.0 {
+            self.clip = Some([clip.x, clip.y, clip.w, clip.h]);
+        } else {
+            self.clip = None;
+        }
+        self
+    }
+
+    /// Draws a rounded rectangle whose alpha fades vertically from `top_alpha`
+    /// through `middle_alpha` (at 45% height) to `bottom_alpha`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn vertical_fade_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radii: [f32; 4],
+        color: Rgba,
+        top_alpha: f32,
+        middle_alpha: f32,
+        bottom_alpha: f32,
+    ) -> &mut Self {
+        if w <= 0.0 || h <= 0.0 {
+            return self;
+        }
+        self.rects.push(RectItem {
+            x,
+            y,
+            w,
+            h,
+            radii,
+            fill: color,
+            border: None,
+            mask: RectMask::VerticalAlpha([
+                top_alpha.clamp(0.0, 1.0),
+                middle_alpha.clamp(0.0, 1.0),
+                bottom_alpha.clamp(0.0, 1.0),
+            ]),
+        });
+        self
     }
 
     /// Pushes a pre-built shape item, validating geometry and visibility.
@@ -199,9 +274,14 @@ impl Scene {
         })
     }
 
-    /// Lucid's Material 3 expressive loading indicator: one shape morphing
-    /// through the sequence while it turns (`t` in shape steps, 650ms each).
-    /// With `contained`, it sits on a primary-container disc at 62% size.
+    /// Material 3 expressive loading indicator: one shape morphing through
+    /// the sequence while it turns (`t` in shape steps, 650ms each). The
+    /// AndroidX motion is evaluated by [`crate::loading`] — an underdamped
+    /// `spring(0.6, 200, visibilityThreshold = 0.1)` per step with a settle
+    /// hold, plus the continuous 4666ms global rotation and a 90° turn per
+    /// step. The clamped morph drives the shape; the raw spring value drives
+    /// the rotation overshoot. With `contained`, it sits on a
+    /// primary-container disc at 62% size.
     pub fn loading_indicator(
         &mut self,
         cx: f32,
@@ -232,10 +312,8 @@ impl Scene {
                 .max(1e-6);
         let scale = if container.is_some() { 0.62 } else { 0.84 };
         let sz = size * scale * fit;
-        let step = (t.floor() as i64).rem_euclid(SEQUENCE.len() as i64) as usize;
-        let f = t - t.floor();
-        let e = 1.0 - (1.0 - (f * 1.6).min(1.0)).powi(3);
-        let rotation = t * 140.0 + e * 50.0;
+        let frame = crate::loading::frame_at(t);
+        let step = frame.step.rem_euclid(SEQUENCE.len() as i64) as usize;
         self.shape_morph_rotated(
             cx - sz * 0.5,
             cy - sz * 0.5,
@@ -243,8 +321,8 @@ impl Scene {
             sz,
             SEQUENCE[step],
             SEQUENCE[(step + 1) % SEQUENCE.len()],
-            e,
-            rotation,
+            frame.morph,
+            frame.rotation,
             color,
         )
     }
@@ -267,6 +345,31 @@ impl Scene {
             source: ShapeSource::Outline(outline),
             fill,
             border: None,
+            rotation: 0.0,
+        })
+    }
+
+    /// Draws a caller-provided normalized outline with an optional
+    /// border stroke (centered on the outline path).
+    pub fn shape_outline_bordered(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        outline: Arc<ShapeGeometry>,
+        fill: Rgba,
+        border_width: f32,
+        border_color: Rgba,
+    ) -> &mut Self {
+        self.shape(ShapeItem {
+            x,
+            y,
+            w,
+            h,
+            source: ShapeSource::Outline(outline),
+            fill,
+            border: Some((border_width, border_color)),
             rotation: 0.0,
         })
     }
@@ -326,8 +429,10 @@ impl Scene {
                     asset,
                     alpha,
                     radius: 0.0,
+                    rotation: 0.0,
                     tint: [0.0; 4],
                     monochrome: false,
+                    crop: None,
                     cutout: None,
                 });
             }
@@ -360,6 +465,74 @@ impl Scene {
         self
     }
 
+    /// Rotates the most recently drawn image around its center, in radians.
+    pub fn rotate_last_image(&mut self, radians: f32) {
+        if let Some(image) = self.images.last_mut() {
+            image.rotation = if radians.is_finite() { radians } else { 0.0 };
+        }
+    }
+
+    /// Centre-crops the most recently pushed image to its box aspect
+    /// (`PreserveAspectCrop`): the sampled asset sub-rect matches the
+    /// box's aspect, so the image fills the box without stretching.
+    /// Use after [`Scene::image`] / [`Scene::image_rounded`].
+    pub fn cover_crop_last_image(&mut self) {
+        if let Some(image) = self.images.last_mut() {
+            let aw = image.asset.width as f32;
+            let ah = image.asset.height as f32;
+            if aw > 0.0 && ah > 0.0 && image.w > 0.0 && image.h > 0.0 {
+                let box_aspect = image.w / image.h;
+                let asset_aspect = aw / ah;
+                image.crop = Some(if asset_aspect > box_aspect {
+                    let u_w = box_aspect / asset_aspect;
+                    let u0 = (1.0 - u_w) * 0.5;
+                    [u0, 0.0, u0 + u_w, 1.0]
+                } else {
+                    let v_h = asset_aspect / box_aspect;
+                    let v0 = (1.0 - v_h) * 0.5;
+                    [0.0, v0, 1.0, v0 + v_h]
+                });
+            }
+        }
+    }
+
+    /// Cover-crops the last image as [`Self::cover_crop_last_image`], but
+    /// for an image whose painted rect is only the *visible part* of
+    /// `frame` (e.g. a horizontally scrolling tile clipped at a viewport
+    /// edge): the uv window is the sub-window of the frame's cover crop
+    /// that the visible rect covers, so the image shows the correct slice
+    /// of the full-tile picture instead of squeezing into the sliver.
+    pub fn cover_crop_last_image_in(&mut self, frame: Rect) {
+        if let Some(image) = self.images.last_mut() {
+            let aw = image.asset.width as f32;
+            let ah = image.asset.height as f32;
+            if aw > 0.0 && ah > 0.0 && image.w > 0.0 && image.h > 0.0 && frame.w > 0.0 && frame.h > 0.0 {
+                let box_aspect = frame.w / frame.h;
+                let asset_aspect = aw / ah;
+                let (u0, v0, u1, v1) = if asset_aspect > box_aspect {
+                    let u_w = box_aspect / asset_aspect;
+                    let u0 = (1.0 - u_w) * 0.5;
+                    (u0, 0.0, u0 + u_w, 1.0)
+                } else {
+                    let v_h = asset_aspect / box_aspect;
+                    let v0 = (1.0 - v_h) * 0.5;
+                    (0.0, v0, 1.0, v0 + v_h)
+                };
+                let fu0 = ((image.x - frame.x) / frame.w).clamp(0.0, 1.0);
+                let fu1 = ((image.x + image.w - frame.x) / frame.w).clamp(0.0, 1.0);
+                let fv0 = ((image.y - frame.y) / frame.h).clamp(0.0, 1.0);
+                let fv1 = ((image.y + image.h - frame.y) / frame.h).clamp(0.0, 1.0);
+                image.crop = Some([
+                    u0 + (u1 - u0) * fu0,
+                    v0 + (v1 - v0) * fv0,
+                    u0 + (u1 - u0) * fu1,
+                    v0 + (v1 - v0) * fv1,
+                ]);
+            }
+        }
+    }
+
+    /// Tints the most recently added image.
     pub fn tint_last_image(&mut self, color: Rgba, amount: f32, monochrome: bool) {
         if let Some(image) = self.images.last_mut() {
             image.tint = [color[0], color[1], color[2], amount.clamp(0.0, 1.0)];
@@ -367,6 +540,7 @@ impl Scene {
         }
     }
 
+    /// Cuts a rounded transparent region from the most recently added image.
     pub fn cutout_last_image(&mut self, cx: f32, cy: f32, w: f32, h: f32, radius: f32) {
         if w > 0.0 && h > 0.0 && cx.is_finite() && cy.is_finite() && w.is_finite() && h.is_finite()
         {
@@ -406,10 +580,12 @@ impl Scene {
         self
     }
 
+    /// Returns the width-to-height ratio of the compact mark.
     pub fn compact_mark_aspect() -> f32 {
         COMPACT_ASPECT
     }
 
+    /// Adds the application mark to the scene.
     pub fn mark(
         &mut self,
         x: f32,
@@ -431,6 +607,7 @@ impl Scene {
     }
 
     #[allow(dead_code)]
+    /// Adds a filled rectangle and returns the scene for chaining.
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, fill: Rgba) -> &mut Self {
         if w > 0.0 && h > 0.0 && fill[3] > 0.0 {
             self.rects.push(RectItem {
@@ -447,6 +624,7 @@ impl Scene {
         self
     }
 
+    /// Adds a rounded rectangle and returns the scene for chaining.
     pub fn round_rect(
         &mut self,
         x: f32,
@@ -459,6 +637,7 @@ impl Scene {
         self.round_rect_radii(x, y, w, h, [radius; 4], fill)
     }
 
+    /// Adds a rounded rectangle with per-corner radii.
     pub fn round_rect_radii(
         &mut self,
         x: f32,
@@ -485,6 +664,51 @@ impl Scene {
         self
     }
 
+    /// Draws one analytic Gaussian-blurred shadow layer: the blurred
+    /// silhouette of the `(x, y, w, h)` rect at `radius`, with coverage
+    /// falling off as `0.5 * erfc(sdf / (sigma * sqrt(2)))` outside it and
+    /// plateauing at `fill` alpha inside. `sigma` is in logical pixels and
+    /// is clamped to `256`; non-finite/non-positive sigma or geometry (or
+    /// a non-visible fill) draws nothing. The caller positions the rect
+    /// (typically the cast surface shifted by the light offset) and draws
+    /// the surface itself afterwards so it occludes the plateau.
+    pub fn soft_shadow_round_rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        sigma: f32,
+        fill: Rgba,
+    ) -> &mut Self {
+        let limit = (w.min(h) * 0.5).max(0.0);
+        if w > 0.0
+            && h > 0.0
+            && x.is_finite()
+            && y.is_finite()
+            && w.is_finite()
+            && h.is_finite()
+            && sigma.is_finite()
+            && sigma > 0.0
+            && fill[3].is_finite()
+            && fill[3] > 0.0
+        {
+            self.rects.push(RectItem {
+                x,
+                y,
+                w,
+                h,
+                radii: [radius.clamp(0.0, limit); 4],
+                fill,
+                border: None,
+                mask: RectMask::SoftShadow(sigma.min(256.0)),
+            });
+        }
+        self
+    }
+
+    /// Adds a rounded rectangle with a border.
     pub fn outlined_round_rect(
         &mut self,
         x: f32,
@@ -541,6 +765,146 @@ impl Scene {
         self
     }
 
+    /// Draws an analytic circular arc with round caps inside `(x, y, w, h)`.
+    /// The outer radius fills the rect's inscribed circle and `thickness`
+    /// runs inward, so an arc and an `outlined_round_rect` track with the
+    /// same bounds and thickness line up exactly. `start` and `sweep` are
+    /// radians clockwise from +x (screen coordinates, so `-FRAC_PI_2` is
+    /// 12 o'clock); a sweep of `TAU` or more draws a closed ring with no
+    /// caps. Coverage comes from the rect shader's analytic SDF, giving
+    /// smooth antialiased curves at any size.
+    #[allow(clippy::too_many_arguments)]
+    /// Aspect-matched elliptical radial vignette scrim: `fill.a * center_ratio`
+    /// at the center, smoothly ramping to `fill.a` toward the edges/corners.
+    pub fn vignette(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        fill: Rgba,
+        center_ratio: f32,
+    ) -> &mut Self {
+        if !(x.is_finite()
+            && y.is_finite()
+            && w.is_finite()
+            && h.is_finite()
+            && fill[3].is_finite())
+            || w <= 0.0
+            || h <= 0.0
+            || fill[3] <= 0.0
+        {
+            return self;
+        }
+        let ratio = if center_ratio.is_finite() {
+            center_ratio.clamp(0.0, 1.0)
+        } else {
+            0.80
+        };
+        self.rects.push(RectItem {
+            x,
+            y,
+            w,
+            h,
+            radii: [0.0; 4],
+            fill,
+            border: None,
+            mask: RectMask::RadialVignette {
+                center_ratio: ratio,
+            },
+        });
+        self
+    }
+
+    /// Analytic SDF round-cap Material checkmark drawn progressively from
+    /// `0.0` (hidden) to `1.0` (fully written).
+    pub fn check_mark(
+        &mut self,
+        x: f32,
+        y: f32,
+        size: f32,
+        thickness: f32,
+        progress: f32,
+        color: Rgba,
+    ) -> &mut Self {
+        if !(x.is_finite()
+            && y.is_finite()
+            && size.is_finite()
+            && thickness.is_finite()
+            && progress.is_finite()
+            && color[3].is_finite())
+            || size <= 0.0
+            || thickness <= 0.0
+            || progress <= 0.001
+            || color[3] <= 0.0
+        {
+            return self;
+        }
+        self.rects.push(RectItem {
+            x,
+            y,
+            w: size,
+            h: size,
+            radii: [0.0; 4],
+            fill: color,
+            border: Some((thickness, [0.0; 4])),
+            mask: RectMask::CheckMark(progress.clamp(0.0, 1.0)),
+        });
+        self
+    }
+
+    /// Adds an analytic ring arc with round caps.
+    pub fn ring_arc(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        thickness: f32,
+        start: f32,
+        sweep: f32,
+        fill: Rgba,
+    ) -> &mut Self {
+        if !(x.is_finite()
+            && y.is_finite()
+            && w.is_finite()
+            && h.is_finite()
+            && thickness.is_finite()
+            && start.is_finite()
+            && sweep.is_finite()
+            && fill[3].is_finite())
+            || w <= 0.0
+            || h <= 0.0
+            || thickness <= 0.0
+            || sweep <= 0.0
+            || fill[3] <= 0.0
+        {
+            return self;
+        }
+        let limit = w.min(h) * 0.5;
+        let thickness = thickness.min(limit);
+        if thickness <= 0.0 {
+            return self;
+        }
+        self.rects.push(RectItem {
+            x,
+            y,
+            w,
+            h,
+            radii: [limit; 4],
+            fill,
+            // Thickness rides in border_width for the RingArc shader mode;
+            // the fill carries the arc colour.
+            border: Some((thickness, fill)),
+            mask: RectMask::RingArc {
+                start,
+                sweep: sweep.min(std::f32::consts::TAU),
+            },
+        });
+        self
+    }
+
+    /// Adds a filled circle and returns the scene for chaining.
     pub fn circle(&mut self, cx: f32, cy: f32, radius: f32, fill: Rgba) -> &mut Self {
         self.round_rect(
             cx - radius,
@@ -553,6 +917,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Adds left-aligned text to the scene.
     pub fn text(
         &mut self,
         x: f32,
@@ -581,11 +946,16 @@ impl Scene {
             icon_weight: None,
             tabular: false,
             tracking_em: None,
+            fade_right: None,
+            fade_left: None,
+            rond: 0.0,
+            glow: None,
         });
         self
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Adds text aligned to the supplied anchor.
     pub fn text_anchored(
         &mut self,
         x: f32,
@@ -635,7 +1005,40 @@ impl Scene {
             icon_weight: None,
             tabular,
             tracking_em,
+            fade_right: None,
+            fade_left: None,
+            rond: 0.0,
+            glow: None,
         });
+        self
+    }
+
+    /// Sets the glow used by subsequent text items.
+    pub fn text_glow(&mut self, color: Rgba, radius: f32, intensity: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.glow = Some(TextGlow {
+                color,
+                radius: if radius.is_finite() { radius.max(0.0) } else { 0.0 },
+                intensity: if intensity.is_finite() {
+                    intensity.clamp(0.0, 4.0)
+                } else {
+                    0.0
+                },
+            });
+        }
+        self
+    }
+
+    /// Sets the Flex `ROND` axis (`0..=100`) on the most recently added text
+    /// item. Text faces without a `ROND` axis ignore it.
+    pub fn text_rond(&mut self, rond: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.rond = if rond.is_finite() {
+                rond.clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+        }
         self
     }
 
@@ -776,6 +1179,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Adds wrapped text lines to the scene.
     pub fn paragraph(
         &mut self,
         x: f32,
@@ -804,6 +1208,10 @@ impl Scene {
             icon_weight: None,
             tabular: false,
             tracking_em: None,
+            fade_right: None,
+            fade_left: None,
+            rond: 0.0,
+            glow: None,
         });
         self
     }
@@ -864,8 +1272,10 @@ impl Scene {
                     asset: Arc::clone(&image.asset),
                     alpha: a,
                     radius: image.radius,
+                    rotation: image.rotation,
                     tint: image.tint,
                     monochrome: image.monochrome,
+                    crop: image.crop,
                     cutout: image.cutout,
                 });
             }
@@ -917,6 +1327,14 @@ impl Scene {
                 icon_weight: text.icon_weight,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
+                fade_right: text.fade_right,
+                fade_left: text.fade_left,
+                rond: text.rond,
+                glow: text.glow.map(|glow| TextGlow {
+                    color: with_alpha(glow.color, glow.color[3] * alpha),
+                    radius: glow.radius,
+                    intensity: glow.intensity,
+                }),
             });
         }
     }
@@ -964,6 +1382,8 @@ impl Scene {
                         center: (x * scale, y * scale),
                         radius: radius * scale,
                     },
+                    RectMask::SoftShadow(sigma) => RectMask::SoftShadow(sigma * scale),
+                    RectMask::EdgeVignette(reach) => RectMask::EdgeVignette(reach * scale),
                     mask => mask,
                 },
             });
@@ -998,8 +1418,10 @@ impl Scene {
                     asset: Arc::clone(&image.asset),
                     alpha: a,
                     radius: image.radius * scale,
+                    rotation: image.rotation,
                     tint: image.tint,
                     monochrome: image.monochrome,
+                    crop: image.crop,
                     cutout: image.cutout.map(|[cx, cy, hw, hh, r]| {
                         [cx * scale, cy * scale, hw * scale, hh * scale, r * scale]
                     }),
@@ -1053,6 +1475,14 @@ impl Scene {
                 icon_weight: text.icon_weight,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
+                fade_right: text.fade_right.map(|(start, end)| (start * scale, end * scale)),
+                fade_left: text.fade_left.map(|(start, end)| (start * scale, end * scale)),
+                rond: text.rond,
+                glow: text.glow.map(|glow| TextGlow {
+                    color: with_alpha(glow.color, glow.color[3] * alpha),
+                    radius: glow.radius * scale,
+                    intensity: glow.intensity,
+                }),
             });
         }
     }
