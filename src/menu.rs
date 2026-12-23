@@ -539,6 +539,27 @@ impl Menu {
             rgba(theme.surface_container_high, glass * alpha),
             rgba(theme.on_surface, 0.08 * alpha),
         );
+        self.paint_entries_in(scene, card, scale, metrics, theme, glass, alpha);
+    }
+
+    /// Paints only the menu rows into `card` (no background/shadow).
+    /// Used by composite popups (combo boxes with a search field) that draw
+    /// their own card chrome around a `Menu` core.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_entries_in(
+        &self,
+        scene: &mut Scene,
+        card: Rect,
+        scale: f32,
+        metrics: &MenuMetrics,
+        theme: &ThemePalette,
+        _glass_alpha: f32,
+        alpha: f32,
+    ) {
+        if card.w <= 0.0 || card.h <= 0.0 || alpha <= 0.0005 {
+            return;
+        }
+        let m = metrics.scaled(scale);
         let mut y = card.y + m.pad;
         for (index, entry) in self.entries.iter().enumerate() {
             match entry {
@@ -692,6 +713,288 @@ impl Menu {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Nested submenu pages (tray menus, DBusMenu trees)
+// ---------------------------------------------------------------------------
+
+/// One entry in a nested submenu page.
+#[derive(Clone, Debug)]
+pub struct SubmenuEntry<'a> {
+    /// Caller identifier passed through in [`SubmenuLayout::rows`].
+    pub id: u64,
+    /// Display label.
+    pub label: &'a str,
+    /// Whether the entry can be activated.
+    pub enabled: bool,
+    /// Checked state (draws a check mark in the leading slot).
+    pub checked: bool,
+    /// Whether the entry opens a child submenu.
+    pub submenu: bool,
+    /// Whether this row is a separator.
+    pub separator: bool,
+    /// Optional raster icon for the leading slot.
+    pub image: Option<std::sync::Arc<crate::icons::IconAsset>>,
+}
+
+/// A resolved nested submenu page.
+#[derive(Clone, Debug)]
+pub struct SubmenuPage<'a> {
+    /// Label for the back row, when this page is a child.
+    pub back_label: Option<&'a str>,
+    /// Entries in display order.
+    pub entries: &'a [SubmenuEntry<'a>],
+    /// Whether any entry has a leading icon (reserves the leading column).
+    pub leads: bool,
+}
+
+/// Metrics for nested submenu pages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SubmenuMetrics {
+    /// Row height in logical pixels.
+    pub row_h: f32,
+    /// Separator height in logical pixels.
+    pub divider_h: f32,
+    /// Page padding in logical pixels.
+    pub pad: f32,
+    /// Label font size.
+    pub label_size: f32,
+    /// Leading icon size.
+    pub lead_size: f32,
+    /// Selected/checked pill radius.
+    pub pill_radius: f32,
+    /// Disabled content opacity (e.g. `0.38`).
+    pub disabled_alpha: f32,
+}
+
+impl Default for SubmenuMetrics {
+    fn default() -> Self {
+        Self {
+            row_h: 36.0,
+            divider_h: 9.0,
+            pad: 6.0,
+            label_size: 12.5,
+            lead_size: 18.0,
+            pill_radius: 16.0,
+            disabled_alpha: 0.38,
+        }
+    }
+}
+
+/// Painted geometry for a nested submenu page.
+#[derive(Clone, Debug, Default)]
+pub struct SubmenuLayout {
+    /// Full page height (including padding).
+    pub height: f32,
+    /// Back-row hit rect, when a back row was painted.
+    pub back: Option<Rect>,
+    /// Interactive row rects `(entry_id, rect)` in entry order.
+    pub rows: Vec<(u64, Rect)>,
+}
+
+
+/// Paints one nested submenu page. Hover/press are entry ids; the back row is
+/// highlighted when `back_hot` is true. Returns geometry for hit testing.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_submenu_page(
+    scene: &mut Scene,
+    x: f32,
+    y: f32,
+    width: f32,
+    scroll: f32,
+    page: &SubmenuPage<'_>,
+    hovered: Option<u64>,
+    pressed: Option<u64>,
+    back_hot: bool,
+    back_down: bool,
+    theme: &ThemePalette,
+    metrics: &SubmenuMetrics,
+) -> SubmenuLayout {
+    let mut layout = SubmenuLayout::default();
+    let m = *metrics;
+    let inner_x = x + m.pad;
+    let inner_w = (width - 2.0 * m.pad).max(1.0);
+    let mut cursor_y = y + m.pad - scroll;
+    let ink = [
+        f32::from(theme.on_surface[0]) / 255.0,
+        f32::from(theme.on_surface[1]) / 255.0,
+        f32::from(theme.on_surface[2]) / 255.0,
+        1.0,
+    ];
+    let secondary = [
+        f32::from(theme.on_surface_variant[0]) / 255.0,
+        f32::from(theme.on_surface_variant[1]) / 255.0,
+        f32::from(theme.on_surface_variant[2]) / 255.0,
+        0.82,
+    ];
+    let selected_fill = [
+        f32::from(theme.secondary_container[0]) / 255.0,
+        f32::from(theme.secondary_container[1]) / 255.0,
+        f32::from(theme.secondary_container[2]) / 255.0,
+        1.0,
+    ];
+    let on_selected = [
+        f32::from(theme.on_secondary_container[0]) / 255.0,
+        f32::from(theme.on_secondary_container[1]) / 255.0,
+        f32::from(theme.on_secondary_container[2]) / 255.0,
+        1.0,
+    ];
+    let divider = [ink[0], ink[1], ink[2], 0.1];
+
+    if let Some(back_label) = page.back_label {
+        let row_rect = Rect::new(inner_x, cursor_y, inner_w, m.row_h);
+        layout.back = Some(row_rect);
+        let lit = back_hot || back_down;
+        let fill = widgets::state_layer_color(secondary, lit, back_down);
+        if fill[3] > 0.0 {
+            scene.round_rect(
+                inner_x,
+                cursor_y + 2.0,
+                inner_w,
+                (m.row_h - 4.0).max(1.0),
+                if lit { 10.0 } else { 6.0 },
+                [fill[0], fill[1], fill[2], fill[3] * 0.92],
+            );
+        }
+        let cy = cursor_y + m.row_h * 0.5;
+        scene.text_anchored(
+            inner_x + 20.0,
+            icon_vcenter(cy, m.lead_size),
+            "arrow_back",
+            m.lead_size,
+            400,
+            secondary,
+            FontFamily::Icons,
+            TextAnchor::Center,
+        );
+        let text_x = inner_x + 42.0;
+        let text_w = (inner_x + inner_w - text_x - 10.0).max(10.0);
+        scene.text(
+            text_x,
+            text_vcenter(cy, m.label_size),
+            fit_text(back_label, m.label_size, 600, text_w),
+            m.label_size,
+            600,
+            secondary,
+            FontFamily::Sans,
+        );
+        cursor_y += m.row_h;
+        scene.rect(
+            inner_x + 6.0,
+            cursor_y + ((m.divider_h - 1.0) * 0.5).floor(),
+            (inner_w - 12.0).max(1.0),
+            1.0,
+            divider,
+        );
+        cursor_y += m.divider_h;
+    }
+
+    for entry in page.entries {
+        if entry.separator {
+            scene.rect(
+                inner_x + 6.0,
+                cursor_y + ((m.divider_h - 1.0) * 0.5).floor(),
+                (inner_w - 12.0).max(1.0),
+                1.0,
+                divider,
+            );
+            cursor_y += m.divider_h;
+            continue;
+        }
+        let off = !entry.enabled;
+        let checked = entry.checked;
+        let row_rect = Rect::new(inner_x, cursor_y, inner_w, m.row_h);
+        layout.rows.push((entry.id, row_rect));
+        let lit = !off && (hovered == Some(entry.id) || pressed == Some(entry.id));
+        let down = !off && pressed == Some(entry.id);
+        let radius = if lit || checked { m.pill_radius } else { 6.0 };
+        let highlight = Rect::new(inner_x, cursor_y + 2.0, inner_w, (m.row_h - 4.0).max(1.0));
+        if checked {
+            scene.round_rect(highlight.x, highlight.y, highlight.w, highlight.h, radius, selected_fill);
+        }
+        let state_base = if checked { on_selected } else { ink };
+        let state = widgets::state_layer_color(state_base, lit, down);
+        if state[3] > 0.0 {
+            scene.round_rect(highlight.x, highlight.y, highlight.w, highlight.h, radius, state);
+        }
+        let cy = cursor_y + m.row_h * 0.5;
+        let label_size = m.label_size;
+        let lead_size = m.lead_size;
+        let mut text_x = inner_x + 14.0;
+        if page.leads {
+            let lead_x = inner_x + 10.0;
+            let lead_box_w = 20.0;
+            let icon_center_x = lead_x + lead_box_w * 0.5;
+            let faded = |color: Rgba| {
+                if off {
+                    [color[0], color[1], color[2], color[3] * m.disabled_alpha]
+                } else {
+                    color
+                }
+            };
+            if checked {
+                scene.text_anchored(
+                    icon_center_x,
+                    icon_vcenter(cy, lead_size),
+                    "check",
+                    lead_size,
+                    400,
+                    faded(on_selected),
+                    FontFamily::Icons,
+                    TextAnchor::Center,
+                );
+            } else if let Some(asset) = &entry.image {
+                scene.image(
+                    icon_center_x - lead_size * 0.5,
+                    cy - lead_size * 0.5,
+                    lead_size,
+                    lead_size,
+                    std::sync::Arc::clone(asset),
+                    if off { m.disabled_alpha } else { 1.0 },
+                );
+            }
+            text_x = lead_x + lead_box_w + 12.0;
+        }
+        let chevron_w = if entry.submenu { 24.0 } else { 0.0 };
+        let right_pad = if entry.submenu { 4.0 } else { 10.0 };
+        let text_w = (inner_x + inner_w - right_pad - chevron_w - text_x).max(10.0);
+        let mut text_color = if checked { on_selected } else { ink };
+        if off {
+            text_color[3] *= m.disabled_alpha;
+        }
+        if !entry.label.is_empty() {
+            scene.text(
+                text_x,
+                text_vcenter(cy, label_size),
+                fit_text(entry.label, label_size, if checked { 600 } else { 520 }, text_w),
+                label_size,
+                if checked { 600 } else { 520 },
+                text_color,
+                FontFamily::Sans,
+            );
+        }
+        if entry.submenu {
+            let chevron_color = if off {
+                [secondary[0], secondary[1], secondary[2], secondary[3] * m.disabled_alpha]
+            } else {
+                secondary
+            };
+            scene.text_anchored(
+                inner_x + inner_w - 15.0,
+                icon_vcenter(cy, lead_size),
+                "chevron_right",
+                lead_size,
+                400,
+                chevron_color,
+                FontFamily::Icons,
+                TextAnchor::Center,
+            );
+        }
+        cursor_y += m.row_h;
+    }
+    layout.height = (2.0 * m.pad + (cursor_y - (y + m.pad - scroll))).max(m.row_h + 2.0 * m.pad);
+    layout
 }
 
 #[cfg(test)]

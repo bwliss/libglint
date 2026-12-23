@@ -359,6 +359,170 @@ pub fn switch(
     let _ = on;
 }
 
+/// Draws a compact filled/tonal pill button with optional leading icon.
+/// Used for tonal action buttons where colors are supplied explicitly
+/// (including danger and disabled alpha variants).
+#[allow(clippy::too_many_arguments)]
+pub fn label_button(
+    scene: &mut Scene,
+    rect: Rect,
+    glyph: Option<&str>,
+    label: &str,
+    fill: Rgba,
+    ink: Rgba,
+    font_size: f32,
+    font_weight: u16,
+    icon_size: f32,
+    text_alpha_scale: f32,
+) {
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    scene.round_rect(rect.x, rect.y, rect.w, rect.h, rect.h * 0.5, fill);
+    let size = font_size;
+    let text_w = crate::desktop_widgets::text_width(label, size, font_weight);
+    let icon_gap = 6.0;
+    let icon_w = if glyph.is_some() { icon_size + icon_gap } else { 0.0 };
+    let total = icon_w + text_w;
+    let start = rect.cx() - total * 0.5;
+    if let Some(glyph) = glyph {
+        scene.text_anchored(
+            start + icon_size * 0.5,
+            icon_vcenter(rect.cy(), icon_size),
+            glyph,
+            icon_size,
+            400,
+            ink,
+            FontFamily::Icons,
+            TextAnchor::Center,
+        );
+    }
+    let ink = [ink[0], ink[1], ink[2], ink[3] * text_alpha_scale.clamp(0.0, 1.0)];
+    scene.text(
+        start + icon_w,
+        text_vcenter(rect.cy(), size),
+        label,
+        size,
+        font_weight,
+        ink,
+        FontFamily::Sans,
+    );
+}
+
+/// Draws a round icon toggle button (filled when checked, neutral otherwise).
+#[allow(clippy::too_many_arguments)]
+pub fn icon_tile_button(
+    scene: &mut Scene,
+    rect: Rect,
+    glyph: &str,
+    checked: bool,
+    alpha: f32,
+    checked_fill: Rgba,
+    idle_fill: Rgba,
+    checked_ink: Rgba,
+    idle_ink: Rgba,
+    icon_size: f32,
+) {
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let a = alpha.clamp(0.0, 1.0);
+    let fill = if checked { checked_fill } else { idle_fill };
+    let ink = if checked { checked_ink } else { idle_ink };
+    scene.circle(
+        rect.cx(),
+        rect.cy(),
+        rect.w.min(rect.h) * 0.5,
+        [fill[0], fill[1], fill[2], fill[3] * a],
+    );
+    scene.text_anchored(
+        rect.cx(),
+        icon_vcenter(rect.cy(), icon_size),
+        glyph,
+        icon_size,
+        400,
+        [ink[0], ink[1], ink[2], ink[3] * a],
+        FontFamily::Icons,
+        TextAnchor::Center,
+    );
+    if checked {
+        scene.icon_fill(1.0);
+    }
+}
+
+/// Additional visual options for [`switch_styled`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwitchStyle {
+    /// Overall opacity multiplier (`0..=1`), used by fading panels/sheets.
+    pub alpha: f32,
+    /// Whether the switch is disabled.
+    pub disabled: bool,
+    /// Thumb diameter multiplier on the on-state (`1.0` = plain Material).
+    pub on_thumb_scale: f32,
+}
+
+impl Default for SwitchStyle {
+    fn default() -> Self {
+        Self {
+            alpha: 1.0,
+            disabled: false,
+            on_thumb_scale: 1.0,
+        }
+    }
+}
+
+/// Draws a switch with optional alpha, disabled state and on-thumb morph.
+///
+/// Unlike [`switch`], this variant lets shells preserve Lucid's slightly
+/// larger on-state thumb and fade a switch with its parent sheet.
+#[allow(clippy::too_many_arguments)]
+pub fn switch_styled(
+    scene: &mut Scene,
+    rect: Rect,
+    on: bool,
+    progress: f32,
+    theme: &ThemePalette,
+    state: ControlState,
+    style: &SwitchStyle,
+) {
+    let alpha = if style.disabled { STATE_DISABLED } else { 1.0 } * style.alpha.clamp(0.0, 1.0);
+    if alpha <= 0.001 || rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let p = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { f32::from(on) };
+    let track_color = crate::design::lerp_rgb(theme.surface_container_highest, theme.primary, p);
+    let outline = crate::design::lerp_rgb(theme.outline, theme.primary, p);
+    let radius = rect.h * 0.5;
+    let border_w = 2.0 * (1.0 - p);
+    if border_w > 0.01 {
+        scene.outlined_round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            border_w,
+            rgba(track_color, alpha),
+            rgba(outline, alpha),
+        );
+    } else {
+        scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, rgba(track_color, alpha));
+    }
+    let base_thumb = rect.h - 8.0;
+    let thumb = base_thumb * (1.0 + (style.on_thumb_scale - 1.0) * p);
+    let start = rect.x + 4.0;
+    let end = rect.x + rect.w - base_thumb - 4.0;
+    let cx = lerp(start + base_thumb * 0.5, end + base_thumb * 0.5, p);
+    let thumb_color = crate::design::lerp_rgb(theme.outline, theme.on_primary, p);
+    if state.hovered {
+        scene.circle(cx, rect.cy(), thumb * 0.5 + 6.0, rgba(theme.on_surface, STATE_HOVER * alpha));
+    }
+    if state.focused {
+        scene.circle(cx, rect.cy(), thumb * 0.5 + 4.0, rgba(theme.primary, STATE_FOCUS * alpha));
+    }
+    scene.circle(cx, rect.cy(), thumb * 0.5, rgba(thumb_color, alpha));
+}
+
 /// Draws a Material 3 Expressive slider with `fraction` in `0..=1`.
 ///
 /// The control is a thick rounded track split into active and inactive
