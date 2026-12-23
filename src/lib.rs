@@ -9,7 +9,7 @@
 //! # Features
 //!
 //! - `default` = `["compositor"]`: native compositor integration (Smithay,
-//!   vendored Vulkan renderer, and the [`vulkan`] module).
+//!   vendored Vulkan renderer, and the `vulkan` module).
 //! - `compositor`: Smithay/Vulkan producer dependencies only. Requires
 //!   default features or can be selected explicitly.
 //! - `client`: additive safe loader ([`loader::Library`]); only pulls in
@@ -52,32 +52,53 @@
 #![warn(missing_docs)]
 
 pub mod effects;
+pub mod context_menu;
+pub mod dropdown;
+pub mod menu;
 pub mod a11y;
+pub mod auth_field;
+pub mod backdrop;
+pub mod checkbox;
 pub mod ffi;
 pub mod harness;
 pub mod input;
 pub mod layout;
+pub mod loading;
 #[cfg(feature = "client")]
 pub mod loader;
 pub mod design;
+pub mod desktop_widgets;
 pub mod icons;
 pub mod mask;
 pub mod motion;
 pub mod render;
 pub mod sdf;
+pub mod scroll;
+pub mod slide;
 pub mod shapes;
 pub mod shaders;
 pub mod style;
+/// Theme palettes and color contrast helpers.
 pub mod theme;
+pub mod text_input;
 pub mod widgets;
 pub mod typography;
+pub mod titlebar;
 #[cfg(feature = "compositor")]
 pub mod vulkan;
 
 #[cfg(feature = "client")]
 pub use loader::{Error as LoaderError, Library};
+pub use backdrop::ImageTone;
 pub use mask::{Mask, ShadowMask};
 pub use sdf::{border_coverage, rounded_rect_coverage, rounded_rect_sdf};
+pub use context_menu::{
+    ContextMenu, ContextMenuEntry, ContextMenuItem, ContextMenuKey, ContextMenuKeyOutcome,
+    ContextMenuMetrics, DesktopContextMenu,
+};
+pub use dropdown::{DropdownChevron, DropdownMenu};
+pub use menu::{Menu, MenuEntry, MenuItem, MenuKey, MenuKeyOutcome, MenuMetrics};
+pub use slide::{SlideAxis, SlideView};
 pub use style::{BlurStyle, BorderStyle, CornerRadius, ShadowStyle, SurfaceStyle};
 
 /// Crate version encoded as `major << 16 | minor << 8 | patch`.
