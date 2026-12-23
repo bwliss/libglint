@@ -350,9 +350,11 @@ pub fn paint_path_bar(
                 let mut text_x = x + dp(12.0);
                 if let Some(glyph_name) = crumb.icon {
                     let icon_cx = x + dp(19.0);
-                    let icon_size = dp(17.0);
+                    let icon_size =
+                        dp(17.0) * if input.hover == Some(index) { 1.12 } else { 1.0 };
                     if icon_cx + icon_size * 0.5 > clip_l && icon_cx - icon_size * 0.5 < clip_r {
                         icon(scene, icon_cx, content_cy, glyph_name, icon_size, if last { style.ink() } else { style.dim() });
+                        scene.icon_fill(1.0);
                         clip_text(scene, icon_cx - icon_size * 0.5, icon_cx + icon_size * 0.5);
                     }
                     text_x = x + dp(32.0);
@@ -544,7 +546,7 @@ pub fn paint_sidebar(
                         let mut nav_style = nav_style_base;
                         nav_style.row_h = row_h;
                         nav_style.radius = radius;
-                        nav_style.icon_size = dp(20.0);
+                        nav_style.icon_size = dp(22.0);
                         nav_style.font_size = style.title_small.0;
                         nav_style.weight = style.title_small.1 as f32;
                         nav_style.selected_weight = style.title_small.1 as f32;
@@ -553,9 +555,9 @@ pub fn paint_sidebar(
                         nav_style.idle_ink = fg;
                         nav_style.state_tint = style.ink();
                         nav_style.icon_inset = dp(14.0);
-                        nav_style.icon_gap = dp(10.0);
-                        let item = NavItem { label: row.label, icon: row.icon, badge: None, selected: false };
-                        let hover_t = row.hover * (1.0 - row.lit.clamp(0.0, 1.0));
+                        nav_style.icon_gap = dp(14.0);
+                        let item = NavItem { label: row.label, icon: row.icon, badge: None, selected: false, filled: true };
+                        let hover_t = row.hover.clamp(0.0, 1.0);
                         paint_nav_item_progress(scene, rect, &item, 1.0, hover_t, row.press, &nav_style);
                     }
                     row_y += row_h;
@@ -822,9 +824,16 @@ pub fn paint_file_list(
         let primary = with_a(selected_color, content_alpha);
         let dim_color = with_a(mix(style.dim(), style.on_accent_container(), item.sel_t), content_alpha);
         let glyph_x = inner_x + dp(18.0) + input.push_x;
-        icon(scene, glyph_x, row.cy(), item.icon, dp(21.0), if item.sel_t > 0.5 { primary } else { with_a(item.category_color, content_alpha) });
+        let list_icon_size = crate::navigation::hover_grown_icon_size(
+            dp(21.0),
+            item.hover,
+            item.press,
+        );
+        icon(scene, glyph_x, row.cy(), item.icon, list_icon_size, if item.sel_t > 0.5 { primary } else { with_a(item.category_color, content_alpha) });
+        scene.icon_fill(1.0);
         if item.symlink {
             icon(scene, glyph_x + dp(9.0), row.cy() + dp(8.0), "link", dp(11.0), dim_color);
+            scene.icon_fill(1.0);
         }
         if let Some(edit) = &item.rename {
             let edit_rect = Rect::new(text_x - dp(4.0) + input.push_x, row.cy() - dp(14.0), (name_width + dp(8.0)).max(dp(70.0)), dp(28.0));
@@ -912,14 +921,18 @@ pub fn paint_file_grid(
             scene.round_rect(card.x, card.y, card.w, card.h, style.rad(18.0), with_a(tint, a));
         }
         let content_alpha = input.view_fade * if item.cut { 0.5 } else { 1.0 } * if item.hidden { 0.64 } else { 1.0 };
-        let glyph_box = icon_px * (1.0 - 0.07 * item.press);
+        let glyph_box = crate::navigation::quantize_icon_size(
+            icon_px * (1.0 - 0.07 * item.press) * (1.0 + 0.12 * item.hover.clamp(0.0, 1.0)),
+        );
         let glyph_cy = cell.y + dp(12.0) + icon_px * 0.5;
         let tint = if item.sel_t > 0.4 { style.on_accent_container() } else { item.category_color };
         scene.round_rect(cell.cx() - glyph_box * 0.52, glyph_cy - glyph_box * 0.52, glyph_box * 1.04, glyph_box * 1.04, style.rad(14.0).min(glyph_box * 0.28), with_a(tint, (if item.sel_t > 0.4 { 0.14 } else { 0.12 }) * content_alpha));
         icon(scene, cell.cx(), glyph_cy, item.icon, glyph_box * 0.62, with_a(tint, content_alpha));
+        scene.icon_fill(1.0);
         if item.symlink {
             let selected_color = mix(style.ink(), style.on_accent_container(), item.sel_t);
             icon(scene, cell.cx() + glyph_box * 0.34, glyph_cy + glyph_box * 0.34, "link", dp(13.0), with_a(selected_color, content_alpha));
+            scene.icon_fill(1.0);
         }
         let selected_color = mix(style.ink(), style.on_accent_container(), item.sel_t);
         if let Some(edit) = &item.rename {
@@ -1084,8 +1097,9 @@ pub fn paint_preview_pane(
         PreviewKind::Icon => {
             let badge_sz = (hero.h * 0.56).clamp(dp(64.0), dp(104.0));
             scene.material_shape(hero.cx() - badge_sz * 0.5, hero.cy() - badge_sz * 0.5, badge_sz, badge_sz, crate::shapes::MaterialShape::Cookie9Sided, with_a(style.accent_container(), 0.72));
-            let sym_sz = (badge_sz * 0.5).max(dp(30.0));
+            let sym_sz = (badge_sz * 0.62).max(dp(30.0));
             icon(scene, hero.cx(), hero.cy(), model.icon, sym_sz, style.on_accent_container());
+            scene.icon_fill(1.0);
         }
     }
     let text_top = hero.bottom() + dp(14.0);

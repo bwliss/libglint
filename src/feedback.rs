@@ -491,6 +491,7 @@ pub fn paint_empty_state(
             FontFamily::Icons,
             TextAnchor::Center,
         );
+        scene.icon_fill(1.0);
     }
     y += style.icon_size + gap;
     let shown_title = fit_text(title, style.title_size, 600, (area.w - 24.0).max(1.0));

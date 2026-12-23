@@ -232,6 +232,9 @@ pub struct NavItem<'a> {
     pub badge: Option<&'a str>,
     /// Whether the item is the active destination.
     pub selected: bool,
+    /// Whether the glyph always uses its filled variant (hover/selected
+    /// filled state still applies on top for unfilled items).
+    pub filled: bool,
 }
 
 /// Style for navigation-rail rows.
@@ -280,6 +283,25 @@ impl NavRailStyle {
             icon_inset: 12.0,
             icon_gap: 5.0,
         }
+    }
+}
+
+/// Icon size under hover grow (`1.12` on hover, `0.92` on press),
+/// quantized to half-pixel steps. A continuous fractional size makes
+/// the glyph cache re-rasterize a slightly different outline every
+/// frame, which reads as shivering; half-pixel steps settle cleanly.
+pub fn hover_grown_icon_size(base: f32, hover_t: f32, press_t: f32) -> f32 {
+    let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
+    let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
+    quantize_icon_size(base * (1.0 + 0.12 * hover - 0.08 * press))
+}
+
+/// Snaps an icon pixel size to the nearest half pixel for stable rasterization.
+pub fn quantize_icon_size(size: f32) -> f32 {
+    if size.is_finite() && size > 0.0 {
+        (size * 2.0).round() / 2.0
+    } else {
+        size
     }
 }
 
@@ -351,7 +373,11 @@ pub fn paint_nav_item_progress(
     let ink = if item.selected { style.selected_ink } else { style.idle_ink };
     let open_icon_cx = rect.x + style.icon_inset + style.icon_size * 0.5;
     let icon_cx = rect.cx() + (open_icon_cx - rect.cx()) * label_fade.clamp(0.0, 1.0);
-    let icon_size = style.icon_size;
+    // Lucid sidebar glyphs swell under the pointer (1.12 hover, 0.92 pressed)
+    // and fill in as they do; selected rows stay filled.
+    let hover_t = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
+    let press_t = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
+    let icon_size = hover_grown_icon_size(style.icon_size, hover_t, press_t);
     scene.text_anchored(
         icon_cx,
         icon_vcenter(rect.cy(), icon_size),
@@ -362,6 +388,8 @@ pub fn paint_nav_item_progress(
         FontFamily::Icons,
         TextAnchor::Center,
     );
+    let fill = hover_t.max(if item.selected || item.filled { 1.0 } else { 0.0 });
+    scene.icon_fill((fill * 8.0).round() / 8.0);
     if label_fade > 0.01 {
         let text_x = open_icon_cx + style.icon_size * 0.5 + style.icon_gap;
         let weight = if item.selected { style.selected_weight } else { style.weight };
@@ -611,11 +639,11 @@ pub fn paint_toolbar_button_progress(
         return;
     }
     let radius = rect.h * 0.5;
+    let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
+    let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
     if button.active {
         scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, style.active_fill);
     } else {
-        let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
-        let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
         let a = (crate::design::STATE_HOVER * hover).max(crate::design::STATE_PRESSED * press);
         if a > 0.001 {
             scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, [style.state_tint[0], style.state_tint[1], style.state_tint[2], a]);
@@ -628,16 +656,21 @@ pub fn paint_toolbar_button_progress(
     } else {
         style.idle_ink
     };
+    // Grow in place under the pointer and fill in with it; active (toggled)
+    // buttons stay filled.
+    let icon_size = hover_grown_icon_size(style.icon_size, hover, press);
     scene.text_anchored(
         rect.cx(),
-        icon_vcenter(rect.cy(), style.icon_size),
+        icon_vcenter(rect.cy(), icon_size),
         button.icon,
-        style.icon_size,
+        icon_size,
         400,
         ink,
         FontFamily::Icons,
         TextAnchor::Center,
     );
+    let fill = hover.max(if button.active { 1.0 } else { 0.0 });
+    scene.icon_fill((fill * 8.0).round() / 8.0);
 }
 
 /// Horizontally packs toolbar button rects from the left edge of `area`.
@@ -671,10 +704,25 @@ mod tests {
     }
 
     #[test]
+    fn hover_grown_icon_size_is_quantized_and_monotonic() {
+        let mut prev = 0.0;
+        for step in 0..=20 {
+            let t = step as f32 / 20.0;
+            let size = hover_grown_icon_size(22.0, t, 0.0);
+            assert!((size * 2.0).fract().abs() < 1e-4, "size {size} not half-pixel");
+            assert!(size >= prev, "size shrank at t={t}");
+            prev = size;
+        }
+        assert_eq!(hover_grown_icon_size(22.0, 0.0, 1.0), 20.0);
+        assert_eq!(quantize_icon_size(22.24), 22.0);
+        assert_eq!(quantize_icon_size(22.26), 22.5);
+    }
+
+    #[test]
     fn nav_item_rail_sidebar_header_toolbar_emit_expected() {
         let theme = ThemePalette::default();
         let mut scene = Scene::new([0.0; 4]);
-        let item = NavItem { label: "Display", icon: "monitor", badge: Some("2"), selected: true };
+        let item = NavItem { label: "Display", icon: "monitor", badge: Some("2"), selected: true, filled: false };
         paint_nav_item(
             &mut scene,
             Rect::new(0.0, 0.0, 220.0, 44.0),
