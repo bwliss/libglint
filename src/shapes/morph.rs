@@ -434,12 +434,15 @@ fn match_polygons(p1: &RoundedPolygon, p2: &RoundedPolygon) -> Vec<(Cubic, Cubic
 /// A real polygon morph between two Material shapes.
 #[derive(Clone, Debug)]
 pub struct Morph {
+    /// Source shape for the transition.
     pub from: MaterialShape,
+    /// Target shape for the transition.
     pub to: MaterialShape,
     matched: Vec<(Cubic, Cubic)>,
 }
 
 impl Morph {
+    /// Builds matched cubic curves between the source and target shapes.
     pub fn new(from: MaterialShape, to: MaterialShape) -> Self {
         let start = from.polygon();
         let end = to.polygon();
@@ -447,6 +450,7 @@ impl Morph {
         Self { from, to, matched }
     }
 
+    /// Returns interpolated cubic curves at the supplied progress.
     pub fn cubics(&self, progress: f32) -> Vec<Cubic> {
         let mut result = Vec::new();
         let mut first_cubic: Option<Cubic> = None;
@@ -487,6 +491,7 @@ impl Morph {
         ShapeGeometry::new(self.cubics(progress), [0.5, 0.5])
     }
 
+    /// Builds the morphed geometry at the supplied progress.
     pub fn sample(&self, progress: f32) -> ShapeGeometry {
         self.outline(progress)
     }
@@ -496,6 +501,7 @@ impl Morph {
         self.outline(progress).rotated(start_angle)
     }
 
+    /// Returns the matched source and target curve pairs.
     pub fn matched_pairs(&self) -> &[(Cubic, Cubic)] {
         &self.matched
     }
@@ -515,12 +521,16 @@ pub fn morph_triangles(a: MaterialShape, b: MaterialShape, progress: f32) -> Vec
 /// Pure morph state used by UI code to map press/select transitions.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeMorphState {
+    /// Source shape for the transition.
     pub from: MaterialShape,
+    /// Target shape for the transition.
     pub to: MaterialShape,
+    /// Transition progress from `0.0` to `1.0`.
     pub progress: f32,
 }
 
 impl ShapeMorphState {
+    /// Creates a morph state between the two shapes.
     pub fn new(from: MaterialShape, to: MaterialShape) -> Self {
         Self {
             from,
@@ -529,14 +539,17 @@ impl ShapeMorphState {
         }
     }
 
+    /// Creates a morph state at the supplied progress.
     pub fn at(from: MaterialShape, to: MaterialShape, progress: f32) -> Self {
         Self { from, to, progress }
     }
 
+    /// Returns the outline at the current progress.
     pub fn outline(&self) -> ShapeGeometry {
         Morph::new(self.from, self.to).outline(self.progress)
     }
 
+    /// Returns sampled radii around the current outline.
     pub fn radii(&self) -> [f32; RADIAL_SAMPLES] {
         morph_radii(self.from, self.to, self.progress)
     }

@@ -494,3 +494,40 @@ fn primitive_circle_rectangle_star_constructors_work() {
     let center = r.center;
     assert!(approx(center[0], 0.5, 0.01) && approx(center[1], 0.5, 0.01));
 }
+
+#[test]
+fn ring_arc_geometry_has_round_caps_and_closed_full_ring() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    // Quarter ring from twelve o'clock, clockwise: the end cap bulges
+    // past the end angle along the tangent by thickness/2.
+    let arc = ring_arc_geometry(-FRAC_PI_2, PI * 0.5, 0.44, 0.08, 32);
+    let pts = arc.flatten(0.001);
+    assert!(pts.len() > 40, "points {}", pts.len());
+    // End mid-point is at angle 0 (3 o'clock), mid radius 0.40 from centre.
+    // The cap tip sits thickness/2 further along +y (tangent at 3 o'clock,
+    // clockwise travel) from that mid-point.
+    let tip_ok = pts.iter().any(|p| {
+        let dx = p[0] - 0.5;
+        let dy = p[1] - 0.5;
+        (dx - 0.40).abs() < 0.01 && (dy - 0.04).abs() < 0.01
+    });
+    assert!(tip_ok, "end cap tip missing: {pts:?}");
+    // Start cap tip bulges opposite travel from the top mid-point.
+    let start_ok = pts.iter().any(|p| {
+        let dx = p[0] - 0.5;
+        let dy = p[1] - 0.5;
+        (dx + 0.04).abs() < 0.01 && (dy + 0.40).abs() < 0.01
+    });
+    assert!(start_ok, "start cap tip missing: {pts:?}");
+    // Full turn: closed annulus, every point on outer or inner radius.
+    let full = ring_arc_geometry(0.0, PI * 2.0, 0.44, 0.08, 64);
+    for p in full.flatten(0.001) {
+        let dx = p[0] - 0.5;
+        let dy = p[1] - 0.5;
+        let r = (dx * dx + dy * dy).sqrt();
+        assert!(
+            approx(r, 0.44, 0.01) || approx(r, 0.36, 0.01),
+            "full ring point radius {r}"
+        );
+    }
+}

@@ -18,15 +18,24 @@ pub const DEFAULT_LIBRARY: &str = "/usr/local/lib/libglint.so";
 pub const LIBRARY_ENV: &str = "BWLISS_GLINT_LIBRARY";
 
 #[derive(Debug)]
+/// Errors raised while loading effect shaders or computing their geometry.
 pub enum EffectsError {
+    /// The shader library could not be loaded.
     Load {
+        /// Path of the shared library that failed to load.
         path: PathBuf,
+        /// Underlying loader error.
         source: LoaderError,
     },
+    /// The requested effect geometry is invalid.
     Geometry {
+        /// Corner radii in top-left, top-right, bottom-right, bottom-left order.
         radii: [f32; 4],
+        /// Width in logical pixels.
         width: f32,
+        /// Height in logical pixels.
         height: f32,
+        /// Underlying loader error.
         source: LoaderError,
     },
 }

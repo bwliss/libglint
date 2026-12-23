@@ -12,44 +12,80 @@ use super::radii::radii_table;
 /// All 35 Material 3 Expressive shapes from `MaterialShapes.kt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MaterialShape {
+    /// Circular outline.
     Circle,
+    /// Square outline.
     Square,
+    /// Slanted-sided outline.
     Slanted,
+    /// Arch-shaped outline.
     Arch,
+    /// Fan-shaped outline.
     Fan,
+    /// Arrow-shaped outline.
     Arrow,
+    /// Half-circle outline.
     SemiCircle,
+    /// Oval outline.
     Oval,
+    /// Pill-shaped outline.
     Pill,
+    /// Triangle outline.
     Triangle,
+    /// Diamond outline.
     Diamond,
+    /// Clamshell outline.
     ClamShell,
+    /// Pentagon outline.
     Pentagon,
+    /// Gem-shaped outline.
     Gem,
+    /// Sunny outline.
     Sunny,
+    /// Many-pointed sunny outline.
     VerySunny,
+    /// Four-sided cookie outline.
     Cookie4Sided,
+    /// Six-sided cookie outline.
     Cookie6Sided,
+    /// Seven-sided cookie outline.
     Cookie7Sided,
+    /// Nine-sided cookie outline.
     Cookie9Sided,
+    /// Twelve-sided cookie outline.
     Cookie12Sided,
+    /// Ghost-shaped outline.
     Ghostish,
+    /// Four-leaf clover outline.
     Clover4Leaf,
+    /// Eight-leaf clover outline.
     Clover8Leaf,
+    /// Burst outline.
     Burst,
+    /// Soft burst outline.
     SoftBurst,
+    /// Boom-shaped outline.
     Boom,
+    /// Soft boom outline.
     SoftBoom,
+    /// Flower outline.
     Flower,
+    /// Puffy outline.
     Puffy,
+    /// Puffy diamond outline.
     PuffyDiamond,
+    /// Pixelated circle outline.
     PixelCircle,
+    /// Pixelated triangle outline.
     PixelTriangle,
+    /// Bun-shaped outline.
     Bun,
+    /// Heart outline.
     Heart,
 }
 
 impl MaterialShape {
+    /// All supported material shape values.
     pub const ALL: [MaterialShape; 35] = [
         MaterialShape::Circle,
         MaterialShape::Square,

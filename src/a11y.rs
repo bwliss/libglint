@@ -6,27 +6,49 @@ use crate::render::Rect;
 /// Semantic role of an interactive or presentational node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Role {
+    /// Application role value.
     Application,
+    /// Window role value.
     Window,
+    /// Group role value.
     Group,
+    /// Button role value.
     Button,
+    /// Toggle button role value.
     ToggleButton,
+    /// Checkbox role value.
     Checkbox,
+    /// Radio button role value.
     RadioButton,
+    /// Switch role value.
     Switch,
+    /// Control for changing a numeric value.
     Slider,
+    /// Text input role value.
     TextInput,
+    /// Label role value.
     Label,
+    /// Heading role value.
     Heading,
+    /// Image role value.
     Image,
+    /// List role value.
     List,
+    /// List item role value.
     ListItem,
+    /// Tab list role value.
     TabList,
+    /// Tab role value.
     Tab,
+    /// Menu role value.
     Menu,
+    /// Menu item role value.
     MenuItem,
+    /// Progress indicator role value.
     ProgressIndicator,
+    /// Scroll bar role value.
     ScrollBar,
+    /// Other role value.
     Other,
 }
 
@@ -63,23 +85,36 @@ impl Role {
 /// Interactive state exposed to assistive technology.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NodeState {
+    /// Whether the item has keyboard focus.
     pub focused: bool,
+    /// Whether the pointer is over the item.
     pub hovered: bool,
+    /// Whether the item is pressed.
     pub pressed: bool,
+    /// Whether the item is disabled.
     pub disabled: bool,
+    /// Whether the item is checked.
     pub checked: Option<bool>,
+    /// Whether the node is expanded.
     pub expanded: Option<bool>,
 }
 
 /// One node in a flat accessibility tree.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
+    /// Stable identifier used for lookup and tree updates.
     pub id: String,
+    /// Semantic role exposed to assistive technology.
     pub role: Role,
+    /// Human-readable label.
     pub label: String,
+    /// Accessible description of the node.
     pub description: String,
+    /// Optional current value exposed to assistive technology.
     pub value: Option<String>,
+    /// Bounds in logical coordinates.
     pub bounds: Rect,
+    /// Current interaction state of the node.
     pub state: NodeState,
 }
 
@@ -120,6 +155,7 @@ impl Node {
 /// Ordered accessibility tree with helpers for focus queries and snapshots.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AccessibilityTree {
+    /// Accessibility nodes in tree order.
     pub nodes: Vec<Node>,
 }
 

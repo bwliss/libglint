@@ -7,9 +7,13 @@ use crate::render::{RenderError, RenderedImage, Renderer, Scene};
 /// Time-ordered record of semantic events produced while driving a surface.
 #[derive(Clone, Debug, Default)]
 pub struct Harness {
+    /// Width in logical pixels.
     pub width: u32,
+    /// Height in logical pixels.
     pub height: u32,
+    /// Current pointer and keyboard interaction state.
     pub interaction: InteractionState,
+    /// Events emitted since the previous frame.
     pub events: Vec<UiEvent>,
 }
 

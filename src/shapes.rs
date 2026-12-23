@@ -47,6 +47,7 @@ use lyon::tessellation::{
     StrokeVertex, VertexBuffers,
 };
 
+/// Number of radial samples used for rounded shape outlines.
 pub const RADIAL_SAMPLES: usize = 144;
 
 const DISTANCE_EPSILON: f32 = 1e-4;

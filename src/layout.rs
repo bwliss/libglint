@@ -6,9 +6,13 @@ use crate::render::Rect;
 /// Insets from the four edges of a box.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {
+    /// Top inset in logical pixels.
     pub top: f32,
+    /// Right inset in logical pixels.
     pub right: f32,
+    /// Bottom inset in logical pixels.
     pub bottom: f32,
+    /// Left inset in logical pixels.
     pub left: f32,
 }
 
@@ -37,9 +41,13 @@ impl Insets {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Align {
     #[default]
+    /// Place the child at the leading edge.
     Start,
+    /// Center the child on the axis.
     Center,
+    /// Place the child at the trailing edge.
     End,
+    /// Expand the child to fill the available axis.
     Stretch,
 }
 
@@ -123,11 +131,14 @@ pub fn grid(area: Rect, columns: usize, rows: usize, gap: f32) -> Vec<Rect> {
 /// A measured width/height pair in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
+    /// Width in logical pixels.
     pub width: f32,
+    /// Height in logical pixels.
     pub height: f32,
 }
 
 impl Size {
+    /// Creates a logical size with the supplied width and height.
     pub const fn new(width: f32, height: f32) -> Self {
         Self { width, height }
     }
@@ -136,9 +147,13 @@ impl Size {
 /// Min/max width and height constraints for intrinsic responsive layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Constraints {
+    /// Minimum width in logical pixels.
     pub min_width: f32,
+    /// Maximum width in logical pixels.
     pub max_width: f32,
+    /// Minimum height in logical pixels.
     pub min_height: f32,
+    /// Maximum height in logical pixels.
     pub max_height: f32,
 }
 
