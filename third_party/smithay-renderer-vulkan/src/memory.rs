@@ -23,6 +23,8 @@ struct ReadbackPermit {
 }
 
 impl ReadbackPermit {
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     fn acquire(bytes: usize) -> Result<Self, vk::Result> {
         if bytes > MAX_READBACK_BYTES {
             return Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY);
@@ -46,6 +48,8 @@ impl ReadbackPermit {
         permit.grow_to(bytes)?;
         Ok(permit)
     }
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     fn grow_to(&mut self, bytes: usize) -> Result<(), vk::Result> {
         let additional = bytes.saturating_sub(self.bytes);
         if additional == 0 {
@@ -684,7 +688,7 @@ impl VulkanRenderer {
             .ctx
             .as_ref()
             .ok_or(PackedUploadError::Vk(vk::Result::ERROR_INITIALIZATION_FAILED))?;
-        let mut upload =
+        let upload =
             Upload::acquire(ctx, plan.size, texture).map_err(PackedUploadError::Vk)?;
         let device = &ctx.device;
         let value = unsafe {
@@ -902,7 +906,7 @@ impl VulkanRenderer {
             return Ok(None);
         }
         let ctx = self.ctx.as_ref().ok_or(invalid)?;
-        let mut upload = Upload::acquire(ctx, plan.size, texture)?;
+        let upload = Upload::acquire(ctx, plan.size, texture)?;
         let device = &ctx.device;
         unsafe {
             let ptr = device.map_memory(

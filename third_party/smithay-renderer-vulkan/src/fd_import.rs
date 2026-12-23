@@ -23,6 +23,8 @@ impl FailureBudget {
             limit,
         }
     }
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     fn reserve(&self) -> Option<Permit<'_>> {
         self.occupied
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |occupied| {

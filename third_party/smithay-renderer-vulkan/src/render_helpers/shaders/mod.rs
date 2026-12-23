@@ -1,7 +1,7 @@
 //! Shader interfaces and animations for Clarion's Vulkan / Native renderer.
 
 use glam::Mat3;
-use smithay::backend::renderer::gles::{Uniform, UniformName, UniformType, UniformValue};
+use smithay::backend::renderer::gles::{Uniform, UniformValue};
 use tracing::warn;
 
 pub mod registry;

@@ -314,6 +314,8 @@ impl CompletionQueue {
         })
     }
 
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     pub(super) fn reserve(&self) -> Option<CompletionPermit> {
         if super::lifecycle::is_closing() {
             return None;

@@ -6,6 +6,7 @@ mod sampling_tests;
 #[cfg(test)]
 pub(super) mod trace;
 #[cfg(test)]
+#[allow(unused_imports)] // Kept as a crate-local renderer tracing test hook.
 pub(crate) use trace::trace_texture_for_test;
 
 use std::marker::PhantomData;
@@ -6179,10 +6180,7 @@ mod screencopy_dmabuf_tests {
     use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
     use smithay::backend::allocator::Allocator as _;
     use smithay::backend::drm::DrmNode;
-    use smithay::backend::renderer::{
-        Bind as _, Color32F, ExportMem as _, Frame as _, ImportDma as _, Offscreen as _,
-        Renderer as _,
-    };
+    use smithay::backend::renderer::Color32F;
 
     /// Screencopy fulfillment copies the presented target into a client
     /// DMA-BUF (`NativeFrame::capture_into`). External destinations and
@@ -6225,7 +6223,7 @@ mod screencopy_dmabuf_tests {
                     &[Rectangle::from_size(phys)],
                 )
                 .unwrap();
-            frame.finish().unwrap();
+            let _ = frame.finish().unwrap();
         }
         for dest_code in [Fourcc::Abgr8888, Fourcc::Argb8888] {
             let modifiers: Vec<_> = native

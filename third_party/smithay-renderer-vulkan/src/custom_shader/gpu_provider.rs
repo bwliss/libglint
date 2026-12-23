@@ -223,6 +223,8 @@ impl<W: Send + 'static, R: Send + 'static> Service<W, R> {
     }
 }
 impl<W: Send + 'static, R: Send + 'static> Endpoint<W, R> {
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     pub fn request(
         &self,
         identity: Identity,

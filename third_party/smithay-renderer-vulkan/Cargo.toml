@@ -48,6 +48,12 @@ default = ["shaderc"]
 naga = ["dep:naga"]
 shaderc = ["dep:shaderc", "shaderc/build-from-source", "shaderc/prefer-static-linking"]
 
+[lints.rust]
+# This vendored renderer has internal paths consumed by downstream builds and
+# feature sets, even when they are not reachable from this workspace target.
+dead_code = "allow"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(clarion_exit_trampoline)"] }
+
 [lib]
 name = "smithay_renderer_vulkan"
 path = "src/lib.rs"

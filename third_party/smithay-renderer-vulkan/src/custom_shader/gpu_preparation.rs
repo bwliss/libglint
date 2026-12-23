@@ -48,6 +48,8 @@ impl OffscreenBudget {
         budget.grow_to(estimate)?;
         Ok(budget)
     }
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     fn grow_to(&mut self, bytes: u64) -> Result<(), String> {
         let additional = bytes.saturating_sub(self.0);
         OFFSCREEN_PREPARATION_BYTES

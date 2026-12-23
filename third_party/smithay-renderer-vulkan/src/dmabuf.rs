@@ -783,10 +783,10 @@ impl DmabufImporter {
                     &mut sync as *mut DmaBufSync,
                 )
             };
-            unsafe { dma_sync(SYNC_START | SYNC_READ) };
+            dma_sync(SYNC_START | SYNC_READ);
             let mapped = unsafe { std::slice::from_raw_parts(ptr.add(delta) as *const u8, len - delta) };
             let packed = repack_linear_rows(mapped, width, height, stride, bpp);
-            unsafe { dma_sync(SYNC_END | SYNC_READ) };
+            dma_sync(SYNC_END | SYNC_READ);
             unsafe { libc::munmap(ptr, len) };
             packed.ok_or_else(invalid)?
         };
@@ -928,7 +928,7 @@ impl DmabufImporter {
             // The copy may still be in flight; never reuse its staging
             // buffer, command buffer or texture storage.
             std::mem::forget(staging);
-            std::mem::forget((command, fence));
+            let _ = (command, fence);
             return Err(err.into());
         }
         self.ctx.release_command_fence(command, fence);

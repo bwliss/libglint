@@ -148,6 +148,8 @@ impl<P: Send + 'static> Compiler<P> {
     }
 }
 impl<P: Send + 'static> Endpoint<P> {
+    // `try_update` postdates this crate's MSRV; keep the compatible method.
+    #[allow(deprecated)]
     pub fn request(
         &self,
         renderer: u64,

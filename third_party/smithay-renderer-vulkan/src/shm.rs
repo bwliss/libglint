@@ -5,9 +5,7 @@ use std::rc::{Rc, Weak as RcWeak};
 use std::sync::Weak;
 
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::{
-    buffer_type, BufferType, ContextId, ImportAll, ImportDmaWl, ImportMemWl, Renderer, Texture,
-};
+use smithay::backend::renderer::{ContextId, ImportMemWl, Renderer, Texture};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::{Buffer, Rectangle};
 use smithay::wayland::compositor::SurfaceData;
