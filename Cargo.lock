@@ -608,6 +608,7 @@ dependencies = [
  "smithay-renderer-vulkan",
  "thiserror",
  "tracing",
+ "unicode-script",
  "wgpu",
 ]
 
