@@ -372,6 +372,60 @@ impl ThemePalette {
         next
     }
 
+    /// Resolved surface tint for a raw `surfaceTint` preference, mirroring
+    /// Lucid's `Theme.qml` (and widget `Style::resolve`): an explicit
+    /// preference (≥ 0) wins; unset (-1) follows the scheme — 0.7 in light,
+    /// 0 in dark. Non-finite input counts as unset.
+    pub fn resolved_surface_tint(&self, pref: f32) -> f32 {
+        if pref.is_finite() && pref >= 0.0 {
+            pref.clamp(0.0, 1.0)
+        } else if self.is_light() {
+            0.7
+        } else {
+            0.0
+        }
+    }
+
+    /// Accent tint for shell surfaces: rebuild every surface rung through
+    /// Lucid's `Theme.surface(c, tones)` at the resolved tint (hue pulled
+    /// toward the accent, tone shifted by the ramp rule), exactly as the
+    /// desktop widgets already do via `Style::resolve`. A resolved tint of
+    /// 0 is the identity. Chain after [`Self::with_accent_punch`] so the
+    /// tint follows the punched accent.
+    pub fn with_surface_tint(&self, pref: f32) -> Self {
+        self.with_surface_tint_and_darkness(pref, -1.0)
+    }
+
+    /// [`Self::with_surface_tint`] plus the Surface darkness preference
+    /// (Lucid's `pill_darkness`: tone shift ×3, unset = no shift), which
+    /// had the same shell-side wiring gap as the tint.
+    pub fn with_surface_tint_and_darkness(&self, tint_pref: f32, darkness_pref: f32) -> Self {
+        let tint = self.resolved_surface_tint(tint_pref);
+        let tone_shift = if darkness_pref.is_finite() && darkness_pref >= 0.0 {
+            darkness_pref.clamp(0.0, 1.0) * 3.0
+        } else {
+            0.0
+        };
+        if tint <= 0.0 && tone_shift <= 0.0 {
+            return *self;
+        }
+        let is_light = self.is_light();
+        let rung = |raw: Rgb| {
+            crate::desktop_widgets::lucid_surface_rung(self, raw, tone_shift, tint, is_light)
+        };
+        let mut next = *self;
+        next.surface = rung(self.surface);
+        next.surface_dim = rung(self.surface_dim);
+        next.surface_bright = rung(self.surface_bright);
+        next.surface_variant = rung(self.surface_variant);
+        next.surface_container_lowest = rung(self.surface_container_lowest);
+        next.surface_container_low = rung(self.surface_container_low);
+        next.surface_container = rung(self.surface_container);
+        next.surface_container_high = rung(self.surface_container_high);
+        next.surface_container_highest = rung(self.surface_container_highest);
+        next
+    }
+
     /// Returns the color for the selected logo role, if available.
     pub const fn logo_tint(&self, choice: LogoColor) -> Option<Rgb> {
         match choice {
@@ -959,6 +1013,37 @@ mod tests {
         assert!(tone_of(light.on_fill_ink()) > 90.0);
         assert!(contrast_ratio(light.primary, light.on_fill_ink()) >= 4.5);
         assert!(tone_of(ThemePalette::default().on_fill_ink()) < 30.0);
+    }
+
+    #[test]
+    fn surface_tint_resolves_like_lucid_and_only_moves_surfaces() {
+        let dark = ThemePalette::default();
+        assert!(!dark.is_light());
+        // Unset in a dark scheme resolves to no tint: identity.
+        assert_eq!(dark.with_surface_tint(-1.0), dark);
+        assert_eq!(dark.with_surface_tint(0.0), dark);
+        // Explicit tint pulls surface rungs toward the accent hue.
+        let tinted = dark.with_surface_tint(0.7);
+        assert_ne!(tinted.surface_container, dark.surface_container);
+        assert_ne!(
+            tinted.surface_container_highest,
+            dark.surface_container_highest
+        );
+        assert_eq!(tinted.primary, dark.primary);
+        assert_eq!(tinted.on_surface, dark.on_surface);
+        assert_eq!(tinted.resolved_surface_tint(-1.0), 0.0);
+        assert_eq!(tinted.resolved_surface_tint(0.35), 0.35);
+        let light = light_palette();
+        assert_eq!(light.resolved_surface_tint(-1.0), 0.7);
+        assert_ne!(
+            light.with_surface_tint(-1.0).surface_container,
+            light.surface_container
+        );
+        // Darkness alone shifts surface tones down, accent untouched.
+        let darker = dark.with_surface_tint_and_darkness(0.0, 0.8);
+        assert!(tone_of(darker.surface_container) < tone_of(dark.surface_container));
+        assert_eq!(darker.primary, dark.primary);
+        assert_eq!(dark.with_surface_tint_and_darkness(-1.0, -1.0), dark);
     }
 
     #[test]
