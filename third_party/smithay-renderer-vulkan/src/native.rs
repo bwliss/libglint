@@ -396,7 +396,6 @@ fn sampled_client_buffers(frame: &VulkanFrame<'_>) -> (Vec<WlBufferOwner>, usize
     (buffers, unowned)
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeBusy {
     Frame,
@@ -2674,13 +2673,7 @@ fn convert_readback_pixels_typed(
         if output == input {
             return Ok(());
         }
-        super::color::float_readback_to_packed(
-            pixels,
-            color,
-            output,
-            input_alpha,
-            output_alpha,
-        )?;
+        super::color::float_readback_to_packed(pixels, color, output, input_alpha, output_alpha)?;
         return Ok(());
     }
     convert_readback_pixels(pixels, input, output, input_alpha, output_alpha)
@@ -6192,8 +6185,8 @@ mod screencopy_dmabuf_tests {
         // Manual setup without the GLES reference renderer: EGL init
         // fails on some drivers (e.g. NVIDIA GBM) even though the
         // Vulkan + GBM allocator path used here works.
-        let path = std::env::var("VULKAN_TEST_NODE")
-            .unwrap_or_else(|_| "/dev/dri/renderD128".to_string());
+        let path =
+            std::env::var("VULKAN_TEST_NODE").unwrap_or_else(|_| "/dev/dri/renderD128".to_string());
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)

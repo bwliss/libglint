@@ -754,15 +754,14 @@ impl VulkanPipelineManager {
         let mesh_frag_module = Self::create_shader_module(device, MESH_FRAG_SPV)?;
         guard.shaders.push(mesh_frag_module);
 
-        let quad_pipeline =
-            Self::build_pipeline(
-                device,
-                cache,
-                quad_layout,
-                vert_module,
-                frag_module,
-                color_format,
-            )?;
+        let quad_pipeline = Self::build_pipeline(
+            device,
+            cache,
+            quad_layout,
+            vert_module,
+            frag_module,
+            color_format,
+        )?;
         guard.pipelines.push(quad_pipeline);
 
         let border_pipeline = Self::build_pipeline(

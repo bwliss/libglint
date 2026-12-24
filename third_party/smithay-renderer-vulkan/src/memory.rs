@@ -684,12 +684,10 @@ impl VulkanRenderer {
             let value = fill(&mut []).map_err(PackedUploadError::Fill)?;
             return Ok((None, value));
         }
-        let ctx = self
-            .ctx
-            .as_ref()
-            .ok_or(PackedUploadError::Vk(vk::Result::ERROR_INITIALIZATION_FAILED))?;
-        let upload =
-            Upload::acquire(ctx, plan.size, texture).map_err(PackedUploadError::Vk)?;
+        let ctx = self.ctx.as_ref().ok_or(PackedUploadError::Vk(
+            vk::Result::ERROR_INITIALIZATION_FAILED,
+        ))?;
+        let upload = Upload::acquire(ctx, plan.size, texture).map_err(PackedUploadError::Vk)?;
         let device = &ctx.device;
         let value = unsafe {
             let ptr = device
@@ -891,13 +889,7 @@ impl VulkanRenderer {
         let invalid = vk::Result::ERROR_INITIALIZATION_FAILED;
         let plan = self.packed_upload_plan(texture, regions)?;
         if let Some(stride) = source_stride {
-            source_layout_bpp(
-                texture.width,
-                texture.height,
-                stride,
-                data.len(),
-                plan.bpp,
-            )?;
+            source_layout_bpp(texture.width, texture.height, stride, data.len(), plan.bpp)?;
         }
         if source_stride.is_none() && data.len() != plan.size {
             return Err(invalid);

@@ -353,11 +353,18 @@ fn pipeline_cache_path(
     let mut id_props = vk::PhysicalDeviceIDProperties::default();
     let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut id_props);
     unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
-    let uuid: String = id_props.device_uuid.iter().map(|b| format!("{b:02x}")).collect();
+    let uuid: String = id_props
+        .device_uuid
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
-    Some(base.join("kitwm").join(format!("vk-pipeline-cache-{uuid}.bin")))
+    Some(
+        base.join("kitwm")
+            .join(format!("vk-pipeline-cache-{uuid}.bin")),
+    )
 }
 
 fn load_pipeline_cache(
@@ -370,8 +377,7 @@ fn load_pipeline_cache(
         .as_ref()
         .and_then(|p| std::fs::read(p).ok())
         .filter(|d| !d.is_empty() && d.len() <= (64 << 20));
-    let info =
-        vk::PipelineCacheCreateInfo::default().initial_data(data.as_deref().unwrap_or(&[]));
+    let info = vk::PipelineCacheCreateInfo::default().initial_data(data.as_deref().unwrap_or(&[]));
     let cache =
         unsafe { device.create_pipeline_cache(&info, None) }.unwrap_or(vk::PipelineCache::null());
     (cache, path)
@@ -404,7 +410,10 @@ impl VulkanContext {
             }
             ctx.pipeline_cache_saving
                 .store(false, std::sync::atomic::Ordering::SeqCst);
-            if ctx.pipeline_cache_dirty.load(std::sync::atomic::Ordering::SeqCst) {
+            if ctx
+                .pipeline_cache_dirty
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
                 ctx.note_pipeline_created();
             }
         });
@@ -1189,7 +1198,8 @@ impl Drop for VulkanContext {
                 self.save_pipeline_cache_to_disk();
             }
             if self.pipeline_cache != vk::PipelineCache::null() {
-                self.device.destroy_pipeline_cache(self.pipeline_cache, None);
+                self.device
+                    .destroy_pipeline_cache(self.pipeline_cache, None);
             }
             for staging in self.staging_buffers.get_mut().unwrap().drain(..) {
                 self.device.destroy_buffer(staging.buffer, None);

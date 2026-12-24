@@ -153,9 +153,8 @@ impl NativeBlur {
                     .find_map(|(_, _, chain)| chain.first())
             });
         let epoch_changed = self.context.as_ref() != Some(&id)
-            || epoch_reference.is_some_and(|t| {
-                t.color.description != color || t.format() != Some(format)
-            })
+            || epoch_reference
+                .is_some_and(|t| t.color.description != color || t.format() != Some(format))
             || (self.downsample != downsample && !self.textures.is_empty());
         if epoch_changed {
             self.textures.clear();
@@ -172,12 +171,12 @@ impl NativeBlur {
         }
         self.downsample = downsample;
         if self.textures.is_empty() {
-            if let Some(index) = self
-                .spare_chains
-                .iter()
-                .position(|(spare_size, spare_downsample, _)| {
-                    *spare_size == size && *spare_downsample == downsample
-                })
+            if let Some(index) =
+                self.spare_chains
+                    .iter()
+                    .position(|(spare_size, spare_downsample, _)| {
+                        *spare_size == size && *spare_downsample == downsample
+                    })
             {
                 let (_, _, chain) = self.spare_chains.swap_remove(index);
                 self.textures = chain;

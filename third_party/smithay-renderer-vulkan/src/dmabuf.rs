@@ -17,7 +17,7 @@ use smithay::backend::allocator::{Buffer, Fourcc, Modifier};
 
 use super::device::VulkanContext;
 use super::pipeline::{VulkanPipelineManager, YuvKey};
-use super::{TextureGpu, VulkanTexture, allocate_texture};
+use super::{allocate_texture, TextureGpu, VulkanTexture};
 
 const MAX_CACHED_IMPORTS: usize = 64;
 const MAX_CACHED_IMPORT_BYTES: u64 = 256 * 1024 * 1024;
@@ -587,8 +587,8 @@ impl DmabufImporter {
         self.image_imports
             .set(self.image_imports.get().saturating_add(1));
         if linear_single {
-            let subresource = vk::ImageSubresource::default()
-                .aspect_mask(vk::ImageAspectFlags::COLOR);
+            let subresource =
+                vk::ImageSubresource::default().aspect_mask(vk::ImageAspectFlags::COLOR);
             let layout = unsafe { device.get_image_subresource_layout(gpu.image, subresource) };
             if layout.row_pitch != 0 && layout.row_pitch != u64::from(strides[0]) {
                 warn!(
@@ -725,7 +725,11 @@ impl DmabufImporter {
         let packed = {
             let row = (width as usize).checked_mul(bpp).ok_or_else(invalid)?;
             let needed = offset
-                .checked_add(stride.checked_mul((height as usize).saturating_sub(1)).ok_or_else(invalid)?)
+                .checked_add(
+                    stride
+                        .checked_mul((height as usize).saturating_sub(1))
+                        .ok_or_else(invalid)?,
+                )
                 .and_then(|start| start.checked_add(row))
                 .ok_or_else(invalid)?;
             if width == 0 || height == 0 || stride < row {
@@ -784,7 +788,8 @@ impl DmabufImporter {
                 )
             };
             dma_sync(SYNC_START | SYNC_READ);
-            let mapped = unsafe { std::slice::from_raw_parts(ptr.add(delta) as *const u8, len - delta) };
+            let mapped =
+                unsafe { std::slice::from_raw_parts(ptr.add(delta) as *const u8, len - delta) };
             let packed = repack_linear_rows(mapped, width, height, stride, bpp);
             dma_sync(SYNC_END | SYNC_READ);
             unsafe { libc::munmap(ptr, len) };
@@ -933,7 +938,9 @@ impl DmabufImporter {
         }
         self.ctx.release_command_fence(command, fence);
         self.ctx.release_staging_buffer(staging);
-        texture.current_layout().set(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+        texture
+            .current_layout()
+            .set(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
         Ok(())
     }
 
@@ -1220,7 +1227,10 @@ mod cache_tests {
         let packed = repack_linear_rows(&src, 3, 2, 16, 4).unwrap();
         assert_eq!(
             packed,
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+            [
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+                27
+            ]
         );
         // Tight stride is unchanged; short or inconsistent input is rejected.
         assert_eq!(repack_linear_rows(&src, 3, 2, 12, 4).unwrap().len(), 24);

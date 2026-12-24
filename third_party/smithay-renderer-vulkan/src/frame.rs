@@ -619,10 +619,7 @@ impl<'frame> VulkanFrame<'frame> {
                     let properties = |format| unsafe {
                         self.ctx
                             .instance
-                            .get_physical_device_format_properties(
-                                self.ctx.physical_device,
-                                format,
-                            )
+                            .get_physical_device_format_properties(self.ctx.physical_device, format)
                             .optimal_tiling_features
                     };
                     let supported = properties(self.target_format).contains(
@@ -630,8 +627,7 @@ impl<'frame> VulkanFrame<'frame> {
                             | vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR,
                     ) && properties(dst_format)
                         .contains(vk::FormatFeatureFlags::BLIT_DST);
-                    self.capture_blit_cache =
-                        Some((self.target_format, dst_format, supported));
+                    self.capture_blit_cache = Some((self.target_format, dst_format, supported));
                     supported
                 }
             };

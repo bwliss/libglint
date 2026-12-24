@@ -192,9 +192,7 @@ pub(super) fn float_readback_to_packed(
             // SAFETY: read the 8-byte source pixel before writing its
             // 4-byte packed result; dest <= src for every i, and for
             // i = 0 the write lands after the read.
-            let bits = unsafe {
-                u64::from_le((ptr.add(i * 8) as *const u64).read_unaligned())
-            };
+            let bits = unsafe { u64::from_le((ptr.add(i * 8) as *const u64).read_unaligned()) };
             let r = lut[(bits & 0xffff) as usize];
             let g = lut[((bits >> 16) & 0xffff) as usize];
             let b = lut[((bits >> 32) & 0xffff) as usize];

@@ -9,7 +9,7 @@ use smithay::backend::renderer::{ContextId, ImportMemWl, Renderer, Texture};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::{Buffer, Rectangle};
 use smithay::wayland::compositor::SurfaceData;
-use smithay::wayland::shm::{BufferData, shm_format_to_fourcc, with_buffer_contents};
+use smithay::wayland::shm::{shm_format_to_fourcc, with_buffer_contents, BufferData};
 
 use super::memory::PackedUploadError;
 use super::native::{NativeError, NativeRenderer};
@@ -252,65 +252,61 @@ impl NativeRenderer {
         let (mut texture, upload) = if let Some(texture) = previous {
             let (upload, ()) = self
                 .vulkan()
-                .update_memory_texture_packed_regions_filled_deferred(
-                    &texture,
-                    &regions,
-                    |dst| {
-                        with_buffer_contents(buffer, |ptr, len, data| {
-                            let current = shm_layout(&data, len)?;
-                            if current.format != layout.format
-                                || current.width != layout.width
-                                || current.height != layout.height
-                                || current.stride != layout.stride
-                                || current.offset != layout.offset
+                .update_memory_texture_packed_regions_filled_deferred(&texture, &regions, |dst| {
+                    with_buffer_contents(buffer, |ptr, len, data| {
+                        let current = shm_layout(&data, len)?;
+                        if current.format != layout.format
+                            || current.width != layout.width
+                            || current.height != layout.height
+                            || current.stride != layout.stride
+                            || current.offset != layout.offset
+                        {
+                            return Err(NativeError::Other(
+                                "SHM buffer metadata changed during upload".into(),
+                            ));
+                        }
+                        let mut position = 0usize;
+                        for region in &regions {
+                            let row = region.size.w as usize * layout.bpp;
+                            let src = layout.offset
+                                + (region.loc.y as usize) * layout.stride
+                                + region.loc.x as usize * layout.bpp;
+                            if row == layout.stride
+                                && region.size.w as usize * layout.bpp == layout.row
                             {
-                                return Err(NativeError::Other(
-                                    "SHM buffer metadata changed during upload".into(),
-                                ));
-                            }
-                            let mut position = 0usize;
-                            for region in &regions {
-                                let row = region.size.w as usize * layout.bpp;
-                                let src = layout.offset
-                                    + (region.loc.y as usize) * layout.stride
-                                    + region.loc.x as usize * layout.bpp;
-                                if row == layout.stride
-                                    && region.size.w as usize * layout.bpp == layout.row
-                                {
-                                    unsafe {
-                                        std::ptr::copy_nonoverlapping(
-                                            ptr.add(src),
-                                            dst.as_mut_ptr().add(position),
-                                            row * region.size.h as usize,
-                                        );
-                                    }
-                                    position += row * region.size.h as usize;
-                                    continue;
+                                unsafe {
+                                    std::ptr::copy_nonoverlapping(
+                                        ptr.add(src),
+                                        dst.as_mut_ptr().add(position),
+                                        row * region.size.h as usize,
+                                    );
                                 }
-                                for y in 0..region.size.h as usize {
-                                    unsafe {
-                                        std::ptr::copy_nonoverlapping(
-                                            ptr.add(src + y * layout.stride),
-                                            dst.as_mut_ptr().add(position),
-                                            row,
-                                        );
-                                    }
-                                    position += row;
+                                position += row * region.size.h as usize;
+                                continue;
+                            }
+                            for y in 0..region.size.h as usize {
+                                unsafe {
+                                    std::ptr::copy_nonoverlapping(
+                                        ptr.add(src + y * layout.stride),
+                                        dst.as_mut_ptr().add(position),
+                                        row,
+                                    );
                                 }
+                                position += row;
                             }
-                            if position != dst.len() {
-                                return Err(NativeError::Other(
-                                    "SHM packed upload size mismatch".into(),
-                                ));
-                            }
-                            Ok(())
-                        })
-                        .map_err(|e| {
-                            NativeError::Other(format!("SHM buffer access failed: {e:?}"))
-                        })??;
+                        }
+                        if position != dst.len() {
+                            return Err(NativeError::Other(
+                                "SHM packed upload size mismatch".into(),
+                            ));
+                        }
                         Ok(())
-                    },
-                )
+                    })
+                    .map_err(|e| {
+                        NativeError::Other(format!("SHM buffer access failed: {e:?}"))
+                    })??;
+                    Ok(())
+                })
                 .map_err(|error| match error {
                     PackedUploadError::Vk(error) => NativeError::from(error),
                     PackedUploadError::Fill(error) => error,
