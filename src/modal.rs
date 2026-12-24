@@ -1,13 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Modal dialog popup shell and the Open With picker.
-//!
-//! [`ModalDialogPopup`] is the shared modal base every dialog popup builds
-//! on: dimmed scrim, glass card with elevation shadow, emphasized enter
-//! tween (fade + 0.94→1 scale about the card centre, Lucid `AuthCard` /
-//! Lumen dialog rhythm), and Escape/Enter outcome mapping. Hosts paint
-//! their own content inside the card rect they compute;
-//! [`OpenWith`] is the first widget built on it, and the polkit auth
-//! popup paints its card through it too.
+//! Shared modal surfaces and motion, including Open With and confirmation dialogs.
 
 use std::sync::Arc;
 
@@ -145,6 +137,70 @@ pub fn paint_modal_card(
             outline_alpha: 0.5 * alpha.clamp(0.0, 1.0),
         },
     );
+}
+
+/// Applies the user's motion preference to elapsed seconds.
+pub fn modal_dt(dt: f32, scale: f32, reduced: bool) -> f32 {
+    if reduced || !scale.is_finite() || scale <= 0.01 {
+        f32::INFINITY
+    } else {
+        dt / scale
+    }
+}
+
+/// Steps a dialog's visibility using elapsed seconds. Pass infinity to snap.
+pub fn advance_modal(progress: f32, open: bool, dt: f32) -> f32 {
+    let step = dt.max(0.0) / if open { 0.240 } else { 0.150 };
+    if open {
+        (progress + step).min(1.0)
+    } else {
+        (progress - step).max(0.0)
+    }
+}
+
+/// A dialog frame with independent scrim and card motion.
+#[derive(Clone, Copy, Debug)]
+pub struct ModalFrame {
+    /// Opacity multiplier for the stationary scrim.
+    pub scrim: f32,
+    /// Opacity multiplier for the complete card.
+    pub alpha: f32,
+    /// Current scale around the card center.
+    pub scale: f32,
+    offset_y: f32,
+}
+
+impl ModalFrame {
+    /// Samples the motion at a visibility from closed (0) to open (1).
+    pub fn new(progress: f32) -> Self {
+        let t = progress.clamp(0.0, 1.0);
+        let remaining = 1.0 - t;
+        let fade = (t / 0.8).min(1.0);
+        Self {
+            scrim: t * (2.0 - t),
+            alpha: fade * fade * (3.0 - 2.0 * fade),
+            scale: 1.0 - 0.035 * remaining.powi(2),
+            offset_y: 10.0 * remaining.powi(2),
+        }
+    }
+
+    /// Moves a hit region with the card.
+    pub fn rect(self, rect: Rect, card: Rect) -> Rect {
+        let mut rect = widgets::menu_scaled_rect(rect, (card.cx(), card.cy()), self.scale);
+        rect.y += self.offset_y;
+        rect
+    }
+
+    /// Moves and fades the complete card, including its controls and shadow.
+    pub fn paint(self, scene: &mut Scene, content: &Scene, card: Rect) {
+        scene.append_scaled_transformed(
+            content,
+            (card.cx(), card.cy()),
+            self.scale,
+            (0.0, self.offset_y),
+            self.alpha,
+        );
+    }
 }
 
 /// The shared modal dialog popup: backdrop + card + enter tween.
@@ -452,7 +508,7 @@ pub struct OpenWithLayout {
 /// `state.pick_pos`, and only the picked row is fully round.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_open_with(
-    scene: &mut Scene,
+    target: &mut Scene,
     viewport: Rect,
     title: &str,
     subtitle: &str,
@@ -463,10 +519,9 @@ pub fn paint_open_with(
     theme: &ThemePalette,
     progress: f32,
 ) -> OpenWithLayout {
-    let p = progress.clamp(0.0, 1.0);
-    let scale = 0.94 + 0.06 * p;
+    let frame = ModalFrame::new(progress);
     let modal = &style.modal;
-    paint_modal_backdrop(scene, viewport, theme, modal, p);
+    paint_modal_backdrop(target, viewport, theme, modal, frame.scrim);
 
     let pad = modal.pad;
     let gap = 16.0;
@@ -494,9 +549,11 @@ pub fn paint_open_with(
         + gap
         + buttons_h;
     let card = modal_card_rect(viewport, content_h, modal);
-    paint_modal_card(scene, card, theme, modal, p, scale);
+    let mut content = Scene::new([0.0; 4]);
+    let scene = &mut content;
+    paint_modal_card(scene, card, theme, modal, 1.0, 1.0);
 
-    let to_scaled = |rect: Rect| widgets::menu_scaled_rect(rect, (card.cx(), card.cy()), scale);
+    let to_scaled = |rect: Rect| frame.rect(rect, card);
     let mut layout = OpenWithLayout {
         card: to_scaled(card),
         rows: Vec::with_capacity(apps.len()),
@@ -516,7 +573,7 @@ pub fn paint_open_with(
         shown_title,
         style.title_size,
         650,
-        rgba(theme.on_surface, p),
+        rgba(theme.on_surface, 1.0),
         FontFamily::Sans,
     );
     y += title_h;
@@ -529,7 +586,7 @@ pub fn paint_open_with(
             shown,
             style.subtitle_size,
             450,
-            rgba(theme.on_surface_variant, p),
+            rgba(theme.on_surface_variant, 1.0),
             FontFamily::Sans,
         );
         y += style.subtitle_size * crate::render::LINE_HEIGHT_FACTOR;
@@ -598,8 +655,8 @@ pub fn paint_open_with(
         let t = (1.0 - (state.pick_pos - index as f32).abs()).clamp(0.0, 1.0);
         let radius = 6.0 + (style.row_h * 0.5 - 6.0) * t;
         let fill = lerp_rgba(
-            rgba(theme.surface_container_high, p),
-            rgba(theme.primary_container, p),
+            rgba(theme.surface_container_high, 1.0),
+            rgba(theme.primary_container, 1.0),
             t,
         );
         // Partial rows and rows inside a fade zone paint through the
@@ -630,7 +687,7 @@ pub fn paint_open_with(
         if row_hover_t > 0.001 && t < 0.999 {
             let hover_color = rgba(
                 theme.on_surface,
-                crate::design::STATE_HOVER * row_hover_t * (1.0 - t) * p,
+                crate::design::STATE_HOVER * row_hover_t * (1.0 - t),
             );
             if faded {
                 scene.vertical_fade_rect(
@@ -657,8 +714,8 @@ pub fn paint_open_with(
         }
         let ink = {
             let c = lerp_rgba(
-                rgba(theme.on_surface, p),
-                rgba(theme.on_primary_container, p),
+                rgba(theme.on_surface, 1.0),
+                rgba(theme.on_primary_container, 1.0),
                 t,
             );
             [c[0], c[1], c[2], c[3] * content_a]
@@ -674,7 +731,7 @@ pub fn paint_open_with(
                 grown_icon,
                 6.0,
                 Arc::clone(asset),
-                p * content_a,
+                content_a,
             );
         } else {
             let glyph_ink = [ink[0], ink[1], ink[2], ink[3]];
@@ -710,8 +767,8 @@ pub fn paint_open_with(
         if app.default {
             let tag_color = {
                 let c = lerp_rgba(
-                    rgba(theme.on_surface_variant, p),
-                    rgba(theme.on_primary_container, p),
+                    rgba(theme.on_surface_variant, 1.0),
+                    rgba(theme.on_primary_container, 1.0),
                     t,
                 );
                 [c[0], c[1], c[2], c[3] * content_a]
@@ -756,7 +813,7 @@ pub fn paint_open_with(
             always_rect.w,
             always_rect.h,
             12.0,
-            rgba(theme.on_surface, crate::design::STATE_HOVER * p),
+            rgba(theme.on_surface, crate::design::STATE_HOVER),
         );
     }
     let box_size = 20.0;
@@ -777,7 +834,7 @@ pub fn paint_open_with(
         corner_r,
         2.0,
         [0.0; 4],
-        rgba(theme.on_surface_variant, p * (1.0 - at * 0.7)),
+        rgba(theme.on_surface_variant, 1.0 - at * 0.7),
     );
     if at > 0.01 {
         let fill_size = scaled_size * at;
@@ -790,7 +847,7 @@ pub fn paint_open_with(
             fill_size,
             fill_size,
             fill_r,
-            rgba(theme.primary, p * smooth01(at)),
+            rgba(theme.primary, smooth01(at)),
         );
     }
     let check_alpha = smooth01((at - 0.2) / 0.8);
@@ -802,7 +859,7 @@ pub fn paint_open_with(
             "check",
             check_size,
             500,
-            rgba(theme.on_primary, p * check_alpha),
+            rgba(theme.on_primary, check_alpha),
             FontFamily::Icons,
             TextAnchor::Center,
         );
@@ -821,7 +878,7 @@ pub fn paint_open_with(
         always_shown,
         style.always_size,
         450,
-        rgba(theme.on_surface, p),
+        rgba(theme.on_surface, 1.0),
         FontFamily::Sans,
     );
     y += always_h + gap;
@@ -864,6 +921,7 @@ pub fn paint_open_with(
         },
         1.0,
     );
+    frame.paint(target, &content, card);
     layout
 }
 
@@ -962,7 +1020,7 @@ fn wrap_dialog_lines(text: &str, font_size: f32, max_w: f32, max_lines: usize) -
 /// Paints a Material 3 Expressive confirmation modal centered inside `viewport`.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_confirm_dialog(
-    scene: &mut Scene,
+    target: &mut Scene,
     viewport: Rect,
     title: &str,
     body: &str,
@@ -971,11 +1029,9 @@ pub fn paint_confirm_dialog(
     state: &ConfirmDialogState,
     style: &ConfirmDialogStyle,
     theme: &ThemePalette,
-    alpha: f32,
-    scale: f32,
+    frame: ModalFrame,
 ) -> ConfirmDialogLayout {
-    let p = alpha.clamp(0.0, 1.0);
-    if p <= 0.0005 || viewport.w <= 0.0 || viewport.h <= 0.0 {
+    if frame.alpha <= 0.0005 || viewport.w <= 0.0 || viewport.h <= 0.0 {
         return ConfirmDialogLayout::default();
     }
     let pad = style.modal.pad;
@@ -996,19 +1052,9 @@ pub fn paint_confirm_dialog(
     let actions_gap = 22.0;
     let content_h = pad * 2.0 + badge_d + badge_gap + title_h + body_gap + body_h + actions_gap + btn_h;
     let card = modal_card_rect(viewport, content_h, &style.modal);
-    paint_modal_card(scene, card, theme, &style.modal, p, scale);
-
-    let scaled = widgets::menu_scaled_rect(card, (card.cx(), card.cy()), scale);
-    let to_scaled = |r: Rect| {
-        let sx = scaled.w / card.w.max(1.0);
-        let sy = scaled.h / card.h.max(1.0);
-        Rect::new(
-            scaled.x + (r.x - card.x) * sx,
-            scaled.y + (r.y - card.y) * sy,
-            r.w * sx,
-            r.h * sy,
-        )
-    };
+    let mut content = Scene::new([0.0; 4]);
+    let scene = &mut content;
+    paint_modal_card(scene, card, theme, &style.modal, 1.0, 1.0);
 
     let x = card.x + pad;
     let mut y = card.y + pad;
@@ -1021,7 +1067,7 @@ pub fn paint_confirm_dialog(
         } else {
             (theme.primary_container, theme.on_primary_container)
         };
-        scene.circle(cx, cy, badge_d * 0.5, rgba(bg, p));
+        scene.circle(cx, cy, badge_d * 0.5, rgba(bg, 1.0));
         let icon_size = 22.0;
         scene.text_anchored(
             cx,
@@ -1029,7 +1075,7 @@ pub fn paint_confirm_dialog(
             icon,
             icon_size,
             500,
-            rgba(fg, p),
+            rgba(fg, 1.0),
             FontFamily::Icons,
             TextAnchor::Center,
         );
@@ -1043,7 +1089,7 @@ pub fn paint_confirm_dialog(
         title_shown,
         style.title_size,
         650,
-        rgba(theme.on_surface, p),
+        rgba(theme.on_surface, 1.0),
         FontFamily::Sans,
         TextAnchor::Center,
     );
@@ -1056,7 +1102,7 @@ pub fn paint_confirm_dialog(
             line,
             style.body_size,
             450,
-            rgba(theme.on_surface_variant, p),
+            rgba(theme.on_surface_variant, 1.0),
             FontFamily::Sans,
             TextAnchor::Center,
         );
@@ -1080,7 +1126,7 @@ pub fn paint_confirm_dialog(
     let confirm = Rect::new(cancel.right() + 10.0, y, confirm_w, btn_h);
     widgets::button(
         scene,
-        to_scaled(cancel),
+        cancel,
         cancel_label,
         theme,
         widgets::ButtonVariant::Text,
@@ -1090,12 +1136,12 @@ pub fn paint_confirm_dialog(
             focused: false,
             disabled: false,
         },
-        scale.max(0.5),
+        1.0,
     );
     if style.destructive {
         widgets::destructive_button(
             scene,
-            to_scaled(confirm),
+            confirm,
             None,
             confirm_label,
             theme,
@@ -1105,12 +1151,12 @@ pub fn paint_confirm_dialog(
                 focused: false,
                 disabled: false,
             },
-            scale.max(0.5),
+            1.0,
         );
     } else {
         widgets::button(
             scene,
-            to_scaled(confirm),
+            confirm,
             confirm_label,
             theme,
             widgets::ButtonVariant::Filled,
@@ -1120,13 +1166,14 @@ pub fn paint_confirm_dialog(
                 focused: false,
                 disabled: false,
             },
-            scale.max(0.5),
+            1.0,
         );
     }
+    frame.paint(target, &content, card);
     ConfirmDialogLayout {
-        card: scaled,
-        confirm: to_scaled(confirm),
-        cancel: to_scaled(cancel),
+        card: frame.rect(card, card),
+        confirm: frame.rect(confirm, card),
+        cancel: frame.rect(cancel, card),
     }
 }
 
@@ -1194,6 +1241,19 @@ mod tests {
     }
 
     #[test]
+    fn modal_can_reverse_mid_transition_and_snap_for_reduced_motion() {
+        let progress = advance_modal(0.0, true, 0.12);
+        assert_eq!(progress, 0.5);
+        let frame = ModalFrame::new(progress);
+        let closing = advance_modal(progress, false, 0.015);
+        assert!(ModalFrame::new(closing).alpha < frame.alpha);
+        assert_eq!(advance_modal(closing, false, 0.15), 0.0);
+        let snap = modal_dt(0.0, 1.0, true);
+        assert_eq!(advance_modal(closing, true, snap), 1.0);
+        assert_eq!(advance_modal(progress, false, snap), 0.0);
+    }
+
+    #[test]
     fn confirm_dialog_paints_destructive_button_and_layouts() {
         let theme = ThemePalette::default();
         let mut scene = Scene::new([0.0; 4]);
@@ -1212,8 +1272,7 @@ mod tests {
             &ConfirmDialogState::default(),
             &style,
             &theme,
-            1.0,
-            1.0,
+            ModalFrame::new(1.0),
         );
         assert!(layout.card.w > 0.0 && layout.card.h > 0.0);
         assert!(layout.card.contains(layout.confirm.cx(), layout.confirm.cy()));
