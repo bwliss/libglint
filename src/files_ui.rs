@@ -831,6 +831,8 @@ pub struct FileItem<'a> {
     pub id: usize,
     /// Display name.
     pub name: &'a str,
+    /// Local path for the optional raster preview.
+    pub preview_path: Option<&'a std::path::Path>,
     /// Material icon glyph.
     pub icon: &'static str,
     /// Category accent colour.
@@ -944,6 +946,7 @@ pub fn paint_file_list(
     pane: Rect,
     input: &FileViewInput<'_>,
     style: &FilesStyle,
+    thumbnails: &mut crate::thumbnails::Thumbnails,
 ) -> FileViewLayout {
     let dp = |v: f32| style.dp(v);
     let mut layout = FileViewLayout::default();
@@ -1171,19 +1174,30 @@ pub fn paint_file_list(
         let glyph_x = inner_x + dp(18.0) + input.push_x;
         let list_icon_size =
             crate::navigation::hover_grown_icon_size(dp(21.0), item.hover, item.press);
-        icon(
-            scene,
-            glyph_x,
-            row.cy(),
-            item.icon,
-            list_icon_size,
-            if item.sel_t > 0.5 {
-                primary
-            } else {
-                with_a(item.category_color, content_alpha)
-            },
-        );
-        scene.icon_fill(1.0);
+        if let Some(asset) = item.preview_path.and_then(|path| thumbnails.request(path)) {
+            crate::thumbnails::paint_preview(
+                scene,
+                asset,
+                glyph_x,
+                row.cy(),
+                dp(26.0),
+                content_alpha,
+            );
+        } else {
+            icon(
+                scene,
+                glyph_x,
+                row.cy(),
+                item.icon,
+                list_icon_size,
+                if item.sel_t > 0.5 {
+                    primary
+                } else {
+                    with_a(item.category_color, content_alpha)
+                },
+            );
+            scene.icon_fill(1.0);
+        }
         if item.symlink {
             icon(
                 scene,
@@ -1311,6 +1325,7 @@ pub fn paint_file_grid(
     pane: Rect,
     input: &FileViewInput<'_>,
     style: &FilesStyle,
+    thumbnails: &mut crate::thumbnails::Thumbnails,
 ) -> FileViewLayout {
     let dp = |v: f32| style.dp(v);
     let mut layout = FileViewLayout::default();
@@ -1403,26 +1418,37 @@ pub fn paint_file_grid(
         } else {
             item.category_color
         };
-        scene.round_rect(
-            cell.cx() - glyph_box * 0.52,
-            glyph_cy - glyph_box * 0.52,
-            glyph_box * 1.04,
-            glyph_box * 1.04,
-            style.rad(14.0).min(glyph_box * 0.28),
-            with_a(
-                tint,
-                (if item.sel_t > 0.4 { 0.14 } else { 0.12 }) * content_alpha,
-            ),
-        );
-        icon(
-            scene,
-            cell.cx(),
-            glyph_cy,
-            item.icon,
-            glyph_box * 0.62,
-            with_a(tint, content_alpha),
-        );
-        scene.icon_fill(1.0);
+        if let Some(asset) = item.preview_path.and_then(|path| thumbnails.request(path)) {
+            crate::thumbnails::paint_preview(
+                scene,
+                asset,
+                cell.cx(),
+                glyph_cy,
+                glyph_box,
+                content_alpha,
+            );
+        } else {
+            scene.round_rect(
+                cell.cx() - glyph_box * 0.52,
+                glyph_cy - glyph_box * 0.52,
+                glyph_box * 1.04,
+                glyph_box * 1.04,
+                style.rad(14.0).min(glyph_box * 0.28),
+                with_a(
+                    tint,
+                    (if item.sel_t > 0.4 { 0.14 } else { 0.12 }) * content_alpha,
+                ),
+            );
+            icon(
+                scene,
+                cell.cx(),
+                glyph_cy,
+                item.icon,
+                glyph_box * 0.62,
+                with_a(tint, content_alpha),
+            );
+            scene.icon_fill(1.0);
+        }
         if item.symlink {
             let selected_color = mix(style.ink(), style.on_accent_container(), item.sel_t);
             icon(
@@ -2193,6 +2219,7 @@ mod tests {
         assert_eq!(sb.rows[0].0, 7);
 
         let items = vec![FileItem {
+            preview_path: None,
             id: 3,
             name: "notes.txt",
             icon: "description",
@@ -2231,6 +2258,7 @@ mod tests {
             Rect::new(0.0, 0.0, 500.0, 300.0),
             &input,
             &style,
+            &mut Default::default(),
         );
         assert_eq!(list.items.len(), 1);
         assert!(!list.headers.is_empty());
@@ -2243,6 +2271,7 @@ mod tests {
             Rect::new(0.0, 0.0, 500.0, 300.0),
             &grid_input,
             &style,
+            &mut Default::default(),
         );
         assert_eq!(grid.items.len(), 1);
 

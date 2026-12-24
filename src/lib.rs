@@ -89,6 +89,7 @@ pub mod style;
 pub mod text_input;
 /// Theme palettes and color contrast helpers.
 pub mod theme;
+pub mod thumbnails;
 pub mod titlebar;
 pub mod typography;
 pub mod views;
