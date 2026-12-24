@@ -882,6 +882,10 @@ pub struct RevealWindowFrame {
 /// Full per-frame state submitted to [`Renderer::render_desktop_reveal`].
 #[derive(Clone, Debug)]
 pub struct RevealFrame {
+    /// Global opacity of the rendered reveal over the live desktop
+    /// (`1` covers the desktop, `0` is fully transparent). Used to
+    /// crossfade the baked startup frame into the real desktop.
+    pub fade: f32,
     /// Wallpaper motion-tile frame.
     pub wall: RevealWallFrame,
     /// Desktop widgets frame.
@@ -961,6 +965,12 @@ pub struct DesktopReveal {
     comp_blit_uniform_bg: wgpu::BindGroup,
     _comp_blit_uniform_buf: wgpu::Buffer,
     _comp_tex: wgpu::Texture,
+
+    final_view: wgpu::TextureView,
+    final_bg: wgpu::BindGroup,
+    final_blit_uniform_buf: wgpu::Buffer,
+    final_blit_uniform_bg: wgpu::BindGroup,
+    _final_tex: wgpu::Texture,
 
     kawase_levels: Vec<KawaseLevel>,
     kawase_out_view: wgpu::TextureView,
@@ -1875,6 +1885,25 @@ impl Renderer {
             "glint reveal comp blit u",
             comp_blit_u,
         );
+        let (final_tex, final_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal final",
+            phys_w,
+            phys_h,
+            format,
+        );
+        let final_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal final bg",
+            &final_view,
+        );
+        let (final_blit_uniform_buf, final_blit_uniform_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal final blit u",
+            comp_blit_u,
+        );
 
         // Dual Kawase pyramid matching KitWM's exact pass count and downsample flag.
         let level_count = blur.passes.clamp(1, 8) as usize;
@@ -2181,6 +2210,11 @@ impl Renderer {
             comp_blit_uniform_bg,
             _comp_blit_uniform_buf: comp_blit_uniform_buf,
             _comp_tex: comp_tex,
+            final_view,
+            final_bg,
+            final_blit_uniform_buf,
+            final_blit_uniform_bg,
+            _final_tex: final_tex,
             kawase_levels,
             kawase_out_view,
             kawase_out_ubuf,
@@ -2201,6 +2235,14 @@ impl Renderer {
         frame: &RevealFrame,
     ) -> wgpu::CommandEncoder {
         let scale = reveal.scale;
+        let fade = frame.fade.clamp(0.0, 1.0);
+        let mut final_blit_u = zero_layer_uniform(reveal.phys_w, reveal.phys_h, scale);
+        final_blit_u.alpha = fade;
+        self.gpu.queue.write_buffer(
+            &reveal.final_blit_uniform_buf,
+            0,
+            bytemuck::bytes_of(&final_blit_u),
+        );
 
         let wall_u = WallUniform {
             viewport: [reveal.phys_w as f32, reveal.phys_h as f32],
@@ -2439,12 +2481,13 @@ impl Renderer {
             reveal.run_kawase_blur(&mut encoder, frame.blur.passes);
         }
 
-        // 6. Present comp + frosted bar + frosted dock straight to the swapchain.
+        // 6. Composite comp + frosted bar + frosted dock into an opaque
+        // final frame, then fade that whole frame over the live desktop.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glint reveal present"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view,
+                    view: &reveal.final_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -2492,6 +2535,30 @@ impl Renderer {
                     );
                     pass.draw(0..6, 0..1);
                 }
+            }
+        }
+        // 7. Fade the finished frame over the real desktop beneath.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("glint reveal fade"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            if fade > 0.0 {
+                pass.set_pipeline(&reveal.layer_pipeline_blend);
+                pass.set_bind_group(0, &reveal.final_blit_uniform_bg, &[]);
+                pass.set_bind_group(1, &reveal.final_bg, &[]);
+                pass.draw(0..6, 0..1);
             }
         }
         encoder
@@ -2687,6 +2754,7 @@ mod tests {
             [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
         };
         let frame = RevealFrame {
+            fade: 1.0,
             wall: RevealWallFrame {
                 focal_px: 400.0,
                 z_offset_px: 0.0,
