@@ -823,6 +823,44 @@ impl ComboBox {
         style: &ComboBoxStyle,
         caret_visible: bool,
     ) {
+        self.paint_popup_layers(
+            scene,
+            None,
+            layout,
+            anchor,
+            enter_scale,
+            alpha,
+            scale,
+            theme,
+            glass_alpha,
+            style,
+            caret_visible,
+            Some(self.highlighted),
+            (0.0, 0.0),
+        );
+    }
+
+    /// Paints popup chrome and optionally separates the scrolling rows into a
+    /// clipped layer. Row geometry comes from the same layout used for hits.
+    /// A host can suppress the highlight while scrolling and provide the
+    /// scrollbar's hover and drag progress.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_popup_layers(
+        &self,
+        scene: &mut Scene,
+        row_layer: Option<&mut Scene>,
+        layout: &ComboBoxPopupLayout,
+        anchor: (f32, f32),
+        enter_scale: f32,
+        alpha: f32,
+        scale: f32,
+        theme: &ThemePalette,
+        glass_alpha: f32,
+        style: &ComboBoxStyle,
+        caret_visible: bool,
+        highlight: Option<usize>,
+        scrollbar_state: (f32, f32),
+    ) {
         if layout.card.w <= 0.0 || layout.card.h <= 0.0 || alpha <= 0.0005 {
             return;
         }
@@ -857,13 +895,10 @@ impl ComboBox {
             fill,
             edge,
         );
-        // Search field at the top of the popup.
-        let search = Rect::new(
-            card.x + style.popup_pad * scale,
-            card.y + style.popup_pad * scale,
-            (card.w - style.popup_pad * 2.0 * scale).max(1.0),
-            style.search_h * scale,
-        );
+        let dx = card.x - layout.card.x;
+        let dy = card.y - layout.card.y;
+        let translated = |r: Rect| Rect::new(r.x + dx, r.y + dy, r.w, r.h);
+        let search = translated(layout.search);
         let colors = crate::field::TextFieldColors::from_theme(theme, true);
         let field_style = crate::field::TextFieldStyle {
             background: [
@@ -912,18 +947,30 @@ impl ComboBox {
         if let Some(offset) = layout
             .rows
             .iter()
-            .position(|(filtered_index, _, _)| *filtered_index == self.highlighted)
+            .position(|(filtered_index, _, _)| Some(*filtered_index) == highlight)
         {
             menu.set_focus(offset);
         }
-        let metrics = menu_metrics(style, scale);
-        let list = Rect::new(
-            card.x,
-            card.y + style.search_h * scale + 4.0 * scale,
-            card.w,
-            layout.list.h,
-        );
-        menu.paint_entries_in(scene, list, scale, &metrics, theme, glass, alpha);
+        if let Some((_, _, first)) = layout.rows.first() {
+            let metrics = menu_metrics(style, scale);
+            let first = translated(*first);
+            let rows_card = Rect::new(
+                first.x - metrics.pad,
+                first.y - metrics.pad,
+                first.w + 2.0 * metrics.pad,
+                layout.rows.len() as f32 * first.h + 2.0 * metrics.pad,
+            );
+            let rows_scene = if let Some(layer) = row_layer {
+                let list = translated(layout.list);
+                layer.clip = Some([list.x, list.y, list.w, list.h]);
+                layer
+            } else {
+                &mut *scene
+            };
+            // Metrics are already in physical coordinates; Menu scales
+            // them once, so use the unscaled style here.
+            menu.paint_entries_in(rows_scene, rows_card, 1.0, &metrics, theme, glass, alpha);
+        }
         if layout.thumb.h > 0.0 {
             scene.round_rect(
                 card.x + style.popup_pad * scale,
@@ -954,8 +1001,8 @@ impl ComboBox {
                 scene,
                 crate::widgets::ScrollbarMetrics { track, thumb },
                 theme,
-                0.0,
-                0.0,
+                scrollbar_state.0,
+                scrollbar_state.1,
                 5.0,
                 8.0,
             );
