@@ -216,6 +216,97 @@ pub fn button(
     );
 }
 
+/// Draws a Material 3 Expressive destructive pill button: solid `theme.error`
+/// fill with high-contrast dark `theme.on_error` label (and optional leading
+/// Material icon), hover state layer, and subtle press scale.
+pub fn destructive_button(
+    scene: &mut Scene,
+    rect: Rect,
+    icon: Option<&str>,
+    label: &str,
+    theme: &ThemePalette,
+    state: ControlState,
+    type_scale: f32,
+) {
+    let alpha = if state.disabled { STATE_DISABLED } else { 1.0 };
+    let draw = if state.pressed && !state.disabled {
+        menu_scaled_rect(rect, (rect.cx(), rect.cy()), 0.95)
+    } else {
+        rect
+    };
+    let radius = draw.h * 0.5;
+    scene.round_rect(
+        draw.x,
+        draw.y,
+        draw.w,
+        draw.h,
+        radius,
+        rgba(theme.error, alpha),
+    );
+    let layer = state_alpha(state);
+    if layer > 0.0 && !state.disabled {
+        scene.round_rect(
+            draw.x,
+            draw.y,
+            draw.w,
+            draw.h,
+            radius,
+            rgba(theme.on_error, layer),
+        );
+    }
+    if state.focused {
+        scene.outlined_round_rect(
+            draw.x,
+            draw.y,
+            draw.w,
+            draw.h,
+            radius,
+            2.0,
+            rgba(theme.error, 0.0),
+            rgba(theme.on_error, STATE_FOCUS * 2.5),
+        );
+    }
+    let text_size = role_size(TypeRole::LabelLarge, type_scale);
+    let text_w = label.chars().count() as f32 * text_size * 0.54;
+    let content = rgba(theme.on_error, alpha);
+    if let Some(glyph) = icon {
+        let icon_size = (text_size * 1.25).min(draw.h * 0.58);
+        let gap = (draw.h * 0.16).max(4.0);
+        let group_w = icon_size + gap + text_w;
+        let start_x = draw.cx() - group_w * 0.5;
+        scene.text_anchored(
+            start_x + icon_size * 0.5,
+            icon_vcenter(draw.cy(), icon_size),
+            glyph,
+            icon_size,
+            500,
+            content,
+            FontFamily::Icons,
+            TextAnchor::Center,
+        );
+        scene.text(
+            start_x + icon_size + gap,
+            text_vcenter(draw.cy(), text_size),
+            label,
+            text_size,
+            600,
+            content,
+            FontFamily::Sans,
+        );
+    } else {
+        scene.text_anchored(
+            draw.cx(),
+            text_vcenter(draw.cy(), text_size),
+            label,
+            text_size,
+            600,
+            content,
+            FontFamily::Sans,
+            TextAnchor::Center,
+        );
+    }
+}
+
 /// Draws a Material icon button (a circular state layer with a symbol glyph).
 pub fn icon_button(
     scene: &mut Scene,

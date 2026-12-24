@@ -867,6 +867,269 @@ pub fn paint_open_with(
     layout
 }
 
+// ---------------------------------------------------------------------------
+// Confirm dialog
+// ---------------------------------------------------------------------------
+
+/// Styling for [`paint_confirm_dialog`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConfirmDialogStyle {
+    /// Base modal card/scrim styling.
+    pub modal: ModalDialogStyle,
+    /// Optional leading Material icon inside a tonal circle badge.
+    pub icon: Option<&'static str>,
+    /// Renders the confirm action with `theme.error` fill and dark `theme.on_error` text.
+    pub destructive: bool,
+    /// Title font size.
+    pub title_size: f32,
+    /// Body font size.
+    pub body_size: f32,
+}
+
+impl Default for ConfirmDialogStyle {
+    fn default() -> Self {
+        Self {
+            modal: ModalDialogStyle {
+                radius: 28.0,
+                glass_alpha: 0.96,
+                scrim_alpha: 0.46,
+                elevation: Elevation::Medium,
+                width: 348.0,
+                pad: 24.0,
+            },
+            icon: None,
+            destructive: false,
+            title_size: 20.0,
+            body_size: 13.5,
+        }
+    }
+}
+
+/// Pointer hover/press state for [`paint_confirm_dialog`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ConfirmDialogState {
+    /// Whether the pointer hovers the confirm button.
+    pub hover_confirm: bool,
+    /// Whether the pointer hovers the cancel button.
+    pub hover_cancel: bool,
+    /// Whether the confirm button is pressed.
+    pub pressed_confirm: bool,
+    /// Whether the cancel button is pressed.
+    pub pressed_cancel: bool,
+}
+
+/// Viewport-space hit rects returned by [`paint_confirm_dialog`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ConfirmDialogLayout {
+    /// Scaled dialog card bounds.
+    pub card: Rect,
+    /// Scaled confirm button bounds.
+    pub confirm: Rect,
+    /// Scaled cancel button bounds.
+    pub cancel: Rect,
+}
+
+fn wrap_dialog_lines(text: &str, font_size: f32, max_w: f32, max_lines: usize) -> Vec<String> {
+    let char_w = (font_size * 0.52).max(1.0);
+    let max_chars = (max_w / char_w).floor().max(8.0) as usize;
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let next_len = if current.is_empty() {
+            word.chars().count()
+        } else {
+            current.chars().count() + 1 + word.chars().count()
+        };
+        if next_len <= max_chars || current.is_empty() {
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut current));
+            if lines.len() >= max_lines {
+                return lines;
+            }
+            current.push_str(word);
+        }
+    }
+    if !current.is_empty() && lines.len() < max_lines {
+        lines.push(current);
+    }
+    lines
+}
+
+/// Paints a Material 3 Expressive confirmation modal centered inside `viewport`.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_confirm_dialog(
+    scene: &mut Scene,
+    viewport: Rect,
+    title: &str,
+    body: &str,
+    cancel_label: &str,
+    confirm_label: &str,
+    state: &ConfirmDialogState,
+    style: &ConfirmDialogStyle,
+    theme: &ThemePalette,
+    alpha: f32,
+    scale: f32,
+) -> ConfirmDialogLayout {
+    let p = alpha.clamp(0.0, 1.0);
+    if p <= 0.0005 || viewport.w <= 0.0 || viewport.h <= 0.0 {
+        return ConfirmDialogLayout::default();
+    }
+    let pad = style.modal.pad;
+    let card_w = style
+        .modal
+        .width
+        .min((viewport.w - 48.0).max(180.0))
+        .max(180.0);
+    let inner_w = (card_w - pad * 2.0).max(80.0);
+    let badge_d = if style.icon.is_some() { 44.0 } else { 0.0 };
+    let badge_gap = if style.icon.is_some() { 14.0 } else { 0.0 };
+    let title_h = style.title_size * crate::render::LINE_HEIGHT_FACTOR;
+    let lines = wrap_dialog_lines(body, style.body_size, inner_w, 3);
+    let body_line_h = style.body_size * 1.42;
+    let body_gap = if lines.is_empty() { 0.0 } else { 8.0 };
+    let body_h = lines.len() as f32 * body_line_h;
+    let btn_h = 40.0;
+    let actions_gap = 22.0;
+    let content_h = pad * 2.0 + badge_d + badge_gap + title_h + body_gap + body_h + actions_gap + btn_h;
+    let card = modal_card_rect(viewport, content_h, &style.modal);
+    paint_modal_card(scene, card, theme, &style.modal, p, scale);
+
+    let scaled = widgets::menu_scaled_rect(card, (card.cx(), card.cy()), scale);
+    let to_scaled = |r: Rect| {
+        let sx = scaled.w / card.w.max(1.0);
+        let sy = scaled.h / card.h.max(1.0);
+        Rect::new(
+            scaled.x + (r.x - card.x) * sx,
+            scaled.y + (r.y - card.y) * sy,
+            r.w * sx,
+            r.h * sy,
+        )
+    };
+
+    let x = card.x + pad;
+    let mut y = card.y + pad;
+
+    if let Some(icon) = style.icon {
+        let cx = card.cx();
+        let cy = y + badge_d * 0.5;
+        let (bg, fg) = if style.destructive {
+            (theme.error_container, theme.on_error_container)
+        } else {
+            (theme.primary_container, theme.on_primary_container)
+        };
+        scene.circle(cx, cy, badge_d * 0.5, rgba(bg, p));
+        let icon_size = 22.0;
+        scene.text_anchored(
+            cx,
+            icon_vcenter(cy, icon_size),
+            icon,
+            icon_size,
+            500,
+            rgba(fg, p),
+            FontFamily::Icons,
+            TextAnchor::Center,
+        );
+        y += badge_d + badge_gap;
+    }
+
+    let title_shown = fit_text(title, style.title_size, 650, inner_w);
+    scene.text_anchored(
+        card.cx(),
+        text_vcenter(y + title_h * 0.5, style.title_size),
+        title_shown,
+        style.title_size,
+        650,
+        rgba(theme.on_surface, p),
+        FontFamily::Sans,
+        TextAnchor::Center,
+    );
+    y += title_h + body_gap;
+
+    for line in &lines {
+        scene.text_anchored(
+            card.cx(),
+            text_vcenter(y + body_line_h * 0.5, style.body_size),
+            line,
+            style.body_size,
+            450,
+            rgba(theme.on_surface_variant, p),
+            FontFamily::Sans,
+            TextAnchor::Center,
+        );
+        y += body_line_h;
+    }
+    y += actions_gap;
+
+    let confirm_w = ((confirm_label.chars().count() as f32 * 8.0) + 44.0).clamp(88.0, 148.0);
+    let cancel_w = ((cancel_label.chars().count() as f32 * 7.5) + 32.0).clamp(76.0, 128.0);
+    let total_w = cancel_w + 10.0 + confirm_w;
+    let cancel = Rect::new(
+        if style.icon.is_some() {
+            card.cx() - total_w * 0.5
+        } else {
+            x + inner_w - total_w
+        },
+        y,
+        cancel_w,
+        btn_h,
+    );
+    let confirm = Rect::new(cancel.right() + 10.0, y, confirm_w, btn_h);
+    widgets::button(
+        scene,
+        to_scaled(cancel),
+        cancel_label,
+        theme,
+        widgets::ButtonVariant::Text,
+        ControlState {
+            hovered: state.hover_cancel,
+            pressed: state.pressed_cancel,
+            focused: false,
+            disabled: false,
+        },
+        scale.max(0.5),
+    );
+    if style.destructive {
+        widgets::destructive_button(
+            scene,
+            to_scaled(confirm),
+            None,
+            confirm_label,
+            theme,
+            ControlState {
+                hovered: state.hover_confirm,
+                pressed: state.pressed_confirm,
+                focused: false,
+                disabled: false,
+            },
+            scale.max(0.5),
+        );
+    } else {
+        widgets::button(
+            scene,
+            to_scaled(confirm),
+            confirm_label,
+            theme,
+            widgets::ButtonVariant::Filled,
+            ControlState {
+                hovered: state.hover_confirm,
+                pressed: state.pressed_confirm,
+                focused: false,
+                disabled: false,
+            },
+            scale.max(0.5),
+        );
+    }
+    ConfirmDialogLayout {
+        card: scaled,
+        confirm: to_scaled(confirm),
+        cancel: to_scaled(cancel),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -928,5 +1191,35 @@ mod tests {
         popup.paint_backdrop(&mut scene, Rect::new(0.0, 0.0, 400.0, 300.0), &theme);
         popup.paint_card(&mut scene, Rect::new(50.0, 50.0, 300.0, 200.0), &theme);
         assert!(!scene.rects.is_empty());
+    }
+
+    #[test]
+    fn confirm_dialog_paints_destructive_button_and_layouts() {
+        let theme = ThemePalette::default();
+        let mut scene = Scene::new([0.0; 4]);
+        let style = ConfirmDialogStyle {
+            icon: Some("delete_sweep"),
+            destructive: true,
+            ..Default::default()
+        };
+        let layout = paint_confirm_dialog(
+            &mut scene,
+            Rect::new(0.0, 0.0, 640.0, 480.0),
+            "Clear clipboard?",
+            "This removes all saved clipboard history.",
+            "Cancel",
+            "Clear",
+            &ConfirmDialogState::default(),
+            &style,
+            &theme,
+            1.0,
+            1.0,
+        );
+        assert!(layout.card.w > 0.0 && layout.card.h > 0.0);
+        assert!(layout.card.contains(layout.confirm.cx(), layout.confirm.cy()));
+        assert!(layout.card.contains(layout.cancel.cx(), layout.cancel.cy()));
+        assert!(scene.texts.iter().any(|t| t.text == "Clear clipboard?"));
+        assert!(scene.texts.iter().any(|t| t.text == "Clear"));
+        assert!(scene.texts.iter().any(|t| t.text == "Cancel"));
     }
 }
