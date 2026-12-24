@@ -33,8 +33,9 @@ pub fn rounded_rect_sdf(x: f32, y: f32, width: f32, height: f32, radius: CornerR
 
 /// Anti-aliased coverage in `0..=1` from a signed distance.
 ///
-/// `scale` is the physical-pixels-per-logical-pixel ratio. The filter width
-/// is one physical pixel, which keeps corners equally smooth on HiDPI.
+/// `scale` is the physical-pixels-per-logical-pixel ratio. Mirrors the
+/// shader's fwidth ramp at its axis-aligned width: a 1.5-physical-pixel
+/// smoothstep (the GPU widens it further on diagonals via `fwidth`).
 #[must_use]
 pub fn coverage_from_sdf(distance: f32, scale: f32) -> f32 {
     let scale = if scale.is_finite() && scale > 0.0 {
@@ -42,7 +43,7 @@ pub fn coverage_from_sdf(distance: f32, scale: f32) -> f32 {
     } else {
         1.0
     };
-    let t = (0.5 - distance * scale).clamp(0.0, 1.0);
+    let t = (0.5 - distance * scale / 1.5).clamp(0.0, 1.0);
     // smoothstep, same as the shader's manual smoothstep.
     t * t * (3.0 - 2.0 * t)
 }

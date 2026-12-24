@@ -782,11 +782,15 @@ mod tests {
         assert_eq!(shadow.mask().width(), 50 + 2 + 7);
         assert_eq!(shadow.mask().height(), 40 + 5 + 2);
         let (rx, ry) = ((-off_x + 5) as u32, (-off_y - 3) as u32);
-        assert_eq!(shadow.mask().get(rx, ry), 255);
-        assert_eq!(shadow.mask().get(rx - 1, ry), 0);
-        assert_eq!(shadow.mask().get(rx, ry - 1), 0);
-        assert_eq!(shadow.mask().get(rx + 49, ry + 39), 255);
-        assert_eq!(shadow.mask().get(rx + 50, ry + 39), 0);
+        // Edge pixels follow the shared SDF coverage ramp (1.5px
+        // smoothstep): just inside is near-solid, just outside is
+        // near-clear, neither is hard-clipped any more.
+        let inside = shadow.mask().get(rx, ry);
+        assert!(inside > 200, "inside edge pixel {inside}");
+        assert!(shadow.mask().get(rx - 1, ry) < 40);
+        assert!(shadow.mask().get(rx, ry - 1) < 40);
+        assert!(shadow.mask().get(rx + 49, ry + 39) > 200);
+        assert!(shadow.mask().get(rx + 50, ry + 39) < 40);
     }
 
     #[test]
