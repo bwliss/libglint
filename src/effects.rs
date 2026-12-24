@@ -49,7 +49,12 @@ impl fmt::Display for EffectsError {
                  Set {LIBRARY_ENV} to an absolute libglint.so path",
                 path.display()
             ),
-            Self::Geometry { radii, width, height, source } => write!(
+            Self::Geometry {
+                radii,
+                width,
+                height,
+                source,
+            } => write!(
                 f,
                 "shared Glint effects rejected radii {radii:?} for {width}x{height}: {source}"
             ),
@@ -93,7 +98,9 @@ impl EffectsGeometry {
             path: path.to_path_buf(),
             source,
         })?;
-        Ok(Self { library: Some(library) })
+        Ok(Self {
+            library: Some(library),
+        })
     }
 
     /// ABI revision of the loaded shared library, when one is loaded.
@@ -177,7 +184,15 @@ mod tests {
             bottom_left: input[3],
         }
         .fitted(80.0, 50.0);
-        assert_eq!(fitted, [expected.top_left, expected.top_right, expected.bottom_right, expected.bottom_left]);
+        assert_eq!(
+            fitted,
+            [
+                expected.top_left,
+                expected.top_right,
+                expected.bottom_right,
+                expected.bottom_left
+            ]
+        );
         assert!(geometry.fit_radii(input, 0.0, 50.0).is_err());
         assert_eq!(geometry.abi_version(), None);
     }
@@ -189,7 +204,9 @@ mod tests {
 
     #[test]
     fn relative_library_path_is_rejected_with_context() {
-        let error = EffectsGeometry::load(Path::new("libglint.so")).err().unwrap();
+        let error = EffectsGeometry::load(Path::new("libglint.so"))
+            .err()
+            .unwrap();
         let message = error.to_string();
         assert!(message.contains("libglint.so"), "{message}");
         assert!(message.contains(LIBRARY_ENV), "{message}");

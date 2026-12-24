@@ -7,7 +7,7 @@
 use thiserror::Error;
 
 use crate::sdf::{rounded_rect_coverage, rounded_rect_sdf};
-use crate::style::{CornerRadius, ShadowStyle, shadow_box_radius};
+use crate::style::{shadow_box_radius, CornerRadius, ShadowStyle};
 
 /// Mask construction errors.
 #[derive(Debug, Error, PartialEq, Eq)]

@@ -128,7 +128,10 @@ pub fn paint_marquee_label(
 
     let segment = text_w + style.gap.max(0.0);
     let wrapped = marquee_offset(elapsed, segment, style.speed, style.hold);
-    let loop_text = format!("{text}{}", " ".repeat(((style.gap.max(1.0) / (style.font_size * 0.28)).ceil() as usize).max(1)));
+    let loop_text = format!(
+        "{text}{}",
+        " ".repeat(((style.gap.max(1.0) / (style.font_size * 0.28)).ceil() as usize).max(1))
+    );
     for pass in 0..2 {
         let tx = rect.x - wrapped + segment * pass as f32;
         if tx >= rect.right() {
@@ -143,7 +146,15 @@ pub fn paint_marquee_label(
         }
         let left_off = (visible_left - tx).max(0.0);
         let right_off = ((tx + loop_w) - visible_right).max(0.0);
-        scene.text(tx, y, &loop_text, style.font_size, style.weight, style.color, style.family);
+        scene.text(
+            tx,
+            y,
+            &loop_text,
+            style.font_size,
+            style.weight,
+            style.color,
+            style.family,
+        );
         if let Some(item) = scene.texts.last_mut() {
             let edge = style.fade_edge.max(0.0).min(rect.w * 0.25);
             if left_off > 0.0 {
@@ -172,7 +183,11 @@ pub fn paint_marquee_at_offset(
     if rect.w <= 1.0 || rect.h <= 0.0 || loop_text.is_empty() || segment_w <= 0.0 {
         return;
     }
-    let wrapped = if offset.is_finite() { offset.rem_euclid(segment_w) } else { 0.0 };
+    let wrapped = if offset.is_finite() {
+        offset.rem_euclid(segment_w)
+    } else {
+        0.0
+    };
     let loop_w = text_width(loop_text, style.font_size, style.weight);
     let y = text_vcenter(rect.cy(), style.font_size);
     let edge = style.fade_edge.max(0.0).min(rect.w * 0.5);
@@ -181,7 +196,15 @@ pub fn paint_marquee_at_offset(
         if tx >= rect.right() {
             continue;
         }
-        scene.text(tx, y, loop_text, style.font_size, style.weight, style.color, style.family);
+        scene.text(
+            tx,
+            y,
+            loop_text,
+            style.font_size,
+            style.weight,
+            style.color,
+            style.family,
+        );
         if let Some(item) = scene.texts.last_mut() {
             if tx < rect.x {
                 let left = rect.x - tx;
@@ -214,7 +237,13 @@ mod tests {
             ..MarqueeStyle::default()
         };
         let mut fit_scene = Scene::new([0.0; 4]);
-        paint_marquee_label(&mut fit_scene, Rect::new(0.0, 0.0, 200.0, 24.0), "Hi", 10.0, &style);
+        paint_marquee_label(
+            &mut fit_scene,
+            Rect::new(0.0, 0.0, 200.0, 24.0),
+            "Hi",
+            10.0,
+            &style,
+        );
         assert_eq!(fit_scene.texts.len(), 1);
         let mut long_scene = Scene::new([0.0; 4]);
         paint_marquee_label(
@@ -225,6 +254,8 @@ mod tests {
             &style,
         );
         assert!(!long_scene.texts.is_empty());
-        assert!(long_scene.texts[0].fade_left.is_some() || long_scene.texts[0].fade_right.is_some());
+        assert!(
+            long_scene.texts[0].fade_left.is_some() || long_scene.texts[0].fade_right.is_some()
+        );
     }
 }

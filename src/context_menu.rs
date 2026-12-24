@@ -26,12 +26,12 @@ use std::sync::{Arc, OnceLock};
 pub use crate::menu::MenuEntry as ContextMenuEntry;
 /// Row type (the shared menu core's).
 pub use crate::menu::MenuItem as ContextMenuItem;
-/// Metrics type (the shared menu core's).
-pub use crate::menu::MenuMetrics as ContextMenuMetrics;
 /// Keyboard input type.
 pub use crate::menu::MenuKey as ContextMenuKey;
 /// Keyboard outcome type.
 pub use crate::menu::MenuKeyOutcome as ContextMenuKeyOutcome;
+/// Metrics type (the shared menu core's).
+pub use crate::menu::MenuMetrics as ContextMenuMetrics;
 
 /// A [`Menu`] anchored as a popup with an enter tween.
 #[derive(Clone, Debug)]
@@ -142,13 +142,7 @@ impl ContextMenu {
 
     /// Opens at `anchor` inside `bounds` (flipping at edges), starting
     /// the enter tween.
-    pub fn open_at(
-        &mut self,
-        anchor: (f32, f32),
-        bounds: Rect,
-        scale: f32,
-        metrics: &MenuMetrics,
-    ) {
+    pub fn open_at(&mut self, anchor: (f32, f32), bounds: Rect, scale: f32, metrics: &MenuMetrics) {
         let (w, h) = self.menu.measure(scale, metrics);
         self.rect = widgets::context_menu_rect(bounds, anchor.0, anchor.1, w, h);
         self.anchor = anchor;

@@ -211,7 +211,16 @@ pub fn paint_expressive_checkbox(
     on_accent: Rgba,
     outline: Rgba,
 ) {
-    paint_expressive_checkbox_state(scene, cx, cy, size, state.snapshot(), accent, on_accent, outline);
+    paint_expressive_checkbox_state(
+        scene,
+        cx,
+        cy,
+        size,
+        state.snapshot(),
+        accent,
+        on_accent,
+        outline,
+    );
 }
 
 /// Paints a Material 3 Expressive checkbox from a copyable [`CheckboxState`]

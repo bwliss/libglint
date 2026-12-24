@@ -11,12 +11,7 @@ impl Scene {
     pub fn mirrored_y(mut self, height: f32) -> Self {
         for rect in &mut self.rects {
             rect.y = height - rect.y - rect.h;
-            rect.radii = [
-                rect.radii[3],
-                rect.radii[2],
-                rect.radii[1],
-                rect.radii[0],
-            ];
+            rect.radii = [rect.radii[3], rect.radii[2], rect.radii[1], rect.radii[0]];
             if let RectMask::Circle { center, .. } = &mut rect.mask {
                 center.1 = rect.h - center.1;
             }
@@ -525,7 +520,13 @@ impl Scene {
         if let Some(image) = self.images.last_mut() {
             let aw = image.asset.width as f32;
             let ah = image.asset.height as f32;
-            if aw > 0.0 && ah > 0.0 && image.w > 0.0 && image.h > 0.0 && frame.w > 0.0 && frame.h > 0.0 {
+            if aw > 0.0
+                && ah > 0.0
+                && image.w > 0.0
+                && image.h > 0.0
+                && frame.w > 0.0
+                && frame.h > 0.0
+            {
                 let box_aspect = frame.w / frame.h;
                 let asset_aspect = aw / ah;
                 let (u0, v0, u1, v1) = if asset_aspect > box_aspect {
@@ -1090,7 +1091,11 @@ impl Scene {
         if let Some(item) = self.texts.last_mut() {
             item.glow = Some(TextGlow {
                 color,
-                radius: if radius.is_finite() { radius.max(0.0) } else { 0.0 },
+                radius: if radius.is_finite() {
+                    radius.max(0.0)
+                } else {
+                    0.0
+                },
                 intensity: if intensity.is_finite() {
                     intensity.clamp(0.0, 4.0)
                 } else {
@@ -1126,7 +1131,11 @@ impl Scene {
     /// item, overriding `symbol_filled`.
     pub fn icon_fill(&mut self, fill: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
-            item.icon_fill = Some(if fill.is_finite() { fill.clamp(0.0, 1.0) } else { 0.0 });
+            item.icon_fill = Some(if fill.is_finite() {
+                fill.clamp(0.0, 1.0)
+            } else {
+                0.0
+            });
         }
         self
     }
@@ -1136,11 +1145,12 @@ impl Scene {
     pub fn icon_grad(&mut self, grad: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_grad = if grad.is_finite() {
-                let clamped = grad.clamp(
-                    crate::icons::ICON_GRAD_MIN,
-                    crate::icons::ICON_GRAD_MAX,
-                );
-                if clamped == 0.0 { 0.0 } else { clamped }
+                let clamped = grad.clamp(crate::icons::ICON_GRAD_MIN, crate::icons::ICON_GRAD_MAX);
+                if clamped == 0.0 {
+                    0.0
+                } else {
+                    clamped
+                }
             } else {
                 crate::icons::ICON_GRAD_DEFAULT
             };
@@ -1153,10 +1163,7 @@ impl Scene {
     pub fn icon_opsz(&mut self, opsz: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_opsz = if opsz.is_finite() {
-                Some(opsz.clamp(
-                    crate::icons::ICON_OPSZ_MIN,
-                    crate::icons::ICON_OPSZ_MAX,
-                ))
+                Some(opsz.clamp(crate::icons::ICON_OPSZ_MIN, crate::icons::ICON_OPSZ_MAX))
             } else {
                 None
             };
@@ -1168,10 +1175,8 @@ impl Scene {
     /// most recent text item.
     pub fn icon_weight(&mut self, weight: u16) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
-            item.icon_weight = Some(weight.clamp(
-                crate::icons::ICON_WEIGHT_MIN,
-                crate::icons::ICON_WEIGHT_MAX,
-            ));
+            item.icon_weight =
+                Some(weight.clamp(crate::icons::ICON_WEIGHT_MIN, crate::icons::ICON_WEIGHT_MAX));
         }
         self
     }
@@ -1182,23 +1187,27 @@ impl Scene {
     pub fn icon_axes(&mut self, axes: IconAxes) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_fill = Some(if axes.fill.is_finite() {
-                axes.fill.clamp(crate::icons::ICON_FILL_MIN, crate::icons::ICON_FILL_MAX)
+                axes.fill
+                    .clamp(crate::icons::ICON_FILL_MIN, crate::icons::ICON_FILL_MAX)
             } else {
                 crate::icons::ICON_FILL_DEFAULT
             });
             item.icon_grad = if axes.grad.is_finite() {
-                let clamped = axes.grad.clamp(
-                    crate::icons::ICON_GRAD_MIN,
-                    crate::icons::ICON_GRAD_MAX,
-                );
-                if clamped == 0.0 { 0.0 } else { clamped }
+                let clamped = axes
+                    .grad
+                    .clamp(crate::icons::ICON_GRAD_MIN, crate::icons::ICON_GRAD_MAX);
+                if clamped == 0.0 {
+                    0.0
+                } else {
+                    clamped
+                }
             } else {
                 crate::icons::ICON_GRAD_DEFAULT
             };
             item.icon_opsz = axes.opsz.and_then(|value| {
-                value.is_finite().then(|| {
-                    value.clamp(crate::icons::ICON_OPSZ_MIN, crate::icons::ICON_OPSZ_MAX)
-                })
+                value
+                    .is_finite()
+                    .then(|| value.clamp(crate::icons::ICON_OPSZ_MIN, crate::icons::ICON_OPSZ_MAX))
             });
             item.icon_weight = axes.weight.map(|weight| {
                 weight.clamp(crate::icons::ICON_WEIGHT_MIN, crate::icons::ICON_WEIGHT_MAX)
@@ -1456,7 +1465,10 @@ impl Scene {
                 fill,
                 border,
                 mask: match rect.mask {
-                    RectMask::Circle { center: (x, y), radius } => RectMask::Circle {
+                    RectMask::Circle {
+                        center: (x, y),
+                        radius,
+                    } => RectMask::Circle {
                         center: (x * scale, y * scale),
                         radius: radius * scale,
                     },
@@ -1553,8 +1565,12 @@ impl Scene {
                 icon_weight: text.icon_weight,
                 tabular: text.tabular,
                 tracking_em: text.tracking_em,
-                fade_right: text.fade_right.map(|(start, end)| (start * scale, end * scale)),
-                fade_left: text.fade_left.map(|(start, end)| (start * scale, end * scale)),
+                fade_right: text
+                    .fade_right
+                    .map(|(start, end)| (start * scale, end * scale)),
+                fade_left: text
+                    .fade_left
+                    .map(|(start, end)| (start * scale, end * scale)),
                 rond: text.rond,
                 scale: text.scale,
                 pin_subpixel: text.pin_subpixel,
@@ -1572,4 +1588,3 @@ impl Scene {
         }
     }
 }
-

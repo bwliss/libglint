@@ -113,8 +113,7 @@ pub unsafe extern "C" fn glint_fit_radii(
         return code::NULL;
     }
 
-    let dimensions_valid =
-        width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0;
+    let dimensions_valid = width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0;
     let radii_valid = radii.top_left.is_finite()
         && radii.top_right.is_finite()
         && radii.bottom_right.is_finite()
@@ -206,14 +205,7 @@ mod tests {
     #[test]
     fn null_buffer_is_rejected() {
         let rc = unsafe {
-            glint_rounded_mask(
-                10,
-                10,
-                GlintRadii::default(),
-                1.0,
-                std::ptr::null_mut(),
-                0,
-            )
+            glint_rounded_mask(10, 10, GlintRadii::default(), 1.0, std::ptr::null_mut(), 0)
         };
         assert_eq!(rc, code::NULL);
     }
@@ -259,11 +251,7 @@ mod tests {
         assert!(out[0] < 128, "{}", out[0]);
     }
 
-    fn fit_radii(
-        width: f32,
-        height: f32,
-        radii: GlintRadii,
-    ) -> (i32, Option<GlintRadii>) {
+    fn fit_radii(width: f32, height: f32, radii: GlintRadii) -> (i32, Option<GlintRadii>) {
         let mut out = GlintRadii {
             top_left: -100.0,
             top_right: -100.0,
@@ -346,7 +334,10 @@ mod tests {
         let input = radii(80.0, 20.0, 60.0, 90.0);
         let (status, out) = fit_radii(100.0, 70.0, input);
         assert_eq!(status, code::OK);
-        assert_eq!(out.unwrap(), GlintRadii::from(CornerRadius::from(input).fitted(100.0, 70.0)));
+        assert_eq!(
+            out.unwrap(),
+            GlintRadii::from(CornerRadius::from(input).fitted(100.0, 70.0))
+        );
     }
 
     #[test]
@@ -365,7 +356,8 @@ mod tests {
         ];
         for (width, height) in invalid_dimensions {
             let mut out = sentinel;
-            let status = unsafe { glint_fit_radii(width, height, radii(5.0, 5.0, 5.0, 5.0), &mut out) };
+            let status =
+                unsafe { glint_fit_radii(width, height, radii(5.0, 5.0, 5.0, 5.0), &mut out) };
             assert_eq!(status, code::BAD_SIZE, "width={width} height={height}");
             assert_eq!(out.top_left.to_bits(), sentinel.top_left.to_bits());
             assert_eq!(out.top_right.to_bits(), sentinel.top_right.to_bits());
@@ -392,14 +384,8 @@ mod tests {
 
     #[test]
     fn fit_radii_null_output_returns_null_code() {
-        let status = unsafe {
-            glint_fit_radii(
-                10.0,
-                10.0,
-                radii(5.0, 5.0, 5.0, 5.0),
-                std::ptr::null_mut(),
-            )
-        };
+        let status =
+            unsafe { glint_fit_radii(10.0, 10.0, radii(5.0, 5.0, 5.0, 5.0), std::ptr::null_mut()) };
         assert_eq!(status, code::NULL);
 
         // Null output wins even when the dimensions are also invalid.
@@ -416,8 +402,14 @@ mod tests {
 
     #[test]
     fn existing_exports_still_behave() {
-        assert_eq!(glint_rounded_sample(10, 10, GlintRadii::default(), 1.0, 5, 5), 255);
-        assert_eq!(glint_rounded_sample(0, 10, GlintRadii::default(), 1.0, 0, 0), -1);
+        assert_eq!(
+            glint_rounded_sample(10, 10, GlintRadii::default(), 1.0, 5, 5),
+            255
+        );
+        assert_eq!(
+            glint_rounded_sample(0, 10, GlintRadii::default(), 1.0, 0, 0),
+            -1
+        );
         let mut out = [7_u8; 1];
         let status = unsafe {
             glint_rounded_mask(

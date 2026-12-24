@@ -8,12 +8,10 @@
 use crate::design::{
     lerp, SHAPE_L, SHAPE_XL, STATE_DISABLED, STATE_FOCUS, STATE_HOVER, STATE_PRESSED,
 };
-use crate::render::{
-    icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
-};
+use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
+pub use crate::slide::{SlideAxis, SlideView};
 use crate::theme::{Rgb, ThemePalette};
 use crate::typography::TypeRole;
-pub use crate::slide::{SlideAxis, SlideView};
 
 /// Convert an sRGB byte triplet into a straight-alpha scene color.
 pub fn rgba(rgb: Rgb, alpha: f32) -> Rgba {
@@ -78,7 +76,13 @@ impl Elevation {
 /// shifted down by the layer offset (see [`Scene::soft_shadow_round_rect`]),
 /// not a solid expanded rect, so the composited profile is continuous at
 /// every size and background.
-pub fn shadow(scene: &mut Scene, rect: Rect, radius: f32, elevation: Elevation, theme: &ThemePalette) {
+pub fn shadow(
+    scene: &mut Scene,
+    rect: Rect,
+    radius: f32,
+    elevation: Elevation,
+    theme: &ThemePalette,
+) {
     for &(dy, sigma, alpha) in elevation.layers() {
         scene.soft_shadow_round_rect(
             rect.x,
@@ -110,8 +114,14 @@ pub fn card_with_elevation(
         Elevation::High => 0.24,
     };
     scene.outlined_round_rect(
-        rect.x, rect.y, rect.w, rect.h, SHAPE_XL, 1.0,
-        rgba(fill, 0.0), rgba(theme.outline_variant, outline_alpha),
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        SHAPE_XL,
+        1.0,
+        rgba(fill, 0.0),
+        rgba(theme.outline_variant, outline_alpha),
     );
 }
 
@@ -142,7 +152,12 @@ pub enum ButtonVariant {
 }
 
 fn role_size(role: TypeRole, type_scale: f32) -> f32 {
-    role.authored_px() * if type_scale.is_finite() && type_scale > 0.0 { type_scale } else { 0.9 }
+    role.authored_px()
+        * if type_scale.is_finite() && type_scale > 0.0 {
+            type_scale
+        } else {
+            0.9
+        }
 }
 
 fn state_alpha(state: ControlState) -> f32 {
@@ -187,11 +202,24 @@ pub fn button(
     };
     if variant == ButtonVariant::Outlined {
         scene.outlined_round_rect(
-            rect.x, rect.y, rect.w, rect.h, radius, 1.5,
-            rgba(theme.surface, 0.0), rgba(theme.outline, alpha),
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            1.5,
+            rgba(theme.surface, 0.0),
+            rgba(theme.outline, alpha),
         );
     } else if variant != ButtonVariant::Text {
-        scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, rgba(container, alpha));
+        scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            rgba(container, alpha),
+        );
     }
     let layer = state_alpha(state);
     if layer > 0.0 {
@@ -199,8 +227,14 @@ pub fn button(
     }
     if state.focused {
         scene.outlined_round_rect(
-            rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h + 4.0,
-            radius + 2.0, 2.0, rgba(theme.primary, 0.0), rgba(theme.primary, STATE_FOCUS * 2.5),
+            rect.x - 2.0,
+            rect.y - 2.0,
+            rect.w + 4.0,
+            rect.h + 4.0,
+            radius + 2.0,
+            2.0,
+            rgba(theme.primary, 0.0),
+            rgba(theme.primary, STATE_FOCUS * 2.5),
         );
     }
     let size = role_size(TypeRole::LabelLarge, type_scale);
@@ -320,14 +354,22 @@ pub fn icon_button(
     let layer = state_alpha(state);
     if layer > 0.0 || state.hovered {
         scene.circle(
-            rect.cx(), rect.cy(), rect.w.min(rect.h) * 0.5,
+            rect.cx(),
+            rect.cy(),
+            rect.w.min(rect.h) * 0.5,
             rgba(theme.on_surface_variant, layer.max(STATE_HOVER * 0.6)),
         );
     }
     if state.focused {
         scene.outlined_round_rect(
-            rect.x, rect.y, rect.w, rect.h, rect.w.min(rect.h) * 0.5, 2.0,
-            rgba(theme.primary, 0.0), rgba(theme.primary, STATE_FOCUS * 2.5),
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            rect.w.min(rect.h) * 0.5,
+            2.0,
+            rgba(theme.primary, 0.0),
+            rgba(theme.primary, STATE_FOCUS * 2.5),
         );
     }
     let size = role_size(TypeRole::TitleLarge, type_scale) * 1.15;
@@ -357,16 +399,37 @@ pub fn chip(
     let alpha = if state.disabled { STATE_DISABLED } else { 1.0 };
     let radius = SHAPE_L.min(rect.h * 0.5);
     let (container, content, border) = if selected {
-        (theme.secondary_container, theme.on_secondary_container, None)
+        (
+            theme.secondary_container,
+            theme.on_secondary_container,
+            None,
+        )
     } else {
-        (theme.surface, theme.on_surface_variant, Some(theme.outline_variant))
+        (
+            theme.surface,
+            theme.on_surface_variant,
+            Some(theme.outline_variant),
+        )
     };
     match border {
         Some(border) => scene.outlined_round_rect(
-            rect.x, rect.y, rect.w, rect.h, radius, 1.0,
-            rgba(container, 0.35 * alpha), rgba(border, alpha),
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            1.0,
+            rgba(container, 0.35 * alpha),
+            rgba(border, alpha),
         ),
-        None => scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, rgba(container, alpha)),
+        None => scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            rgba(container, alpha),
+        ),
     };
     let layer = state_alpha(state);
     if layer > 0.0 {
@@ -374,8 +437,14 @@ pub fn chip(
     }
     if state.focused {
         scene.outlined_round_rect(
-            rect.x - 2.0, rect.y - 2.0, rect.w + 4.0, rect.h + 4.0,
-            radius + 2.0, 2.0, rgba(theme.primary, 0.0), rgba(theme.primary, STATE_FOCUS * 2.5),
+            rect.x - 2.0,
+            rect.y - 2.0,
+            rect.w + 4.0,
+            rect.h + 4.0,
+            radius + 2.0,
+            2.0,
+            rgba(theme.primary, 0.0),
+            rgba(theme.primary, STATE_FOCUS * 2.5),
         );
     }
     let size = role_size(TypeRole::LabelLarge, type_scale);
@@ -411,7 +480,16 @@ pub fn chip(
 /// Draws a card surface with the Material 3 Extra Large corner radius.
 /// `elevated` selects Medium elevation; otherwise Low elevation is used.
 pub fn card(scene: &mut Scene, rect: Rect, theme: &ThemePalette, elevated: bool) {
-    card_with_elevation(scene, rect, theme, if elevated { Elevation::Medium } else { Elevation::Low });
+    card_with_elevation(
+        scene,
+        rect,
+        theme,
+        if elevated {
+            Elevation::Medium
+        } else {
+            Elevation::Low
+        },
+    );
 }
 
 /// Draws a switch whose thumb position is driven by `progress` in `0..=1`.
@@ -432,8 +510,14 @@ pub fn switch(
     let outline = crate::design::lerp_rgb(theme.outline, theme.primary, p);
     let radius = rect.h * 0.5;
     scene.outlined_round_rect(
-        rect.x, rect.y, rect.w, rect.h, radius, 2.0,
-        rgba(track_color, alpha), rgba(outline, alpha),
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        radius,
+        2.0,
+        rgba(track_color, alpha),
+        rgba(outline, alpha),
     );
     let thumb = rect.h - 8.0;
     let start = rect.x + 4.0;
@@ -441,10 +525,20 @@ pub fn switch(
     let cx = lerp(start + thumb * 0.5, end + thumb * 0.5, p);
     let thumb_color = crate::design::lerp_rgb(theme.outline, theme.on_primary, p);
     if state.hovered {
-        scene.circle(cx, rect.cy(), thumb * 0.5 + 6.0, rgba(theme.on_surface, STATE_HOVER));
+        scene.circle(
+            cx,
+            rect.cy(),
+            thumb * 0.5 + 6.0,
+            rgba(theme.on_surface, STATE_HOVER),
+        );
     }
     if state.focused {
-        scene.circle(cx, rect.cy(), thumb * 0.5 + 4.0, rgba(theme.primary, STATE_FOCUS));
+        scene.circle(
+            cx,
+            rect.cy(),
+            thumb * 0.5 + 4.0,
+            rgba(theme.primary, STATE_FOCUS),
+        );
     }
     scene.circle(cx, rect.cy(), thumb * 0.5, rgba(thumb_color, alpha));
     let _ = on;
@@ -473,7 +567,11 @@ pub fn label_button(
     let size = font_size;
     let text_w = crate::desktop_widgets::text_width(label, size, font_weight);
     let icon_gap = 6.0;
-    let icon_w = if glyph.is_some() { icon_size + icon_gap } else { 0.0 };
+    let icon_w = if glyph.is_some() {
+        icon_size + icon_gap
+    } else {
+        0.0
+    };
     let total = icon_w + text_w;
     let start = rect.cx() - total * 0.5;
     if let Some(glyph) = glyph {
@@ -488,7 +586,12 @@ pub fn label_button(
             TextAnchor::Center,
         );
     }
-    let ink = [ink[0], ink[1], ink[2], ink[3] * text_alpha_scale.clamp(0.0, 1.0)];
+    let ink = [
+        ink[0],
+        ink[1],
+        ink[2],
+        ink[3] * text_alpha_scale.clamp(0.0, 1.0),
+    ];
     scene.text(
         start + icon_w,
         text_vcenter(rect.cy(), size),
@@ -580,7 +683,11 @@ pub fn switch_styled(
     if alpha <= 0.001 || rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    let p = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { f32::from(on) };
+    let p = if progress.is_finite() {
+        progress.clamp(0.0, 1.0)
+    } else {
+        f32::from(on)
+    };
     let track_color = crate::design::lerp_rgb(theme.surface_container_highest, theme.primary, p);
     let outline = crate::design::lerp_rgb(theme.outline, theme.primary, p);
     let radius = rect.h * 0.5;
@@ -597,7 +704,14 @@ pub fn switch_styled(
             rgba(outline, alpha),
         );
     } else {
-        scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, rgba(track_color, alpha));
+        scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            rgba(track_color, alpha),
+        );
     }
     let base_thumb = rect.h - 8.0;
     let thumb = base_thumb * (1.0 + (style.on_thumb_scale - 1.0) * p);
@@ -606,10 +720,20 @@ pub fn switch_styled(
     let cx = lerp(start + base_thumb * 0.5, end + base_thumb * 0.5, p);
     let thumb_color = crate::design::lerp_rgb(theme.outline, theme.on_primary, p);
     if state.hovered {
-        scene.circle(cx, rect.cy(), thumb * 0.5 + 6.0, rgba(theme.on_surface, STATE_HOVER * alpha));
+        scene.circle(
+            cx,
+            rect.cy(),
+            thumb * 0.5 + 6.0,
+            rgba(theme.on_surface, STATE_HOVER * alpha),
+        );
     }
     if state.focused {
-        scene.circle(cx, rect.cy(), thumb * 0.5 + 4.0, rgba(theme.primary, STATE_FOCUS * alpha));
+        scene.circle(
+            cx,
+            rect.cy(),
+            thumb * 0.5 + 4.0,
+            rgba(theme.primary, STATE_FOCUS * alpha),
+        );
     }
     scene.circle(cx, rect.cy(), thumb * 0.5, rgba(thumb_color, alpha));
 }
@@ -629,7 +753,11 @@ pub fn slider(
 ) {
     let enabled = !state.disabled;
     let alpha = if enabled { 1.0 } else { STATE_DISABLED };
-    let f = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    let f = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let hot = enabled && (state.hovered || state.pressed);
     let track_h = if hot { 18.0 } else { 16.0 };
     let handle_w = if !enabled {
@@ -650,9 +778,21 @@ pub fn slider(
     let outer_r = track_h * 0.5;
     let inner_r = 2.0;
 
-    let active_color = if enabled { theme.primary } else { theme.on_surface };
-    let inactive_color = if enabled { theme.secondary_container } else { theme.on_surface };
-    let handle_color = if enabled { theme.primary } else { theme.on_surface };
+    let active_color = if enabled {
+        theme.primary
+    } else {
+        theme.on_surface
+    };
+    let inactive_color = if enabled {
+        theme.secondary_container
+    } else {
+        theme.on_surface
+    };
+    let handle_color = if enabled {
+        theme.primary
+    } else {
+        theme.on_surface
+    };
 
     if state.focused {
         scene.outlined_round_rect(
@@ -708,7 +848,11 @@ pub fn slider(
     let stop_visible = (stop_cx - handle_x).abs() > handle_w * 0.5 + gap + stop_size * 0.5;
     if stop_visible {
         let stop_covered = stop_cx <= active_end;
-        let stop_color = if stop_covered { theme.on_primary } else { theme.on_secondary_container };
+        let stop_color = if stop_covered {
+            theme.on_primary
+        } else {
+            theme.on_secondary_container
+        };
         scene.circle(stop_cx, cy, stop_size * 0.5, rgba(stop_color, alpha));
     }
 
@@ -721,7 +865,14 @@ pub fn slider(
             halo_w,
             handle_h + 6.0,
             halo_w * 0.5,
-            rgba(theme.primary, if state.pressed { STATE_PRESSED } else { STATE_HOVER * 0.8 }),
+            rgba(
+                theme.primary,
+                if state.pressed {
+                    STATE_PRESSED
+                } else {
+                    STATE_HOVER * 0.8
+                },
+            ),
         );
     }
     scene.round_rect(
@@ -777,7 +928,14 @@ pub fn state_layer(scene: &mut Scene, rect: Rect, radii: [f32; 4], tint: Rgba, o
     if alpha <= 0.0005 || rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    scene.round_rect_radii(rect.x, rect.y, rect.w, rect.h, radii, [tint[0], tint[1], tint[2], alpha]);
+    scene.round_rect_radii(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        radii,
+        [tint[0], tint[1], tint[2], alpha],
+    );
 }
 
 /// Anchor placement relative to a tooltip trigger.
@@ -832,8 +990,16 @@ pub struct TooltipStyle {
 impl TooltipStyle {
     /// Returns Lucid-matched tooltip metrics scaled by `dpi_scale` and `font_scale`.
     pub fn lucid(dpi_scale: f32, font_scale: f32) -> Self {
-        let s = if dpi_scale.is_finite() && dpi_scale > 0.0 { dpi_scale } else { 1.0 };
-        let fs = if font_scale.is_finite() && font_scale > 0.0 { font_scale } else { 1.0 };
+        let s = if dpi_scale.is_finite() && dpi_scale > 0.0 {
+            dpi_scale
+        } else {
+            1.0
+        };
+        let fs = if font_scale.is_finite() && font_scale > 0.0 {
+            font_scale
+        } else {
+            1.0
+        };
         Self {
             radius: (8.0 * s).max(4.0),
             pad_x: 10.0 * s,
@@ -883,14 +1049,22 @@ pub fn tooltip(
     let pad_y = style.pad_y * scale;
     let label_size = (style.label_size * scale).max(1.0);
     let detail_size = (style.detail_size * scale).max(1.0);
-    let max_text_w = style.max_width.min((bounds.w - pad_x * 2.0 - 8.0).max(24.0)).max(24.0);
+    let max_text_w = style
+        .max_width
+        .min((bounds.w - pad_x * 2.0 - 8.0).max(24.0))
+        .max(24.0);
     let fitted_label = crate::desktop_widgets::fit_text(label, label_size, 520, max_text_w);
     let label_w = crate::desktop_widgets::text_width(&fitted_label, label_size, 520);
-    let fitted_detail = detail.map(|d| crate::desktop_widgets::fit_text(d, detail_size, 420, max_text_w));
-    let detail_w = fitted_detail
-        .as_deref()
-        .map_or(0.0, |d| crate::desktop_widgets::text_width(d, detail_size, 420));
-    let line_gap = if fitted_detail.is_some() { style.line_gap * scale } else { 0.0 };
+    let fitted_detail =
+        detail.map(|d| crate::desktop_widgets::fit_text(d, detail_size, 420, max_text_w));
+    let detail_w = fitted_detail.as_deref().map_or(0.0, |d| {
+        crate::desktop_widgets::text_width(d, detail_size, 420)
+    });
+    let line_gap = if fitted_detail.is_some() {
+        style.line_gap * scale
+    } else {
+        0.0
+    };
     let label_h = label_size * 1.22;
     let detail_h = if fitted_detail.is_some() {
         detail_size * 1.22
@@ -904,8 +1078,15 @@ pub fn tooltip(
         TooltipAnchor::Below { center_x, top_y } => (center_x, top_y),
     };
     let pad_edge = 4.0_f32.min((bounds.w - w).max(0.0) * 0.5);
-    let x = (center_x - w * 0.5).clamp(bounds.x + pad_edge, (bounds.right() - w - pad_edge).max(bounds.x));
-    let y_offset = if style.y_offset.is_finite() { style.y_offset } else { 0.0 };
+    let x = (center_x - w * 0.5).clamp(
+        bounds.x + pad_edge,
+        (bounds.right() - w - pad_edge).max(bounds.x),
+    );
+    let y_offset = if style.y_offset.is_finite() {
+        style.y_offset
+    } else {
+        0.0
+    };
     let y = (raw_y + y_offset).clamp(bounds.y, (bounds.bottom() - h).max(bounds.y));
     let rect = Rect::new(x, y, w, h);
     let alpha = style.alpha.clamp(0.0, 1.0);
@@ -995,12 +1176,7 @@ impl TooltipTracker {
     }
 
     /// Whether a frame is in flight at `now` (pure query, no mutation).
-    pub fn is_animating_at(
-        &self,
-        now: std::time::Instant,
-        enter_ms: f32,
-        exit_ms: f32,
-    ) -> bool {
+    pub fn is_animating_at(&self, now: std::time::Instant, enter_ms: f32, exit_ms: f32) -> bool {
         let Some(anim) = &self.anim else {
             return false;
         };
@@ -1021,14 +1197,23 @@ impl TooltipTracker {
         exit_ms: f32,
         shift_px: f32,
     ) -> Option<TooltipMotion> {
-        let enter_ms = if enter_ms.is_finite() && enter_ms > 0.0 { enter_ms } else { 180.0 };
-        let exit_ms = if exit_ms.is_finite() && exit_ms > 0.0 { exit_ms } else { 120.0 };
+        let enter_ms = if enter_ms.is_finite() && enter_ms > 0.0 {
+            enter_ms
+        } else {
+            180.0
+        };
+        let exit_ms = if exit_ms.is_finite() && exit_ms > 0.0 {
+            exit_ms
+        } else {
+            120.0
+        };
         let shift = if shift_px.is_finite() { shift_px } else { 0.0 };
         match target {
             Some((label, detail)) => {
-                let stale = self.anim.as_ref().is_none_or(|a| {
-                    a.label != label || a.detail.as_deref() != detail
-                });
+                let stale = self
+                    .anim
+                    .as_ref()
+                    .is_none_or(|a| a.label != label || a.detail.as_deref() != detail);
                 if stale {
                     self.anim = Some(TooltipAnim {
                         label: label.to_owned(),
@@ -1115,7 +1300,10 @@ pub struct CaretBlink {
 impl CaretBlink {
     /// A tracker whose caret is currently visible (epoch 0).
     pub fn new() -> Self {
-        Self { epoch_ms: 0, visible: true }
+        Self {
+            epoch_ms: 0,
+            visible: true,
+        }
     }
 
     /// Restarts the blink cycle visible at `now_ms` (focus gain / edit).
@@ -1126,9 +1314,7 @@ impl CaretBlink {
 
     /// Whether the caret is visible at `now_ms` (pure; always in track).
     pub fn visible_at(&self, now_ms: u64) -> bool {
-        caret_blink_visible(
-            now_ms.saturating_sub(self.epoch_ms) as f32 / 1000.0,
-        )
+        caret_blink_visible(now_ms.saturating_sub(self.epoch_ms) as f32 / 1000.0)
     }
 
     /// Cached visibility from the last [`Self::tick`] (or reset).
@@ -1164,7 +1350,14 @@ pub fn text_caret(
     if !visible || height <= 0.0 || width <= 0.0 || color[3] <= 0.0005 {
         return;
     }
-    scene.round_rect(x, center_y - height * 0.5, width, height, width * 0.5, color);
+    scene.round_rect(
+        x,
+        center_y - height * 0.5,
+        width,
+        height,
+        width * 0.5,
+        color,
+    );
 }
 
 /// Computed track and thumb rectangles for a vertical scrollbar.
@@ -1193,8 +1386,7 @@ pub fn scrollbar_metrics(
     } else {
         0.0
     };
-    let thumb_h = (track.h * (viewport_h / content_h))
-        .clamp(min_thumb_h.min(track.h), track.h);
+    let thumb_h = (track.h * (viewport_h / content_h)).clamp(min_thumb_h.min(track.h), track.h);
     let travel = (track.h - thumb_h).max(0.0);
     Some(ScrollbarMetrics {
         track,
@@ -1233,8 +1425,7 @@ pub fn scrollbar_metrics_h(
     } else {
         0.0
     };
-    let thumb_w = (track.w * (viewport_w / content_w))
-        .clamp(min_thumb_w.min(track.w), track.w);
+    let thumb_w = (track.w * (viewport_w / content_w)).clamp(min_thumb_w.min(track.w), track.w);
     let travel = (track.w - thumb_w).max(0.0);
     Some(ScrollbarMetrics {
         track,
@@ -1306,7 +1497,8 @@ impl ScrollbarMotion {
 
     /// Retargets the hover/press springs (call once per frame).
     pub fn sync(&mut self, hovered: bool, pressed: bool) {
-        self.hover.retarget(if hovered || pressed { 1.0 } else { 0.0 });
+        self.hover
+            .retarget(if hovered || pressed { 1.0 } else { 0.0 });
         self.press.retarget(if pressed { 1.0 } else { 0.0 });
     }
 
@@ -1314,7 +1506,10 @@ impl ScrollbarMotion {
     /// (springs may only equal the targets at rest; mid-flight values are
     /// clamped).
     pub fn progress(&self) -> (f32, f32) {
-        (self.hover.value.clamp(0.0, 1.0), self.press.value.clamp(0.0, 1.0))
+        (
+            self.hover.value.clamp(0.0, 1.0),
+            self.press.value.clamp(0.0, 1.0),
+        )
     }
 
     /// Advances the animation by the supplied time step.
@@ -1352,7 +1547,9 @@ pub fn scrollbar_animated(
     idle_w: f32,
     active_w: f32,
 ) {
-    let hot = hover_progress.clamp(0.0, 1.0).max(press_progress.clamp(0.0, 1.0));
+    let hot = hover_progress
+        .clamp(0.0, 1.0)
+        .max(press_progress.clamp(0.0, 1.0));
     let w = lerp(idle_w, active_w, hot).min(metrics.track.w).max(1.0);
     let x = metrics.track.cx() - w * 0.5;
     let idle = rgba(theme.on_surface, 0.20);
@@ -1377,7 +1574,9 @@ pub fn scrollbar_animated_h(
     idle_h: f32,
     active_h: f32,
 ) {
-    let hot = hover_progress.clamp(0.0, 1.0).max(press_progress.clamp(0.0, 1.0));
+    let hot = hover_progress
+        .clamp(0.0, 1.0)
+        .max(press_progress.clamp(0.0, 1.0));
     let h = lerp(idle_h, active_h, hot).min(metrics.track.h).max(1.0);
     let y = metrics.track.cy() - h * 0.5;
     let idle = rgba(theme.on_surface, 0.20);
@@ -1474,7 +1673,11 @@ pub fn menu_enter_transform(elapsed_secs: f32, reduced_motion: bool) -> (f32, f3
 /// Scales `rect` about `origin` (absolute point) by `scale`, preserving
 /// the anchor point — the menu-card transform at a given enter progress.
 pub fn menu_scaled_rect(rect: Rect, origin: (f32, f32), scale: f32) -> Rect {
-    let s = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let s = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
     Rect::new(
         origin.0 + (rect.x - origin.0) * s,
         origin.1 + (rect.y - origin.1) * s,
@@ -1507,7 +1710,11 @@ impl Default for MenuEnterTween {
 impl MenuEnterTween {
     /// Creates a new menu enter tween.
     pub fn new() -> Self {
-        Self { elapsed: MENU_ENTER_SECS, scale: 1.0, reduced_motion: false }
+        Self {
+            elapsed: MENU_ENTER_SECS,
+            scale: 1.0,
+            reduced_motion: false,
+        }
     }
 
     /// (Re)starts the enter animation.
@@ -1530,7 +1737,11 @@ impl MenuEnterTween {
     }
 
     fn duration_scale(&self) -> f32 {
-        if self.scale.is_finite() && self.scale > 0.0 { self.scale } else { 1.0 }
+        if self.scale.is_finite() && self.scale > 0.0 {
+            self.scale
+        } else {
+            1.0
+        }
     }
 
     /// `(alpha, scale)` for the current elapsed time.
@@ -1774,7 +1985,10 @@ impl Default for RippleTween {
 impl RippleTween {
     /// Creates a new ripple tween.
     pub fn new() -> Self {
-        Self { elapsed: f32::INFINITY, duration_scale: 1.0 }
+        Self {
+            elapsed: f32::INFINITY,
+            duration_scale: 1.0,
+        }
     }
 
     /// Updates the ripple tween start state.
@@ -1827,7 +2041,9 @@ mod tests {
     use super::*;
     use crate::render::{hex, FontFamily, RectMask, Scene, TextAnchor};
 
-    fn theme() -> ThemePalette { ThemePalette::default() }
+    fn theme() -> ThemePalette {
+        ThemePalette::default()
+    }
 
     #[test]
     fn press_corner_radius_scales_with_button_size() {
@@ -1835,20 +2051,42 @@ mod tests {
         assert_eq!(press_corner_radius(18.0, 36.0, 0.0), 18.0);
         let small_pressed = press_corner_radius(12.0, 24.0, 1.0);
         let large_pressed = press_corner_radius(32.0, 64.0, 1.0);
-        assert!((small_pressed - 12.0 * 0.55).abs() < 1e-4, "{small_pressed}");
-        assert!((large_pressed - 32.0 * 0.40).abs() < 1e-4, "{large_pressed}");
+        assert!(
+            (small_pressed - 12.0 * 0.55).abs() < 1e-4,
+            "{small_pressed}"
+        );
+        assert!(
+            (large_pressed - 32.0 * 0.40).abs() < 1e-4,
+            "{large_pressed}"
+        );
         // Midway interpolates; overshoot clamps to the target.
         let mid = press_corner_radius(18.0, 36.0, 0.5);
         assert!(mid < 18.0 && mid > press_corner_radius(18.0, 36.0, 1.0));
-        assert_eq!(press_corner_radius(18.0, 36.0, 1.4), press_corner_radius(18.0, 36.0, 1.0));
+        assert_eq!(
+            press_corner_radius(18.0, 36.0, 1.4),
+            press_corner_radius(18.0, 36.0, 1.0)
+        );
         assert_eq!(press_corner_radius(18.0, 36.0, -0.5), 18.0);
     }
 
     #[test]
     fn button_emits_surface_overlay_focus_and_label() {
         let mut scene = Scene::new(hex(0, 0.0));
-        let state = ControlState { hovered: true, pressed: true, focused: true, disabled: false };
-        button(&mut scene, Rect::new(10.0, 10.0, 120.0, 40.0), "Save", &theme(), ButtonVariant::Filled, state, 1.0);
+        let state = ControlState {
+            hovered: true,
+            pressed: true,
+            focused: true,
+            disabled: false,
+        };
+        button(
+            &mut scene,
+            Rect::new(10.0, 10.0, 120.0, 40.0),
+            "Save",
+            &theme(),
+            ButtonVariant::Filled,
+            state,
+            1.0,
+        );
         assert!(scene.rects.len() >= 3);
         let text = scene.texts.last().unwrap();
         assert_eq!(text.text, "Save");
@@ -1860,21 +2098,61 @@ mod tests {
     fn switch_and_slider_respond_to_progress() {
         let mut a = Scene::new(hex(0, 0.0));
         let mut b = Scene::new(hex(0, 0.0));
-        switch(&mut a, Rect::new(0.0, 0.0, 52.0, 32.0), false, 0.0, &theme(), ControlState::default());
-        switch(&mut b, Rect::new(0.0, 0.0, 52.0, 32.0), true, 1.0, &theme(), ControlState::default());
+        switch(
+            &mut a,
+            Rect::new(0.0, 0.0, 52.0, 32.0),
+            false,
+            0.0,
+            &theme(),
+            ControlState::default(),
+        );
+        switch(
+            &mut b,
+            Rect::new(0.0, 0.0, 52.0, 32.0),
+            true,
+            1.0,
+            &theme(),
+            ControlState::default(),
+        );
         assert_ne!(a.rects[0].fill, b.rects[0].fill);
         assert_ne!(a.rects.last().unwrap().x, b.rects.last().unwrap().x);
         let mut s = Scene::new(hex(0, 0.0));
-        slider(&mut s, Rect::new(0.0, 0.0, 100.0, 44.0), 0.5, &theme(), ControlState::default());
+        slider(
+            &mut s,
+            Rect::new(0.0, 0.0, 100.0, 44.0),
+            0.5,
+            &theme(),
+            ControlState::default(),
+        );
         // active segment + inactive segment + vertical handle
         assert!(s.rects.len() >= 3);
         assert!(s.rects.iter().any(|r| r.h >= 16.0 && r.w > 20.0));
         assert!(s.rects.iter().any(|r| r.w <= 4.5 && r.h >= 35.0));
         let mut hot = Scene::new(hex(0, 0.0));
-        slider(&mut hot, Rect::new(0.0, 0.0, 100.0, 44.0), 0.5, &theme(), ControlState { hovered: true, pressed: true, focused: true, disabled: false });
+        slider(
+            &mut hot,
+            Rect::new(0.0, 0.0, 100.0, 44.0),
+            0.5,
+            &theme(),
+            ControlState {
+                hovered: true,
+                pressed: true,
+                focused: true,
+                disabled: false,
+            },
+        );
         assert!(hot.rects.len() > s.rects.len());
         let mut disabled = Scene::new(hex(0, 0.0));
-        slider(&mut disabled, Rect::new(0.0, 0.0, 100.0, 44.0), 0.5, &theme(), ControlState { disabled: true, ..Default::default() });
+        slider(
+            &mut disabled,
+            Rect::new(0.0, 0.0, 100.0, 44.0),
+            0.5,
+            &theme(),
+            ControlState {
+                disabled: true,
+                ..Default::default()
+            },
+        );
         assert!(disabled.rects.iter().all(|r| r.fill[3] <= 0.38 + 1e-4));
     }
 
@@ -1883,8 +2161,18 @@ mod tests {
         use crate::render::RectMask;
         let mut flat = Scene::new(hex(0, 0.0));
         let mut high = Scene::new(hex(0, 0.0));
-        card_with_elevation(&mut flat, Rect::new(10.0, 10.0, 100.0, 80.0), &theme(), Elevation::Flat);
-        card_with_elevation(&mut high, Rect::new(10.0, 10.0, 100.0, 80.0), &theme(), Elevation::High);
+        card_with_elevation(
+            &mut flat,
+            Rect::new(10.0, 10.0, 100.0, 80.0),
+            &theme(),
+            Elevation::Flat,
+        );
+        card_with_elevation(
+            &mut high,
+            Rect::new(10.0, 10.0, 100.0, 80.0),
+            &theme(),
+            Elevation::High,
+        );
         // Flat: fill + outline only. High: two analytic shadow layers
         // (ambient + key) before the same fill + outline.
         assert_eq!(flat.rects.len(), 2);
@@ -1900,10 +2188,21 @@ mod tests {
         assert_eq!(shadow_sigmas, [17.0, 5.0]);
         // Shadow silhouettes are the card rect shifted down, not expanded
         // solid rects, and their radii match the card's.
-        assert_eq!((high.rects[0].x, high.rects[0].y, high.rects[0].w, high.rects[0].h), (10.0, 20.0, 100.0, 80.0));
+        assert_eq!(
+            (
+                high.rects[0].x,
+                high.rects[0].y,
+                high.rects[0].w,
+                high.rects[0].h
+            ),
+            (10.0, 20.0, 100.0, 80.0)
+        );
         assert_eq!((high.rects[1].x, high.rects[1].y), (10.0, 13.0));
         assert_eq!(high.rects[0].radii, high.rects[2].radii);
-        assert_ne!(flat.rects.last().unwrap().fill, high.rects.last().unwrap().fill);
+        assert_ne!(
+            flat.rects.last().unwrap().fill,
+            high.rects.last().unwrap().fill
+        );
     }
     #[test]
     fn icon_widgets_center_on_controls_at_every_type_scale() {
@@ -1957,7 +2256,9 @@ mod tests {
             );
         }
         let s = Scene::new(hex(0, 0.0));
-        assert!(s.with_clip(Rect::new(10.0, 20.0, 100.0, 50.0)).clip == Some([10.0, 20.0, 100.0, 50.0]));
+        assert!(
+            s.with_clip(Rect::new(10.0, 20.0, 100.0, 50.0)).clip == Some([10.0, 20.0, 100.0, 50.0])
+        );
     }
 
     #[test]
@@ -1975,28 +2276,44 @@ mod tests {
         assert!(m.animating);
         // Mid-enter, scale is between 0.75 and 1 (decel curve, no overshoot).
         let m = tracker
-            .update(Some(("Firefox", None)), t0 + Duration::from_millis(90), 180.0, 120.0, 8.0)
+            .update(
+                Some(("Firefox", None)),
+                t0 + Duration::from_millis(90),
+                180.0,
+                120.0,
+                8.0,
+            )
             .expect("mid enter");
         assert!(m.alpha > 0.5 && m.alpha < 1.0, "alpha {}", m.alpha);
         assert!(m.scale > 0.85 && m.scale <= 1.0, "scale {}", m.scale);
         assert!(m.y_offset > 0.0 && m.y_offset < 8.0);
         // Settled.
         let m = tracker
-            .update(Some(("Firefox", None)), t0 + Duration::from_millis(200), 180.0, 120.0, 8.0)
+            .update(
+                Some(("Firefox", None)),
+                t0 + Duration::from_millis(200),
+                180.0,
+                120.0,
+                8.0,
+            )
             .expect("settled");
         assert_eq!((m.alpha, m.scale, m.y_offset), (1.0, 1.0, 0.0));
         assert!(!m.animating);
         assert_eq!(tracker.current(), Some(("Firefox", None)));
         // Exit: exact reverse, label retained until done.
         let t1 = t0 + Duration::from_millis(400);
-        let m = tracker.update(None, t1, 180.0, 120.0, 8.0).expect("exit start");
+        let m = tracker
+            .update(None, t1, 180.0, 120.0, 8.0)
+            .expect("exit start");
         assert_eq!(m.alpha, 1.0);
         let m = tracker
             .update(None, t1 + Duration::from_millis(60), 180.0, 120.0, 8.0)
             .expect("mid exit");
         assert!(m.alpha > 0.0 && m.alpha < 1.0 && m.scale < 1.0);
         assert_eq!(tracker.current(), Some(("Firefox", None)));
-        assert!(tracker.update(None, t1 + Duration::from_millis(120), 180.0, 120.0, 8.0).is_none());
+        assert!(tracker
+            .update(None, t1 + Duration::from_millis(120), 180.0, 120.0, 8.0)
+            .is_none());
         assert_eq!(tracker.current(), None);
         // New target restarts the entrance.
         let m = tracker
@@ -2013,15 +2330,36 @@ mod tests {
         assert_eq!(state_layer_opacity(true, false), STATE_HOVER);
         assert_eq!(state_layer_opacity(true, true), STATE_PRESSED);
         assert_eq!(slot_state_layer_opacity(false, false, false), 0.0);
-        assert_eq!(slot_state_layer_opacity(true, false, false), STATE_TRAY_HOVER);
-        assert_eq!(slot_state_layer_opacity(false, false, true), STATE_TRAY_OPEN);
-        assert_eq!(slot_state_layer_opacity(true, true, true), STATE_TRAY_PRESSED);
+        assert_eq!(
+            slot_state_layer_opacity(true, false, false),
+            STATE_TRAY_HOVER
+        );
+        assert_eq!(
+            slot_state_layer_opacity(false, false, true),
+            STATE_TRAY_OPEN
+        );
+        assert_eq!(
+            slot_state_layer_opacity(true, true, true),
+            STATE_TRAY_PRESSED
+        );
 
         let mut scene = Scene::new(hex(0, 0.0));
         let theme = theme();
-        state_layer(&mut scene, Rect::new(0.0, 0.0, 40.0, 24.0), [8.0; 4], rgba(theme.on_surface, 1.0), 0.0);
+        state_layer(
+            &mut scene,
+            Rect::new(0.0, 0.0, 40.0, 24.0),
+            [8.0; 4],
+            rgba(theme.on_surface, 1.0),
+            0.0,
+        );
         assert!(scene.rects.is_empty());
-        state_layer(&mut scene, Rect::new(0.0, 0.0, 40.0, 24.0), [8.0; 4], rgba(theme.on_surface, 1.0), STATE_TRAY_HOVER);
+        state_layer(
+            &mut scene,
+            Rect::new(0.0, 0.0, 40.0, 24.0),
+            [8.0; 4],
+            rgba(theme.on_surface, 1.0),
+            STATE_TRAY_HOVER,
+        );
         assert_eq!(scene.rects.len(), 1);
         assert!((scene.rects[0].fill[3] - STATE_TRAY_HOVER).abs() < 1e-6);
 
@@ -2029,7 +2367,10 @@ mod tests {
         let tip = tooltip(
             &mut scene,
             bounds,
-            TooltipAnchor::Above { center_x: 195.0, bottom_y: 60.0 },
+            TooltipAnchor::Above {
+                center_x: 195.0,
+                bottom_y: 60.0,
+            },
             "Firefox",
             Some("Active window"),
             &theme,
@@ -2046,20 +2387,44 @@ mod tests {
         assert!(!caret_blink_visible(0.51));
         assert!(caret_blink_visible(1.05));
         let before = scene.rects.len();
-        text_caret(&mut scene, 10.0, 20.0, 16.0, 1.5, rgba(theme.primary, 1.0), false);
+        text_caret(
+            &mut scene,
+            10.0,
+            20.0,
+            16.0,
+            1.5,
+            rgba(theme.primary, 1.0),
+            false,
+        );
         assert_eq!(scene.rects.len(), before);
-        text_caret(&mut scene, 10.0, 20.0, 16.0, 1.5, rgba(theme.primary, 1.0), true);
+        text_caret(
+            &mut scene,
+            10.0,
+            20.0,
+            16.0,
+            1.5,
+            rgba(theme.primary, 1.0),
+            true,
+        );
         assert_eq!(scene.rects.len(), before + 1);
 
-        assert!(scrollbar_metrics(Rect::new(0.0, 0.0, 10.0, 100.0), 100.0, 100.0, 0.0, 24.0).is_none());
-        let metrics = scrollbar_metrics(Rect::new(0.0, 0.0, 10.0, 100.0), 100.0, 400.0, 150.0, 24.0).unwrap();
+        assert!(
+            scrollbar_metrics(Rect::new(0.0, 0.0, 10.0, 100.0), 100.0, 100.0, 0.0, 24.0).is_none()
+        );
+        let metrics =
+            scrollbar_metrics(Rect::new(0.0, 0.0, 10.0, 100.0), 100.0, 400.0, 150.0, 24.0).unwrap();
         assert!((metrics.thumb.h - 25.0).abs() < 1e-4);
         assert!((metrics.thumb.y - 37.5).abs() < 1e-4);
         assert!((scrollbar_offset_at(metrics, 0.0, 300.0) - 0.0).abs() < 1e-4);
         assert!((scrollbar_offset_at(metrics, 100.0, 300.0) - 300.0).abs() < 1e-4);
         // Horizontal counterpart mirrors the vertical geometry.
-        assert!(scrollbar_metrics_h(Rect::new(0.0, 0.0, 100.0, 10.0), 100.0, 100.0, 0.0, 24.0).is_none());
-        let hmetrics = scrollbar_metrics_h(Rect::new(0.0, 0.0, 100.0, 10.0), 100.0, 400.0, 150.0, 24.0).unwrap();
+        assert!(
+            scrollbar_metrics_h(Rect::new(0.0, 0.0, 100.0, 10.0), 100.0, 100.0, 0.0, 24.0)
+                .is_none()
+        );
+        let hmetrics =
+            scrollbar_metrics_h(Rect::new(0.0, 0.0, 100.0, 10.0), 100.0, 400.0, 150.0, 24.0)
+                .unwrap();
         assert!((hmetrics.thumb.w - 25.0).abs() < 1e-4);
         assert!((hmetrics.thumb.x - 37.5).abs() < 1e-4);
         assert!((scrollbar_offset_at_h(hmetrics, 0.0, 300.0) - 0.0).abs() < 1e-4);
@@ -2073,8 +2438,20 @@ mod tests {
         assert_eq!(scene.rects.len(), before + 1);
         assert!((scene.rects.last().unwrap().w - 8.0).abs() < 1e-4);
 
-        scene.vertical_fade_rect(0.0, 0.0, 100.0, 28.0, [0.0; 4], rgba(theme.surface, 1.0), 1.0, 0.5, 0.0);
-        assert!(matches!(scene.rects.last().unwrap().mask, RectMask::VerticalAlpha([a, b, c]) if (a - 1.0).abs() < 1e-5 && (b - 0.5).abs() < 1e-5 && c.abs() < 1e-5));
+        scene.vertical_fade_rect(
+            0.0,
+            0.0,
+            100.0,
+            28.0,
+            [0.0; 4],
+            rgba(theme.surface, 1.0),
+            1.0,
+            0.5,
+            0.0,
+        );
+        assert!(
+            matches!(scene.rects.last().unwrap().mask, RectMask::VerticalAlpha([a, b, c]) if (a - 1.0).abs() < 1e-5 && (b - 0.5).abs() < 1e-5 && c.abs() < 1e-5)
+        );
     }
 
     #[test]
@@ -2090,7 +2467,10 @@ mod tests {
         let tip = tooltip(
             &mut scene,
             bounds,
-            TooltipAnchor::Above { center_x: 100.0, bottom_y: 12.0 },
+            TooltipAnchor::Above {
+                center_x: 100.0,
+                bottom_y: 12.0,
+            },
             "Ghostty",
             Some("1 window"),
             &theme,
@@ -2107,7 +2487,10 @@ mod tests {
         let tip = tooltip(
             &mut scene,
             bounds,
-            TooltipAnchor::Below { center_x: 100.0, top_y: 70.0 },
+            TooltipAnchor::Below {
+                center_x: 100.0,
+                top_y: 70.0,
+            },
             "Tray",
             None,
             &theme,
@@ -2121,22 +2504,35 @@ mod tests {
     #[test]
     fn animated_scrollbar_sweeps_width_and_accent_color() {
         let theme = theme();
-        let metrics = scrollbar_metrics(Rect::new(10.0, 0.0, 10.0, 100.0), 100.0, 400.0, 0.0, 24.0).unwrap();
+        let metrics =
+            scrollbar_metrics(Rect::new(10.0, 0.0, 10.0, 100.0), 100.0, 400.0, 0.0, 24.0).unwrap();
         let mut scene = Scene::new(hex(0, 0.0));
         scrollbar_animated(&mut scene, metrics, &theme, 0.0, 0.0, 5.0, 8.0);
         let idle = scene.rects.last().unwrap().clone();
-        assert!((idle.x - 12.5).abs() < 1e-4 && (idle.w - 5.0).abs() < 1e-4, "{idle:?}");
+        assert!(
+            (idle.x - 12.5).abs() < 1e-4 && (idle.w - 5.0).abs() < 1e-4,
+            "{idle:?}"
+        );
         assert!((idle.fill[3] - 0.20).abs() < 1e-4);
         scrollbar_animated(&mut scene, metrics, &theme, 0.5, 0.0, 5.0, 8.0);
         let mid = scene.rects.last().unwrap().clone();
-        assert!((mid.w - 6.5).abs() < 1e-4 && (mid.x - 11.75).abs() < 1e-4, "{mid:?}");
+        assert!(
+            (mid.w - 6.5).abs() < 1e-4 && (mid.x - 11.75).abs() < 1e-4,
+            "{mid:?}"
+        );
         assert!((mid.fill[3] - 0.30).abs() < 1e-4);
         scrollbar_animated(&mut scene, metrics, &theme, 1.0, 1.0, 5.0, 8.0);
         let pressed = scene.rects.last().unwrap();
         // Pressed is the accent (primary), full opacity — never the error role.
-        assert_eq!([pressed.fill[0], pressed.fill[1], pressed.fill[2]], rgba(theme.primary, 1.0)[0..3]);
+        assert_eq!(
+            [pressed.fill[0], pressed.fill[1], pressed.fill[2]],
+            rgba(theme.primary, 1.0)[0..3]
+        );
         assert!((pressed.fill[3] - 1.0).abs() < 1e-4);
-        assert_ne!([pressed.fill[0], pressed.fill[1], pressed.fill[2]], rgba(theme.error, 1.0)[0..3]);
+        assert_ne!(
+            [pressed.fill[0], pressed.fill[1], pressed.fill[2]],
+            rgba(theme.error, 1.0)[0..3]
+        );
 
         let mut motion = ScrollbarMotion::new();
         assert_eq!(motion.progress(), (0.0, 0.0));
@@ -2159,7 +2555,16 @@ mod tests {
         let mut scene = Scene::new(hex(0, 0.0));
         // Button rect offset from the origin; press near its lower-right.
         let rect = Rect::new(100.0, 80.0, 120.0, 40.0);
-        press_ripple(&mut scene, rect, [20.0; 4], (90.0, 30.0), 0.5, 0.25, 0.12, [1.0, 1.0, 1.0, 1.0]);
+        press_ripple(
+            &mut scene,
+            rect,
+            [20.0; 4],
+            (90.0, 30.0),
+            0.5,
+            0.25,
+            0.12,
+            [1.0, 1.0, 1.0, 1.0],
+        );
         let item = &scene.rects[0];
         // Clip rect is exactly the parent rect; mask centre stays local.
         assert_eq!((item.x, item.y, item.w, item.h), (100.0, 80.0, 120.0, 40.0));
@@ -2191,7 +2596,10 @@ mod tests {
         assert_eq!(emphasized_decel(0.0), 0.0);
         assert_eq!(emphasized_decel(1.0), 1.0);
         let mid = emphasized_decel(0.5);
-        assert!(mid > 0.7 && mid < 1.0, "emphasized decel should be mostly there by mid: {mid}");
+        assert!(
+            mid > 0.7 && mid < 1.0,
+            "emphasized decel should be mostly there by mid: {mid}"
+        );
         assert_eq!(standard_ease(0.0), 0.0);
         assert!(standard_ease(0.5) > 0.5);
 
@@ -2199,7 +2607,10 @@ mod tests {
         assert_eq!((alpha0, scale0), (0.0, MENU_ENTER_SCALE));
         let (alpha_mid, scale_mid) = menu_enter_transform(0.14, false);
         assert!(alpha_mid > 0.5 && alpha_mid < 1.0, "{alpha_mid}");
-        assert!(scale_mid > MENU_ENTER_SCALE && scale_mid < 1.0, "{scale_mid}");
+        assert!(
+            scale_mid > MENU_ENTER_SCALE && scale_mid < 1.0,
+            "{scale_mid}"
+        );
         assert_eq!(menu_enter_transform(10.0, false), (1.0, 1.0));
         assert_eq!(menu_enter_transform(0.0, true), (1.0, 1.0));
 
@@ -2208,8 +2619,17 @@ mod tests {
         assert_eq!((scaled.x, scaled.y), (110.0, 60.0));
         assert!((scaled.w - 192.0).abs() < 1e-4);
 
-        let clamped = context_menu_rect(Rect::new(0.0, 0.0, 300.0, 200.0), 280.0, 190.0, 180.0, 120.0);
-        assert!(clamped.right() <= 292.0 && clamped.bottom() <= 192.0, "{clamped:?}");
+        let clamped = context_menu_rect(
+            Rect::new(0.0, 0.0, 300.0, 200.0),
+            280.0,
+            190.0,
+            180.0,
+            120.0,
+        );
+        assert!(
+            clamped.right() <= 292.0 && clamped.bottom() <= 192.0,
+            "{clamped:?}"
+        );
         assert!(clamped.x >= 8.0 && clamped.y >= 8.0);
         let inside = context_menu_rect(Rect::new(0.0, 0.0, 300.0, 200.0), 20.0, 24.0, 180.0, 120.0);
         assert_eq!((inside.x, inside.y), (20.0, 24.0));
@@ -2371,5 +2791,4 @@ mod tests {
         invalid_scale.advance(FOLD_SECS * 0.5);
         assert!((invalid_scale.progress - 0.5).abs() < 1e-4);
     }
-
 }

@@ -10,12 +10,18 @@
 
 use std::fmt;
 
-use crate::render::{icon_vcenter, line_height, text_vcenter, with_alpha, FontFamily, Rect, Rgba, Scene, TextAnchor};
+use crate::render::{
+    icon_vcenter, line_height, text_vcenter, with_alpha, FontFamily, Rect, Rgba, Scene, TextAnchor,
+};
 use crate::shapes::MaterialShape;
 use crate::theme::ThemePalette;
 
 fn js_round(value: f32) -> f32 {
-    if value.is_finite() { (value + 0.5).floor() } else { 0.0 }
+    if value.is_finite() {
+        (value + 0.5).floor()
+    } else {
+        0.0
+    }
 }
 
 fn rgba(rgb: [u8; 3], alpha: f32) -> Rgba {
@@ -284,12 +290,7 @@ impl LockField {
     /// Returns the selected text.
     pub fn selected_text(&self) -> String {
         match self.selection() {
-            Some((start, end)) => self
-                .text
-                .chars()
-                .skip(start)
-                .take(end - start)
-                .collect(),
+            Some((start, end)) => self.text.chars().skip(start).take(end - start).collect(),
             None => String::new(),
         }
     }
@@ -715,13 +716,7 @@ pub fn revealed_slot_layout(
 ) -> (Vec<f32>, f32) {
     let widths: Vec<f32> = chars
         .iter()
-        .map(|ch| {
-            revealed_slot_width(
-                pitch,
-                gap,
-                (measure)(&ch.to_string(), size),
-            )
-        })
+        .map(|ch| revealed_slot_width(pitch, gap, (measure)(&ch.to_string(), size)))
         .collect();
     let total: f32 = widths.iter().sum();
     (widths, (text_w - total).min(0.0))
@@ -796,9 +791,8 @@ pub fn draw_password_beads_for(
     let selection = field.selection();
     let wave_period = m.ms(1100.0).max(1.0);
     let wave = (now_ms as f32 % wave_period) / wave_period;
-    let shown_u = clamp01(
-        now_ms.saturating_sub(field.reveal_since_ms) as f32 / m.ms(250.0).max(1.0),
-    );
+    let shown_u =
+        clamp01(now_ms.saturating_sub(field.reveal_since_ms) as f32 / m.ms(250.0).max(1.0));
     let shown = if field.reveal {
         bezier(EASE_EMPHASIZED_DECEL, shown_u)
     } else {
@@ -814,15 +808,10 @@ pub fn draw_password_beads_for(
         let age = now_ms.saturating_sub(bead.born_ms + bead.lag_ms) as f32;
         let slot_w = if let Some(since) = bead.dying_since {
             let hold = if bead.hold { m.ms(200.0) } else { 0.0 };
-            let shut_u = clamp01(
-                (now_ms.saturating_sub(since) as f32 - hold) / m.ms(350.0).max(1.0),
-            );
+            let shut_u =
+                clamp01((now_ms.saturating_sub(since) as f32 - hold) / m.ms(350.0).max(1.0));
             let face = bead.ghost.map_or(pitch, |ch| {
-                revealed_slot_width(
-                    pitch,
-                    gap,
-                    (measure)(&ch.to_string(), glyph_size),
-                )
+                revealed_slot_width(pitch, gap, (measure)(&ch.to_string(), glyph_size))
             });
             let lane = pitch + (face - pitch) * shown;
             lane * (1.0 - bezier(EASE_EMPHASIZED_DECEL, shut_u)).max(0.02)
@@ -831,17 +820,9 @@ pub fn draw_password_beads_for(
             let melt = smoothstep(clamp01(
                 (age - m.ms(BEAD_HOLD_MS)) / m.ms(BEAD_MELT_MS).max(1.0),
             ));
-            let face = field
-                .text
-                .chars()
-                .nth(live_for_slot)
-                .map_or(pitch, |ch| {
-                    revealed_slot_width(
-                        pitch,
-                        gap,
-                        (measure)(&ch.to_string(), glyph_size),
-                    )
-                });
+            let face = field.text.chars().nth(live_for_slot).map_or(pitch, |ch| {
+                revealed_slot_width(pitch, gap, (measure)(&ch.to_string(), glyph_size))
+            });
             let lane = pitch + (face - pitch) * shown;
             live_for_slot += 1;
             bead_slot_width(lane, (pop_u * 1.2).min(1.0), melt)
@@ -906,13 +887,11 @@ pub fn draw_password_beads_for(
         ));
         let twist_u = clamp01(age / m.ms(900.0).max(1.0));
         let twist_e = (twist_u * std::f32::consts::FRAC_PI_2).sin();
-        let rotation = bead.tilt_mdeg as f32 / 1000.0
-            + bead.turn_mdeg as f32 / 1000.0 * twist_e;
+        let rotation = bead.tilt_mdeg as f32 / 1000.0 + bead.turn_mdeg as f32 / 1000.0 * twist_e;
         let (gone, alpha_gone) = if let Some(since) = dying {
             let hold = if bead.hold { m.ms(200.0) } else { 0.0 };
-            let gone_u = clamp01(
-                (now_ms.saturating_sub(since) as f32 - hold) / m.ms(250.0).max(1.0),
-            );
+            let gone_u =
+                clamp01((now_ms.saturating_sub(since) as f32 - hold) / m.ms(250.0).max(1.0));
             (gone_u, 1.0 - gone_u)
         } else {
             (0.0, 1.0)
@@ -1016,8 +995,10 @@ pub fn draw_password_beads_for(
             }
             caret_x += slots[index].0;
         }
-        let caret_x =
-            caret_x.clamp(text_left, (text_left + text_w - m.dp(2.0).max(1.0)).max(text_left));
+        let caret_x = caret_x.clamp(
+            text_left,
+            (text_left + text_w - m.dp(2.0).max(1.0)).max(text_left),
+        );
         scene.rect(
             caret_x,
             cy - line_height(glyph_size) * 0.5,
@@ -1155,9 +1136,7 @@ pub fn draw_auth_field(
     let success_t = match (spec.good, spec.good_since_ms) {
         (true, Some(since)) => bezier(
             EASE_EMPHASIZED_DECEL,
-            clamp01(
-                spec.now_ms.saturating_sub(since) as f32 / m.ms(420.0).max(1.0),
-            ),
+            clamp01(spec.now_ms.saturating_sub(since) as f32 / m.ms(420.0).max(1.0)),
         ),
         (true, None) => 1.0,
         (false, _) => 0.0,
@@ -1206,7 +1185,11 @@ pub fn draw_auth_field(
             scene,
             leading_cx,
             pill.cy(),
-            if spec.good { "check" } else { spec.leading_glyph },
+            if spec.good {
+                "check"
+            } else {
+                spec.leading_glyph
+            },
             leading_size,
             leading_color,
         );
@@ -1272,8 +1255,8 @@ pub fn draw_auth_field(
     } else if field.is_empty() {
         if spec.show_placeholder {
             let size = field_size.min(pill.h * 0.4);
-            let placeholder_alpha = if spec.focused { 0.9 } else { 0.6 }
-                * if spec.busy { 0.6 } else { 1.0 };
+            let placeholder_alpha =
+                if spec.focused { 0.9 } else { 0.6 } * if spec.busy { 0.6 } else { 1.0 };
             scene.text(
                 text_left,
                 text_vcenter(pill.cy(), size),
@@ -1321,7 +1304,8 @@ pub fn draw_auth_field(
             let dot_d = bead_dot_diameter(m.dp(12.0).max(4.0), 1.0, 1.0).max(2.0);
             let gap = m.dp(4.0);
             let chars: Vec<char> = field.text.chars().collect();
-            let (widths, shift) = revealed_slot_layout(&chars, dot_d + gap, gap, size, text_w, spec.measure);
+            let (widths, shift) =
+                revealed_slot_layout(&chars, dot_d + gap, gap, size, text_w, spec.measure);
             let cursor = field.cursor.min(chars.len());
             if let Some((sel_start, sel_end)) = field.selection() {
                 let a = sel_start.min(chars.len());
@@ -1427,10 +1411,10 @@ pub fn draw_auth_field(
         if let Some((sel_start, sel_end)) = field.selection() {
             let a = field.byte_at(sel_start);
             let b = field.byte_at(sel_end);
-            let sx = (text_left + (spec.measure)(&text[..a], size))
-                .clamp(text_left, text_left + text_w);
-            let ex = (text_left + (spec.measure)(&text[..b], size))
-                .clamp(text_left, text_left + text_w);
+            let sx =
+                (text_left + (spec.measure)(&text[..a], size)).clamp(text_left, text_left + text_w);
+            let ex =
+                (text_left + (spec.measure)(&text[..b], size)).clamp(text_left, text_left + text_w);
             if ex - sx > 0.5 {
                 scene.round_rect(
                     sx,
@@ -1455,8 +1439,7 @@ pub fn draw_auth_field(
         if spec.focused && caret_visible {
             let cursor = field.cursor.min(field.char_count());
             let byte = field.byte_at(cursor);
-            let cursor_x = (text_left
-                + (spec.measure)(&text[..byte], size))
+            let cursor_x = (text_left + (spec.measure)(&text[..byte], size))
                 .clamp(text_left, text_right - m.dp(2.0).max(0.0));
             scene.rect(
                 cursor_x,
@@ -1519,12 +1502,7 @@ pub fn draw_auth_field(
                 } else {
                     0.35
                 };
-                scene.circle(
-                    cx,
-                    cy_s,
-                    m.dp(1.6).max(1.0),
-                    color_alpha(spinner_color, a),
-                );
+                scene.circle(cx, cy_s, m.dp(1.6).max(1.0), color_alpha(spinner_color, a));
             }
         } else {
             if spec.good && success_t < 1.0 {
@@ -1568,9 +1546,5 @@ pub fn draw_auth_field(
         }
     }
 
-    AuthFieldLayout {
-        pill,
-        eye,
-        submit,
-    }
+    AuthFieldLayout { pill, eye, submit }
 }

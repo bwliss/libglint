@@ -8,9 +8,9 @@ use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 use cosmic_text::{
-    Attrs, Buffer, CacheKeyFlags, Color as CosmicColor, Fallback, Family, FeatureTag,
-    FontFeatures, FontSystem, LayoutGlyph, Metrics, PlatformFallback, Shaping, SwashCache,
-    SwashContent, Weight, Wrap,
+    Attrs, Buffer, CacheKeyFlags, Color as CosmicColor, Fallback, Family, FeatureTag, FontFeatures,
+    FontSystem, LayoutGlyph, Metrics, PlatformFallback, Shaping, SwashCache, SwashContent, Weight,
+    Wrap,
 };
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
@@ -123,7 +123,12 @@ pub fn hex(hex: u32, alpha: f32) -> Rgba {
 
 /// Builds an RGBA color from 8-bit RGB channels and alpha.
 pub fn rgb(color: [u8; 3], alpha: f32) -> Rgba {
-    [color[0] as f32 / 255.0, color[1] as f32 / 255.0, color[2] as f32 / 255.0, alpha]
+    [
+        color[0] as f32 / 255.0,
+        color[1] as f32 / 255.0,
+        color[2] as f32 / 255.0,
+        alpha,
+    ]
 }
 
 /// Returns `color` with the supplied alpha channel.
@@ -266,11 +271,10 @@ impl RectMask {
         match self {
             Self::None => [0.0; 3],
             Self::FillFromBottom(fraction) => [(0.5 - fraction) * h * scale, 0.0, -1.0],
-            Self::Circle { center: (x, y), radius } => [
-                (x - w * 0.5) * scale,
-                (y - h * 0.5) * scale,
-                radius * scale,
-            ],
+            Self::Circle {
+                center: (x, y),
+                radius,
+            } => [(x - w * 0.5) * scale, (y - h * 0.5) * scale, radius * scale],
             Self::VerticalAlpha([top, middle, bottom]) => [top, middle, -2.0 - bottom],
             // sigma (physical px) in x; sentinel -10 in z selects the
             // shadow falloff in fs_rect and the expanded pad in vs_rect.
@@ -302,15 +306,25 @@ pub struct Rect {
 
 impl Rect {
     /// Creates a rectangle in logical coordinates.
-    pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self { Self { x, y, w, h } }
+    pub fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self { x, y, w, h }
+    }
     /// Returns the x coordinate of the right edge.
-    pub fn right(self) -> f32 { self.x + self.w }
+    pub fn right(self) -> f32 {
+        self.x + self.w
+    }
     /// Returns the y coordinate of the bottom edge.
-    pub fn bottom(self) -> f32 { self.y + self.h }
+    pub fn bottom(self) -> f32 {
+        self.y + self.h
+    }
     /// Returns the horizontal center coordinate.
-    pub fn cx(self) -> f32 { self.x + self.w * 0.5 }
+    pub fn cx(self) -> f32 {
+        self.x + self.w * 0.5
+    }
     /// Returns the vertical center coordinate.
-    pub fn cy(self) -> f32 { self.y + self.h * 0.5 }
+    pub fn cy(self) -> f32 {
+        self.y + self.h * 0.5
+    }
     /// Returns whether the rectangle contains `(px, py)`.
     pub fn contains(self, px: f32, py: f32) -> bool {
         px >= self.x && px < self.right() && py >= self.y && py < self.bottom()
@@ -354,9 +368,19 @@ impl MaterialRipple {
         let grow = 1.0 - 0.9 * (1.0 - progress).powi(3);
         let rect = self.bounds;
         let first = scene.rects.len();
-        scene.round_rect(rect.x, rect.y, rect.w, rect.h, self.radius, with_alpha(tint, 0.12 * (1.0 - fade)));
+        scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            self.radius,
+            with_alpha(tint, 0.12 * (1.0 - fade)),
+        );
         if let Some(item) = scene.rects.get_mut(first) {
-            item.mask = RectMask::Circle { center: self.origin, radius: rect.w.hypot(rect.h) * grow };
+            item.mask = RectMask::Circle {
+                center: self.origin,
+                radius: rect.w.hypot(rect.h) * grow,
+            };
         }
         true
     }
@@ -765,10 +789,19 @@ fn append_stroke_aa_fringe(
             let b1 = [b[0] + nx * (half + fringe), b[1] + ny * (half + fringe)];
             vertices.push(ShapeVertex { pos: a0, color });
             vertices.push(ShapeVertex { pos: b0, color });
-            vertices.push(ShapeVertex { pos: b1, color: outer });
+            vertices.push(ShapeVertex {
+                pos: b1,
+                color: outer,
+            });
             vertices.push(ShapeVertex { pos: a0, color });
-            vertices.push(ShapeVertex { pos: b1, color: outer });
-            vertices.push(ShapeVertex { pos: a1, color: outer });
+            vertices.push(ShapeVertex {
+                pos: b1,
+                color: outer,
+            });
+            vertices.push(ShapeVertex {
+                pos: a1,
+                color: outer,
+            });
         }
     }
 }
@@ -905,7 +938,10 @@ fn push_unique_ci(list: &mut Vec<String>, value: &str) {
     if trimmed.is_empty() {
         return;
     }
-    if !list.iter().any(|existing| existing.eq_ignore_ascii_case(trimmed)) {
+    if !list
+        .iter()
+        .any(|existing| existing.eq_ignore_ascii_case(trimmed))
+    {
         list.push(trimmed.to_owned());
     }
 }
@@ -1275,16 +1311,21 @@ fn register_variable_weights(db: &mut fontdb::Database) -> HashSet<String> {
     let mut variable_families = HashSet::new();
     let faces: Vec<_> = db.faces().cloned().collect();
     for face in faces {
-        let range = db.with_face_data(face.id, |data, index| {
-            let font = FontRef::from_index(data, index).ok()?;
-            let axis = font.axes().get_by_tag(Tag::new(b"wght"))?;
-            Some((axis.min_value(), axis.max_value()))
-        }).flatten();
+        let range = db
+            .with_face_data(face.id, |data, index| {
+                let font = FontRef::from_index(data, index).ok()?;
+                let axis = font.axes().get_by_tag(Tag::new(b"wght"))?;
+                Some((axis.min_value(), axis.max_value()))
+            })
+            .flatten();
         let Some((min, max)) = range else { continue };
         for (name, _) in &face.families {
             variable_families.insert(name.trim().to_ascii_lowercase());
         }
-        let flex = face.families.iter().any(|(name, _)| name.eq_ignore_ascii_case("Google Sans Flex"));
+        let flex = face
+            .families
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("Google Sans Flex"));
         // Every variable face (not just the Flex brand) gets step-25
         // aliases: shaping paths that pass raw weights (450/560/640…)
         // must still land on the requested family instead of falling
@@ -1292,7 +1333,9 @@ fn register_variable_weights(db: &mut fontdb::Database) -> HashSet<String> {
         let _ = flex;
         let weights: Vec<u16> = (1..=40).map(|n| n * 25).collect();
         for weight in weights {
-            if weight == face.weight.0 || (weight as f32) < min || (weight as f32) > max { continue; }
+            if weight == face.weight.0 || (weight as f32) < min || (weight as f32) > max {
+                continue;
+            }
             let mut alias = face.clone();
             alias.weight = fontdb::Weight(weight);
             db.push_face_info(alias);
@@ -1381,7 +1424,6 @@ fn backdrop_draw_rect(
     }
 }
 
-
 /// An offscreen RGBA8 sRGB image returned by [`Renderer::render_to_image`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RenderedImage {
@@ -1424,7 +1466,9 @@ impl RenderedImage {
             return None;
         }
         let index = ((y * self.width + x) * 4) as usize;
-        self.rgba.get(index..index + 4).map(|p| [p[0], p[1], p[2], p[3]])
+        self.rgba
+            .get(index..index + 4)
+            .map(|p| [p[0], p[1], p[2], p[3]])
     }
 }
 
@@ -1831,4 +1875,3 @@ pub use reveal::{
 
 #[cfg(test)]
 mod tests;
-

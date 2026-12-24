@@ -15,7 +15,7 @@ use glint::harness::Harness;
 use glint::icons::{IconAsset, IconCache, IconVariant};
 use glint::input::{HitTarget, Key, Modifiers, PointerButton, UiEvent, UiInput};
 use glint::layout::{
-    centered_text_y, centered_icon_y, column, estimate_text_width, row, space_between_column,
+    centered_icon_y, centered_text_y, column, estimate_text_width, row, space_between_column,
     wrap_row, Constraints, Insets,
 };
 use glint::motion::{MotionRole, Spring};
@@ -91,7 +91,12 @@ impl DemoLayout {
             badge_w,
             badge_h,
         );
-        let title = Rect::new(header.x, header.y, (header.w - badge_w - 16.0).max(0.0), header_h);
+        let title = Rect::new(
+            header.x,
+            header.y,
+            (header.w - badge_w - 16.0).max(0.0),
+            header_h,
+        );
 
         let gap = (16.0 * sf).clamp(12.0, 22.0);
         let bottom_h = (82.0 * sf).clamp(68.0, 98.0).min(content_h * 0.24);
@@ -104,7 +109,8 @@ impl DemoLayout {
         let min_right = 292.0 * sf;
         let constraints = Constraints::new(content_w, content_w, main_h, main_h);
         let (cols, stacked) = if constraints.fits_two_columns(min_left, min_right, gap) {
-            let (cols, _) = glint::layout::responsive_columns(main_area, 0.57, min_left, min_right, gap);
+            let (cols, _) =
+                glint::layout::responsive_columns(main_area, 0.57, min_left, min_right, gap);
             (cols, false)
         } else {
             // Single-column reflow: hero card above controls card.
@@ -151,26 +157,34 @@ impl DemoLayout {
         let chip_icon_size = label_size * 1.25;
         let chip_width = |label: &str| {
             let text_w = estimate_text_width(label, label_size);
-            (14.0 * sf + chip_icon_size + 8.0 * sf + text_w + 16.0 * sf + 10.0 * sf).min(right_inner.w)
+            (14.0 * sf + chip_icon_size + 8.0 * sf + text_w + 16.0 * sf + 10.0 * sf)
+                .min(right_inner.w)
         };
         let chip_widths = [chip_width("Connected"), chip_width("Battery 82%")];
         let chip_gap = 10.0 * sf;
         let chips_wrap = chip_widths[0] + chip_widths[1] + chip_gap > right_inner.w;
-        let chips_row_h = if chips_wrap { chip_h * 2.0 + 8.0 * sf } else { chip_h };
-        let chips_section_h = line_height(TypeRole::LabelMedium, type_scale) + 6.0 * sf + chips_row_h;
+        let chips_row_h = if chips_wrap {
+            chip_h * 2.0 + 8.0 * sf
+        } else {
+            chip_h
+        };
+        let chips_section_h =
+            line_height(TypeRole::LabelMedium, type_scale) + 6.0 * sf + chips_row_h;
 
         let switch_h = (line_height(TypeRole::TitleSmall, type_scale)
             + 3.0 * sf
             + line_height(TypeRole::BodySmall, type_scale))
-            .max(30.0 * sf);
-        let slider_section_h = line_height(TypeRole::LabelLarge, type_scale) + 4.0 * sf + (46.0 * sf);
+        .max(30.0 * sf);
+        let slider_section_h =
+            line_height(TypeRole::LabelLarge, type_scale) + 4.0 * sf + (46.0 * sf);
         let callout_h = (64.0 * sf).clamp(56.0, 78.0);
         let right_title_h = line_height(TypeRole::TitleLarge, type_scale);
 
         let mut heights = vec![right_title_h, switch_h, slider_section_h, chips_section_h];
         let base_total: f32 = heights.iter().sum();
         let min_gaps = 4.0 * sf * (heights.len().saturating_sub(1) as f32);
-        let show_callout = !compact && base_total + callout_h + min_gaps + 12.0 * sf <= right_inner.h;
+        let show_callout =
+            !compact && base_total + callout_h + min_gaps + 12.0 * sf <= right_inner.h;
         if show_callout {
             heights.push(callout_h);
         }
@@ -231,14 +245,29 @@ impl DemoLayout {
         let details_w = btn_w("Details", 100.0);
         let skip_w = btn_w("Skip", 72.0);
         let button_continue = Rect::new(bar_inset.x, button_y, continue_w, button_h);
-        let button_details = Rect::new(button_continue.right() + 10.0 * sf, button_y, details_w, button_h);
-        let button_skip = Rect::new(button_details.right() + 10.0 * sf, button_y, skip_w, button_h);
+        let button_details = Rect::new(
+            button_continue.right() + 10.0 * sf,
+            button_y,
+            details_w,
+            button_h,
+        );
+        let button_skip = Rect::new(
+            button_details.right() + 10.0 * sf,
+            button_y,
+            skip_w,
+            button_h,
+        );
         let tile_w = (68.0 * sf).clamp(62.0, 80.0);
         let tile_gap = 8.0 * sf;
         let tiles_w = tile_w * 3.0 + tile_gap * 2.0;
         let tiles_x = (bar_inset.right() - tiles_w).max(button_skip.right() + 12.0);
         let tiles = row(
-            Rect::new(tiles_x, bar_inset.y, tiles_w.min(bar_inset.right() - tiles_x), bar_inset.h),
+            Rect::new(
+                tiles_x,
+                bar_inset.y,
+                tiles_w.min(bar_inset.right() - tiles_x),
+                bar_inset.h,
+            ),
             &[tile_w; 3],
             tile_gap,
         );
@@ -298,7 +327,8 @@ impl Demo {
                 UiEvent::Clicked(id) => match id.as_str() {
                     "switch" | "chip-connected" => {
                         self.toggle = !self.toggle;
-                        self.toggle_spring.retarget(if self.toggle { 1.0 } else { 0.0 });
+                        self.toggle_spring
+                            .retarget(if self.toggle { 1.0 } else { 0.0 });
                     }
                     _ => {}
                 },
@@ -401,7 +431,8 @@ impl Demo {
         );
 
         let caption_size = role_size(TypeRole::LabelMedium, type_scale);
-        let caption_zone = (36.0 * sf).max(line_height(TypeRole::LabelMedium, type_scale) + 10.0 * sf);
+        let caption_zone =
+            (36.0 * sf).max(line_height(TypeRole::LabelMedium, type_scale) + 10.0 * sf);
         let usable_h = (layout.stage.h - caption_zone).max(24.0);
         let shape_size = (usable_h * 0.78).clamp(40.0, 232.0 * sf);
         let center_x = layout.stage.cx();
@@ -444,7 +475,11 @@ impl Demo {
         scene.text_anchored(
             center_x,
             centered_text_y(layout.stage.bottom() - caption_zone * 0.5, caption_size),
-            if self.toggle { "Cookie 9 → Sunny" } else { "Sunny → Cookie 9" },
+            if self.toggle {
+                "Cookie 9 → Sunny"
+            } else {
+                "Sunny → Cookie 9"
+            },
             caption_size,
             TypeRole::LabelMedium.weight(),
             widgets::rgba(on_surface_variant, 1.0),
@@ -795,10 +830,19 @@ impl Demo {
     }
 
     fn register(&self, harness: &mut Harness, layout: &DemoLayout) {
-        harness.interaction.values.insert("volume".to_owned(), self.slider);
-        harness.interaction.register(HitTarget::new("continue", layout.button_continue).label("Continue"));
-        harness.interaction.register(HitTarget::new("details", layout.button_details).label("Details"));
-        harness.interaction.register(HitTarget::new("skip", layout.button_skip).label("Skip"));
+        harness
+            .interaction
+            .values
+            .insert("volume".to_owned(), self.slider);
+        harness
+            .interaction
+            .register(HitTarget::new("continue", layout.button_continue).label("Continue"));
+        harness
+            .interaction
+            .register(HitTarget::new("details", layout.button_details).label("Details"));
+        harness
+            .interaction
+            .register(HitTarget::new("skip", layout.button_skip).label("Skip"));
         harness.interaction.register(
             HitTarget::new("switch", layout.switch_rect)
                 .role(Role::Switch)
@@ -819,9 +863,15 @@ impl Demo {
                 .role(Role::Button)
                 .label("Battery 82%"),
         );
-        harness.interaction.register(HitTarget::new("tile-wifi", layout.tile_wifi).label("Wi-Fi"));
-        harness.interaction.register(HitTarget::new("tile-sound", layout.tile_sound).label("Sound"));
-        harness.interaction.register(HitTarget::new("tile-files", layout.tile_files).label("Files"));
+        harness
+            .interaction
+            .register(HitTarget::new("tile-wifi", layout.tile_wifi).label("Wi-Fi"));
+        harness
+            .interaction
+            .register(HitTarget::new("tile-sound", layout.tile_sound).label("Sound"));
+        harness
+            .interaction
+            .register(HitTarget::new("tile-files", layout.tile_files).label("Files"));
     }
 }
 
@@ -861,9 +911,27 @@ fn parse_args() -> Result<Args, String> {
                 std::process::exit(0);
             }
             "--out" => out = Some(PathBuf::from(args.next().ok_or("--out needs a path")?)),
-            "--width" => width = args.next().ok_or("--width needs a number")?.parse().map_err(|_| "invalid width")?,
-            "--height" => height = args.next().ok_or("--height needs a number")?.parse().map_err(|_| "invalid height")?,
-            "--type-scale" => type_scale = args.next().ok_or("--type-scale needs a number")?.parse().map_err(|_| "invalid type scale")?,
+            "--width" => {
+                width = args
+                    .next()
+                    .ok_or("--width needs a number")?
+                    .parse()
+                    .map_err(|_| "invalid width")?
+            }
+            "--height" => {
+                height = args
+                    .next()
+                    .ok_or("--height needs a number")?
+                    .parse()
+                    .map_err(|_| "invalid height")?
+            }
+            "--type-scale" => {
+                type_scale = args
+                    .next()
+                    .ok_or("--type-scale needs a number")?
+                    .parse()
+                    .map_err(|_| "invalid type scale")?
+            }
             "--events" => events.push(args.next().ok_or("--events needs a script")?),
             "--dump-a11y" => dump_a11y = true,
             "--bench-icons" => {
@@ -892,32 +960,65 @@ fn parse_script(script: &str) -> Result<Vec<UiInput>, String> {
     let mut out = Vec::new();
     for raw in script.split(';') {
         let item = raw.trim();
-        if item.is_empty() { continue; }
+        if item.is_empty() {
+            continue;
+        }
         let (name, value) = item.split_once(':').unwrap_or((item, ""));
         let input = match name {
             "move" | "down" | "up" | "rightdown" | "rightup" => {
-                let mut parts = value
-                    .split(',')
-                    .map(|v| v.trim().parse::<f32>().map_err(|_| format!("bad coordinate in `{item}`")));
-                let x = parts.next().ok_or_else(|| format!("missing x in `{item}`"))??;
-                let y = parts.next().ok_or_else(|| format!("missing y in `{item}`"))??;
+                let mut parts = value.split(',').map(|v| {
+                    v.trim()
+                        .parse::<f32>()
+                        .map_err(|_| format!("bad coordinate in `{item}`"))
+                });
+                let x = parts
+                    .next()
+                    .ok_or_else(|| format!("missing x in `{item}`"))??;
+                let y = parts
+                    .next()
+                    .ok_or_else(|| format!("missing y in `{item}`"))??;
                 match name {
                     "move" => UiInput::PointerMove { x, y },
-                    "down" => UiInput::PointerDown { x, y, button: PointerButton::Primary },
-                    "up" => UiInput::PointerUp { x, y, button: PointerButton::Primary },
-                    "rightdown" => UiInput::PointerDown { x, y, button: PointerButton::Secondary },
-                    _ => UiInput::PointerUp { x, y, button: PointerButton::Secondary },
+                    "down" => UiInput::PointerDown {
+                        x,
+                        y,
+                        button: PointerButton::Primary,
+                    },
+                    "up" => UiInput::PointerUp {
+                        x,
+                        y,
+                        button: PointerButton::Primary,
+                    },
+                    "rightdown" => UiInput::PointerDown {
+                        x,
+                        y,
+                        button: PointerButton::Secondary,
+                    },
+                    _ => UiInput::PointerUp {
+                        x,
+                        y,
+                        button: PointerButton::Secondary,
+                    },
                 }
             }
             "scroll" => {
                 let parts: Vec<f32> = value
                     .split(',')
-                    .map(|v| v.trim().parse::<f32>().map_err(|_| format!("bad scroll in `{item}`")))
+                    .map(|v| {
+                        v.trim()
+                            .parse::<f32>()
+                            .map_err(|_| format!("bad scroll in `{item}`"))
+                    })
                     .collect::<Result<_, _>>()?;
                 if parts.len() != 4 {
                     return Err(format!("scroll needs x,y,dx,dy in `{item}`"));
                 }
-                UiInput::Scroll { x: parts[0], y: parts[1], delta_x: parts[2], delta_y: parts[3] }
+                UiInput::Scroll {
+                    x: parts[0],
+                    y: parts[1],
+                    delta_x: parts[2],
+                    delta_y: parts[3],
+                }
             }
             "key" => {
                 let mut modifiers = Modifiers::default();
@@ -950,11 +1051,17 @@ fn parse_script(script: &str) -> Result<Vec<UiInput>, String> {
                 UiInput::Key { key, modifiers }
             }
             "text" => {
-                let ch = value.chars().next().ok_or_else(|| format!("empty text in `{item}`"))?;
+                let ch = value
+                    .chars()
+                    .next()
+                    .ok_or_else(|| format!("empty text in `{item}`"))?;
                 UiInput::Text(ch)
             }
             "tick" => {
-                let dt_ms = value.trim().parse::<f32>().map_err(|_| format!("bad tick in `{item}`"))?;
+                let dt_ms = value
+                    .trim()
+                    .parse::<f32>()
+                    .map_err(|_| format!("bad tick in `{item}`"))?;
                 UiInput::Tick { dt_ms }
             }
             other => return Err(format!("unknown event `{other}`")),

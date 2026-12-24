@@ -209,7 +209,8 @@ impl TextEdit {
     }
 
     fn push_history(&mut self) {
-        self.history.push((self.text.clone(), self.cursor, self.anchor));
+        self.history
+            .push((self.text.clone(), self.cursor, self.anchor));
         if self.history.len() > 100 {
             self.history.remove(0);
         }
@@ -474,7 +475,8 @@ impl TextEdit {
     pub fn undo(&mut self) -> bool {
         match self.history.pop() {
             Some((text, cursor, anchor)) => {
-                self.redo.push((self.text.clone(), self.cursor, self.anchor));
+                self.redo
+                    .push((self.text.clone(), self.cursor, self.anchor));
                 if self.redo.len() > 100 {
                     self.redo.remove(0);
                 }
@@ -491,7 +493,8 @@ impl TextEdit {
     pub fn redo(&mut self) -> bool {
         match self.redo.pop() {
             Some((text, cursor, anchor)) => {
-                self.history.push((self.text.clone(), self.cursor, self.anchor));
+                self.history
+                    .push((self.text.clone(), self.cursor, self.anchor));
                 if self.history.len() > 100 {
                     self.history.remove(0);
                 }
@@ -675,7 +678,11 @@ pub fn word_range_at(text: &str, index: usize) -> (usize, usize) {
     let probe = |from: usize| -> (usize, usize) {
         let mut start = from;
         while start > 0 {
-            let prev = text[..start].char_indices().next_back().map(|(i, _)| i).unwrap_or(0);
+            let prev = text[..start]
+                .char_indices()
+                .next_back()
+                .map(|(i, _)| i)
+                .unwrap_or(0);
             if is_word(prev, start) {
                 start = prev;
             } else {
@@ -684,7 +691,11 @@ pub fn word_range_at(text: &str, index: usize) -> (usize, usize) {
         }
         let mut end = from;
         while end < text.len() {
-            let next = text[end..].chars().next().map(|ch| end + ch.len_utf8()).unwrap_or(text.len());
+            let next = text[end..]
+                .chars()
+                .next()
+                .map(|ch| end + ch.len_utf8())
+                .unwrap_or(text.len());
             if is_word(end, next) {
                 end = next;
             } else {
@@ -698,7 +709,11 @@ pub fn word_range_at(text: &str, index: usize) -> (usize, usize) {
         return (start, end);
     }
     if index > 0 {
-        let prev = text[..index].char_indices().next_back().map(|(i, _)| i).unwrap_or(0);
+        let prev = text[..index]
+            .char_indices()
+            .next_back()
+            .map(|(i, _)| i)
+            .unwrap_or(0);
         return probe(prev);
     }
     (index, index)
@@ -738,8 +753,14 @@ mod tests {
     #[test]
     fn typing_backspace_delete_and_selection() {
         let mut e = TextEdit::new();
-        assert!(e.apply_key(&TextInputKey::Insert("hél".into()), false, false).changed);
-        assert!(e.apply_key(&TextInputKey::Insert("lo".into()), false, false).changed);
+        assert!(
+            e.apply_key(&TextInputKey::Insert("hél".into()), false, false)
+                .changed
+        );
+        assert!(
+            e.apply_key(&TextInputKey::Insert("lo".into()), false, false)
+                .changed
+        );
         assert_eq!(e.text(), "héllo");
         assert_eq!(e.cursor(), "héllo".len());
         assert!(e.apply_key(&TextInputKey::Backspace, false, false).changed);
@@ -752,7 +773,10 @@ mod tests {
         e.apply_key(&TextInputKey::Right, true, false);
         assert!(e.has_selection());
         assert_eq!(e.selected_text(), "é");
-        assert!(e.apply_key(&TextInputKey::Insert("a".into()), false, false).changed);
+        assert!(
+            e.apply_key(&TextInputKey::Insert("a".into()), false, false)
+                .changed
+        );
         assert_eq!(e.text(), "all");
         assert!(!e.has_selection());
         // Backspace at start is handled but unchanged.
@@ -822,22 +846,46 @@ mod tests {
         assert!(e.apply_key(&TextInputKey::Delete, false, true).changed);
         assert_eq!(e.text(), "alpha   ");
         // Undo restores the deleted word, redo removes it again.
-        assert!(e.apply_key(&TextInputKey::Insert("z".into()), false, true).changed);
+        assert!(
+            e.apply_key(&TextInputKey::Insert("z".into()), false, true)
+                .changed
+        );
         assert_eq!(e.text(), "alpha beta  ");
-        assert!(e.apply_key(&TextInputKey::Insert("z".into()), true, true).changed);
+        assert!(
+            e.apply_key(&TextInputKey::Insert("z".into()), true, true)
+                .changed
+        );
         assert_eq!(e.text(), "alpha   ");
         let mut r = TextEdit::with_text("one two");
-        assert!(r.apply_key(&TextInputKey::Insert("a".into()), false, true).handled);
+        assert!(
+            r.apply_key(&TextInputKey::Insert("a".into()), false, true)
+                .handled
+        );
         assert_eq!(r.selected_text(), "one two");
-        assert!(r.apply_key(&TextInputKey::Insert("x".into()), false, true).changed);
+        assert!(
+            r.apply_key(&TextInputKey::Insert("x".into()), false, true)
+                .changed
+        );
         assert!(r.is_empty());
-        assert!(r.apply_key(&TextInputKey::Insert("z".into()), false, true).changed);
+        assert!(
+            r.apply_key(&TextInputKey::Insert("z".into()), false, true)
+                .changed
+        );
         assert_eq!(r.text(), "one two");
-        assert!(r.apply_key(&TextInputKey::Insert("z".into()), true, true).changed);
+        assert!(
+            r.apply_key(&TextInputKey::Insert("z".into()), true, true)
+                .changed
+        );
         assert!(r.is_empty());
-        assert!(r.apply_key(&TextInputKey::Insert("z".into()), false, true).changed);
+        assert!(
+            r.apply_key(&TextInputKey::Insert("z".into()), false, true)
+                .changed
+        );
         assert_eq!(r.text(), "one two");
-        assert!(r.apply_key(&TextInputKey::Insert("y".into()), false, true).changed);
+        assert!(
+            r.apply_key(&TextInputKey::Insert("y".into()), false, true)
+                .changed
+        );
         assert!(r.is_empty());
         // Ctrl+Shift+Left selects a word.
         let mut w = TextEdit::with_text("foo bar baz");

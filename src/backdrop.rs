@@ -139,17 +139,20 @@ mod tests {
     fn image_tone_reads_premultiplied_pixels_and_ignores_transparency() {
         // One opaque white pixel + one half-alpha premultiplied red pixel
         // (un-premultiplies back to pure red) + one transparent pixel.
-        let art = asset(
-            3,
-            1,
-            vec![255, 255, 255, 255, 128, 0, 0, 128, 0, 0, 0, 0],
-        );
+        let art = asset(3, 1, vec![255, 255, 255, 255, 128, 0, 0, 128, 0, 0, 0, 0]);
         let tone = ImageTone::from_asset(&art);
         // Bright-pass (p85) of [white=1.0, linear red=0.2126] is white.
-        assert!((tone.luminance - 1.0).abs() < 0.02, "lum {}", tone.luminance);
+        assert!(
+            (tone.luminance - 1.0).abs() < 0.02,
+            "lum {}",
+            tone.luminance
+        );
         assert!((tone.chroma - 0.5).abs() < 0.02, "chroma {}", tone.chroma);
         let color = tone.dim_color([10, 20, 30]);
-        assert_eq!([color[0], color[1], color[2]], [10.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0]);
+        assert_eq!(
+            [color[0], color[1], color[2]],
+            [10.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0]
+        );
         assert!((color[3] - tone.dim_alpha()).abs() < 1e-6);
 
         let empty = asset(1, 1, vec![0, 0, 0, 0]);

@@ -135,7 +135,6 @@ fn convex(previous: [f32; 2], current: [f32; 2], next: [f32; 2]) -> bool {
     clockwise(sub(current, previous), sub(next, current))
 }
 
-
 mod geometry;
 mod material;
 mod morph;

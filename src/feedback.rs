@@ -54,8 +54,16 @@ pub fn paint_linear_progress(
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    let f = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
-    let radius = if style.radius < 0.0 { rect.h * 0.5 } else { style.radius.min(rect.h * 0.5) };
+    let f = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let radius = if style.radius < 0.0 {
+        rect.h * 0.5
+    } else {
+        style.radius.min(rect.h * 0.5)
+    };
     scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, style.track);
     if f > 0.0 && style.active[3] > 0.0 {
         let active_w = (f * rect.w).max(style.min_active.min(rect.w)).min(rect.w);
@@ -114,7 +122,11 @@ pub fn paint_ring_progress(
             style.track,
         );
     }
-    let f = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    let f = if fraction.is_finite() {
+        fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if f > 0.001 && style.active[3] > 0.0 {
         scene.ring_arc(
             rect.x,
@@ -158,7 +170,11 @@ pub struct GaugeSpec<'a> {
 
 /// Paints a [`GaugeSpec`] using the active theme palette.
 pub fn paint_gauge(scene: &mut Scene, spec: &GaugeSpec<'_>, theme: &ThemePalette) {
-    let tone = if spec.error { theme.error } else { theme.primary };
+    let tone = if spec.error {
+        theme.error
+    } else {
+        theme.primary
+    };
     let thickness = spec
         .thickness
         .clamp(1.0, spec.ring.w.min(spec.ring.h) * 0.25);
@@ -229,12 +245,7 @@ pub struct SparklineStyle {
 }
 
 /// Paints a sparkline polyline from `values`, normalised to the local min/max.
-pub fn paint_sparkline(
-    scene: &mut Scene,
-    rect: Rect,
-    values: &[f32],
-    style: &SparklineStyle,
-) {
+pub fn paint_sparkline(scene: &mut Scene, rect: Rect, values: &[f32], style: &SparklineStyle) {
     let mut min = f32::INFINITY;
     let mut max = f32::NEG_INFINITY;
     for &v in values {
@@ -269,7 +280,11 @@ pub fn paint_sparkline_range(
         .enumerate()
         .map(|(i, &v)| {
             let x = rect.x + rect.w * i as f32 / (values.len() - 1) as f32;
-            let norm = if v.is_finite() { ((v - min) / span).clamp(0.0, 1.0) } else { 0.0 };
+            let norm = if v.is_finite() {
+                ((v - min) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             (x, rect.bottom() - base * rect.h - norm * usable_h)
         })
         .collect();
@@ -312,7 +327,12 @@ pub fn paint_sparkline_range(
         let max_x = quad.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
         let min_y = quad.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
         let max_y = quad.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
-        let bounds = Rect::new(min_x, min_y, (max_x - min_x).max(0.5), (max_y - min_y).max(0.5));
+        let bounds = Rect::new(
+            min_x,
+            min_y,
+            (max_x - min_x).max(0.5),
+            (max_y - min_y).max(0.5),
+        );
         if let Some(outline) = polygon_outline(&quad, bounds) {
             scene.shape(ShapeItem {
                 x: bounds.x,
@@ -477,7 +497,11 @@ pub fn paint_empty_state(
     }
     let has_body = !body.is_empty();
     let gap = 8.0;
-    let body_h = if has_body { style.body_size * 1.32 + gap } else { 0.0 };
+    let body_h = if has_body {
+        style.body_size * 1.32 + gap
+    } else {
+        0.0
+    };
     let total_h = style.icon_size + gap + style.title_size * 1.25 + body_h;
     let mut y = area.cy() - total_h * 0.5;
     if !icon.is_empty() {
@@ -553,7 +577,10 @@ mod tests {
         let mut scene = Scene::new([0.0; 4]);
         let style = RingProgressStyle::full(&ThemePalette::default(), 4.0, 0.9);
         paint_ring_progress(&mut scene, Rect::new(0.0, 0.0, 60.0, 60.0), 0.25, &style);
-        assert!(scene.rects.iter().any(|r| matches!(r.mask, crate::render::RectMask::RingArc { .. })));
+        assert!(scene
+            .rects
+            .iter()
+            .any(|r| matches!(r.mask, crate::render::RectMask::RingArc { .. })));
         let mut gauge = Scene::new([0.0; 4]);
         paint_gauge(
             &mut gauge,

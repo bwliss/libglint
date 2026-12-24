@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! wgpu GPU resources, pipeline creation and frame rendering.
 
-use super::*;
 use super::shaders::*;
+use super::*;
 
 struct Pipelines {
     rect: wgpu::RenderPipeline,
@@ -179,7 +179,10 @@ impl Gpu {
         self.symbol_cache.reset_stats();
     }
 
-    pub(super) fn new(adapter: wgpu::Adapter, info: wgpu::AdapterInfo) -> Result<Self, RenderError> {
+    pub(super) fn new(
+        adapter: wgpu::Adapter,
+        info: wgpu::AdapterInfo,
+    ) -> Result<Self, RenderError> {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("bwliss"),
             ..Default::default()
@@ -855,21 +858,19 @@ impl Gpu {
                 if item.family == FontFamily::Icons {
                     if let Some(codepoint) = symbols::codepoint(&item.text) {
                         let axes = crate::icons::IconAxes {
-                            fill: item
-                                .icon_fill
-                                .unwrap_or(if item.symbol_filled { 1.0 } else { 0.0 }),
+                            fill: item.icon_fill.unwrap_or(if item.symbol_filled {
+                                1.0
+                            } else {
+                                0.0
+                            }),
                             grad: item.icon_grad,
                             opsz: item.icon_opsz,
                             weight: item.icon_weight,
                         }
                         .resolve(size, item.weight);
                         let size_px = size.round().clamp(1.0, 256.0) as u32;
-                        let key = symbols::SymbolKey::new(
-                            codepoint,
-                            item.icon_variant,
-                            axes,
-                            size_px,
-                        );
+                        let key =
+                            symbols::SymbolKey::new(codepoint, item.icon_variant, axes, size_px);
                         let entry = if let Some(entry) = self.symbol_cache.get(&key) {
                             entry
                         } else {
@@ -896,7 +897,8 @@ impl Gpu {
                                 TextAnchor::Start => 0.0,
                                 TextAnchor::Center => icon_size * 0.5,
                                 TextAnchor::End => icon_size,
-                            }).round();
+                            })
+                        .round();
                         // Icons-family y is the em-box top (see TextItem):
                         // Material Symbols glyphs are centred in the em,
                         // so the instance box sits at y with no line-height
@@ -1010,8 +1012,7 @@ impl Gpu {
                     );
                     let fade = [fade_l[0], fade_l[1], fade_r[0], fade_r[1]];
                     let rond = if item.rond > 0.0 {
-                        let snapped =
-                            ((item.rond.clamp(0.0, 100.0) / 10.0).round() as u32) * 10;
+                        let snapped = ((item.rond.clamp(0.0, 100.0) / 10.0).round() as u32) * 10;
                         (snapped > 0).then_some(snapped)
                     } else {
                         None
@@ -1191,8 +1192,20 @@ impl Gpu {
                         let ratio = bucket as f32 / source_max as f32;
                         let width = ((asset.width as f32 * ratio).round() as u32).max(1);
                         let height = ((asset.height as f32 * ratio).round() as u32).max(1);
-                        let Some(image) = image::RgbaImage::from_raw(asset.width, asset.height, asset.pixels[..needed].to_vec()) else { continue };
-                        let mut pixels = image::imageops::resize(&image, width, height, image::imageops::FilterType::Lanczos3).into_raw();
+                        let Some(image) = image::RgbaImage::from_raw(
+                            asset.width,
+                            asset.height,
+                            asset.pixels[..needed].to_vec(),
+                        ) else {
+                            continue;
+                        };
+                        let mut pixels = image::imageops::resize(
+                            &image,
+                            width,
+                            height,
+                            image::imageops::FilterType::Lanczos3,
+                        )
+                        .into_raw();
                         for pixel in pixels.chunks_exact_mut(4) {
                             for channel in 0..3 {
                                 pixel[channel] = pixel[channel].min(pixel[3]);
@@ -1200,10 +1213,13 @@ impl Gpu {
                         }
                         (width, height, std::borrow::Cow::Owned(pixels))
                     } else {
-                        (asset.width, asset.height, std::borrow::Cow::Borrowed(&asset.pixels[..needed]))
+                        (
+                            asset.width,
+                            asset.height,
+                            std::borrow::Cow::Borrowed(&asset.pixels[..needed]),
+                        )
                     };
-                    let Some((ax, ay)) = self.image_atlas_alloc.alloc(width, height)
-                    else {
+                    let Some((ax, ay)) = self.image_atlas_alloc.alloc(width, height) else {
                         if reset_attempted {
                             continue;
                         }
@@ -1600,7 +1616,6 @@ impl Gpu {
     }
 
     fn reset_color_atlas(&mut self) {
-
         clear_rgba_atlas(&self.queue, &self.color_atlas_texture, COLOR_ATLAS_SIZE);
         self.color_atlas_alloc = AtlasAlloc::new(COLOR_ATLAS_SIZE);
         self.color_glyph_cache.clear();
@@ -1733,7 +1748,11 @@ impl Gpu {
         GlyphRaster::Ready(entry)
     }
 
-    pub(super) fn blur_layer(&self, (width, height): (u32, u32), format: wgpu::TextureFormat) -> BlurLayer {
+    pub(super) fn blur_layer(
+        &self,
+        (width, height): (u32, u32),
+        format: wgpu::TextureFormat,
+    ) -> BlurLayer {
         let make = |label, bind_label| {
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -1831,8 +1850,11 @@ impl Gpu {
         }
         if !frame.glow_glyphs.is_empty() {
             self.ensure_glow_capacity(frame.glow_glyphs.len());
-            self.queue
-                .write_buffer(&self.glow_buffer, 0, bytemuck::cast_slice(&frame.glow_glyphs));
+            self.queue.write_buffer(
+                &self.glow_buffer,
+                0,
+                bytemuck::cast_slice(&frame.glow_glyphs),
+            );
         }
         if !frame.glyphs.is_empty() || !frame.color_glyphs.is_empty() {
             self.ensure_glyph_capacity(frame.glyphs.len() + frame.color_glyphs.len());
@@ -1974,7 +1996,8 @@ pub(super) fn image_variant_bucket(w: f32, h: f32, scale: f32, crop: Option<[f32
     let crop_w = (crop[2] - crop[0]).abs().clamp(0.01, 1.0);
     let crop_h = (crop[3] - crop[1]).abs().clamp(0.01, 1.0);
     let desired = ((w / crop_w).max(h / crop_h) * scale * 2.0)
-        .ceil().clamp(1.0, IMAGE_ATLAS_SIZE as f32) as u32;
+        .ceil()
+        .clamp(1.0, IMAGE_ATLAS_SIZE as f32) as u32;
     desired.next_power_of_two().min(IMAGE_ATLAS_SIZE)
 }
 
@@ -2010,8 +2033,7 @@ pub(super) fn mip_chain(pixels: &[u8], width: u32, height: u32) -> Vec<MipLevel>
     });
     for _ in 1..levels {
         let prev = chain.last().expect("chain has a previous level");
-        let (next_w, next_h, next_pixels) =
-            downsample2x(&prev.pixels, prev.width, prev.height);
+        let (next_w, next_h, next_pixels) = downsample2x(&prev.pixels, prev.width, prev.height);
         chain.push(MipLevel {
             width: next_w,
             height: next_h,
@@ -2590,13 +2612,17 @@ fn create_pipelines(
     }
 }
 
-
 #[cfg(test)]
 mod symbol_cache_tests {
     use super::*;
     use crate::icons::{IconAxes, IconVariant, ResolvedIconAxes};
 
-    fn key(codepoint: u32, variant: IconVariant, axes: ResolvedIconAxes, size: u32) -> symbols::SymbolKey {
+    fn key(
+        codepoint: u32,
+        variant: IconVariant,
+        axes: ResolvedIconAxes,
+        size: u32,
+    ) -> symbols::SymbolKey {
         symbols::SymbolKey::new(codepoint, variant, axes, size)
     }
 
@@ -2657,8 +2683,26 @@ mod symbol_cache_tests {
         let base_axes = IconAxes::default().resolve(48.0, 400);
         let base = key(10, IconVariant::Rounded, base_axes, 48);
         let changed = [
-            key(10, IconVariant::Rounded, IconAxes { grad: 50.0, ..IconAxes::default() }.resolve(48.0, 400), 48),
-            key(10, IconVariant::Rounded, IconAxes { opsz: Some(30.0), ..IconAxes::default() }.resolve(48.0, 400), 48),
+            key(
+                10,
+                IconVariant::Rounded,
+                IconAxes {
+                    grad: 50.0,
+                    ..IconAxes::default()
+                }
+                .resolve(48.0, 400),
+                48,
+            ),
+            key(
+                10,
+                IconVariant::Rounded,
+                IconAxes {
+                    opsz: Some(30.0),
+                    ..IconAxes::default()
+                }
+                .resolve(48.0, 400),
+                48,
+            ),
             key(10, IconVariant::Sharp, base_axes, 48),
         ];
         for other in changed {

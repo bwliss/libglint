@@ -359,7 +359,11 @@ pub fn relative_luminance(rgb: [f32; 3]) -> f32 {
 pub fn contrast_ratio(a: [f32; 3], b: [f32; 3]) -> f32 {
     let (hi, lo) = {
         let (la, lb) = (relative_luminance(a), relative_luminance(b));
-        if la >= lb { (la, lb) } else { (lb, la) }
+        if la >= lb {
+            (la, lb)
+        } else {
+            (lb, la)
+        }
     };
     (hi + 0.05) / (lo + 0.05)
 }
@@ -781,7 +785,10 @@ pub fn plan_titlebar_frame(input: &TitlebarFrameInput) -> TitlebarFrame {
             let overlay_h = bar_h.min(outer.h);
             let (overlay, overlay_radii) = if overlay_h > 0 {
                 let rect = IRect::new(outer.x, outer.y, outer.w, overlay_h);
-                (Some(rect), fit_radii_i32([otl, otr, 0.0, 0.0], rect.w, rect.h))
+                (
+                    Some(rect),
+                    fit_radii_i32([otl, otr, 0.0, 0.0], rect.w, rect.h),
+                )
             } else {
                 (None, [0.0; 4])
             };
@@ -1024,20 +1031,21 @@ mod tests {
         let d = rounded_sdf(0.0, 0.0, 100.0, 40.0, [200.0; 4]);
         let expected = (800.0f32).sqrt() - 20.0;
         assert!((d - expected).abs() < 0.001, "{d} vs {expected}");
+        assert_eq!(clamped_radii(100.0, 40.0, [200.0; 4]), Some([20.0; 4]));
         assert_eq!(
-            clamped_radii(100.0, 40.0, [200.0; 4]),
-            Some([20.0; 4])
+            fit_radii([200.0, -1.0, f32::NAN, 5.0], 100.0, 40.0),
+            [20.0, 0.0, 0.0, 5.0]
         );
-        assert_eq!(fit_radii([200.0, -1.0, f32::NAN, 5.0], 100.0, 40.0), [
-            20.0, 0.0, 0.0, 5.0
-        ]);
     }
 
     #[test]
     fn clamped_radii_rejects_hostile_geometry() {
         assert_eq!(clamped_radii(f32::NAN, 40.0, [1.0; 4]), None);
         assert_eq!(clamped_radii(100.0, 40.0, [-1.0, 0.0, 0.0, 0.0]), None);
-        assert_eq!(clamped_radii(100.0, 40.0, [f32::INFINITY, 0.0, 0.0, 0.0]), None);
+        assert_eq!(
+            clamped_radii(100.0, 40.0, [f32::INFINITY, 0.0, 0.0, 0.0]),
+            None
+        );
         assert_eq!(clamped_radii(2.0e6, 40.0, [1.0; 4]), None);
         assert_eq!(clamped_radii(0.0, 40.0, [1.0; 4]), None);
     }
@@ -1099,7 +1107,10 @@ mod tests {
 
     #[test]
     fn premultiply_blend_and_gradient() {
-        assert_eq!(premultiply([1.0, 0.5, 0.0, 1.0], 0.5), [0.5, 0.25, 0.0, 0.5]);
+        assert_eq!(
+            premultiply([1.0, 0.5, 0.0, 1.0], 0.5),
+            [0.5, 0.25, 0.0, 0.5]
+        );
         assert_eq!(premultiply_rgb([1.0, 0.5, 0.0], 0.5), [128, 64, 0, 128]);
         let mut dst = [0u8, 0, 0, 0];
         blend(&mut dst, [0.5, 0.25, 0.0, 0.5]);
@@ -1125,7 +1136,10 @@ mod tests {
         assert!(relative_luminance(on_light[..3].try_into().unwrap()) < 0.1);
         let on_dark = glyph_contrast_color([0.0, 0.0, 0.0, 1.0], [1.0; 4], 1.0);
         assert!(relative_luminance(on_dark[..3].try_into().unwrap()) > 0.8);
-        assert_eq!(desaturate([1.0, 0.0, 0.0, 1.0], 1.0)[1], desaturate([1.0, 0.0, 0.0, 1.0], 1.0)[0]);
+        assert_eq!(
+            desaturate([1.0, 0.0, 0.0, 1.0], 1.0)[1],
+            desaturate([1.0, 0.0, 0.0, 1.0], 1.0)[0]
+        );
         assert_eq!(brighten([0.0; 4], 1.0), [1.0, 1.0, 1.0, 0.0]);
     }
 
@@ -1197,7 +1211,10 @@ mod tests {
         assert_eq!(2 * rect.x + rect.w, 2 * bar.x + bar.w);
         // Too narrow for symmetric reserves: fall back to the gap.
         let narrow = IRect::new(0, 0, 200, 38);
-        assert_eq!(centered_title_rect(narrow, 80, 158), IRect::new(80, 0, 78, 38));
+        assert_eq!(
+            centered_title_rect(narrow, 80, 158),
+            IRect::new(80, 0, 78, 38)
+        );
     }
 
     #[test]
@@ -1215,11 +1232,19 @@ mod tests {
         // darker than the tile after tinting, at dock amount too.
         let tile = tint_by_luminance([0.95, 0.95, 0.95], tint, 0.85);
         let detail = tint_by_luminance([0.2, 0.3, 0.8], tint, 0.85);
-        assert!(srgb_luma(detail) < srgb_luma(tile), "{detail:?} vs {tile:?}");
-        assert!((srgb_luma(tile) - 0.95).abs() < 0.06, "tile luma drifted: {tile:?}");
+        assert!(
+            srgb_luma(detail) < srgb_luma(tile),
+            "{detail:?} vs {tile:?}"
+        );
+        assert!(
+            (srgb_luma(tile) - 0.95).abs() < 0.06,
+            "tile luma drifted: {tile:?}"
+        );
         // Near-black tint desaturates instead of dividing by ~0.
         let grey = tint_by_luminance([0.8, 0.2, 0.2], [0.0, 0.0, 0.0], 1.0);
-        assert!(grey.iter().all(|v| (v - srgb_luma([0.8, 0.2, 0.2])).abs() < 0.001));
+        assert!(grey
+            .iter()
+            .all(|v| (v - srgb_luma([0.8, 0.2, 0.2])).abs() < 0.001));
         // Amount clamps.
         assert_eq!(
             tint_by_luminance(red, tint, 2.0),
@@ -1282,8 +1307,14 @@ mod tests {
         let bare = ellipsize_to_width("abcdefgh", 15.0, "…", 10.0, &per_char);
         assert_eq!(bare, "…");
         // Nothing fits, not even the ellipsis.
-        assert_eq!(ellipsize_to_width("abcdefgh", 5.0, "…", 10.0, &per_char), "");
-        assert_eq!(ellipsize_to_width("abcdefgh", 0.0, "…", 10.0, &per_char), "");
+        assert_eq!(
+            ellipsize_to_width("abcdefgh", 5.0, "…", 10.0, &per_char),
+            ""
+        );
+        assert_eq!(
+            ellipsize_to_width("abcdefgh", 0.0, "…", 10.0, &per_char),
+            ""
+        );
         // Widths scale uniformly (HiDPI): same string at 2x.
         let doubled = |s: &str| s.chars().count() as f32 * 20.0;
         assert_eq!(
@@ -1302,7 +1333,13 @@ mod tests {
         // CJK wide chars measure through the caller's closure.
         let wide = |s: &str| {
             s.chars()
-                .map(|c| if ('\u{4e00}'..='\u{9fff}').contains(&c) { 20.0 } else { 10.0 })
+                .map(|c| {
+                    if ('\u{4e00}'..='\u{9fff}').contains(&c) {
+                        20.0
+                    } else {
+                        10.0
+                    }
+                })
                 .sum::<f32>()
         };
         let cjk = ellipsize_to_width("a\u{4e2d}\u{6587}bcdef", 55.0, "…", 10.0, &wide);

@@ -4,7 +4,7 @@
 //! animations.
 
 use crate::render::{
-    icon_vcenter, text_vcenter, slider::Slider, FontFamily, Rect, Rgba, Scene, TextAnchor,
+    icon_vcenter, slider::Slider, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
 };
 use crate::theme::ThemePalette;
 use crate::widgets::rgba;
@@ -80,7 +80,11 @@ pub fn paint_number_slider(scene: &mut Scene, spec: &NumberSliderSpec<'_>) {
                     x,
                     bounds.cy(),
                     2.0,
-                    if x < center { spec.on_accent } else { spec.inactive_base },
+                    if x < center {
+                        spec.on_accent
+                    } else {
+                        spec.inactive_base
+                    },
                 );
             }
         }
@@ -171,7 +175,8 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
     let look_grow = spec.grow.clamp(0.0, 1.0);
     let base_track = spec.track_rest.max(4.0);
     let track_thick = (base_track + look_grow * spec.track_grow.max(0.0)).max(2.0);
-    let handle_len = (spec.handle_rest.max(base_track) + look_grow * spec.handle_grow.max(0.0)).max(4.0);
+    let handle_len =
+        (spec.handle_rest.max(base_track) + look_grow * spec.handle_grow.max(0.0)).max(4.0);
     let outer_r = if spec.outer_radius >= base_track * 0.5 {
         track_thick * 0.5
     } else {
@@ -179,7 +184,11 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
     };
     let inner_r = spec.inner_radius.max(1.0);
     let handle_thick = spec.handle_thickness.clamp(2.0, 12.0).max(1.0);
-    let f = if spec.fraction.is_finite() { spec.fraction.clamp(0.0, 1.0) } else { 0.0 };
+    let f = if spec.fraction.is_finite() {
+        spec.fraction.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
 
     if vertical {
         let cx = spec.track.cx();
@@ -218,7 +227,12 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
                     track_thick,
                     inactive_h,
                     [outer_r, outer_r, inner_r, inner_r],
-                    [spec.glyph_idle_ink[0], spec.glyph_idle_ink[1], spec.glyph_idle_ink[2], spec.state_alpha],
+                    [
+                        spec.glyph_idle_ink[0],
+                        spec.glyph_idle_ink[1],
+                        spec.glyph_idle_ink[2],
+                        spec.state_alpha,
+                    ],
                 );
             }
             if spec.stop_dot && inactive_h > spec.glyph_size {
@@ -244,7 +258,12 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
                 let bh = full_h * scale;
                 let bx = (cx - bw * 0.5).clamp(spec.row.x, (spec.row.right() - bw).max(spec.row.x));
                 let by = (handle_y - bh - 10.0).max(spec.row.y);
-                let bg = [bubble.fill[0], bubble.fill[1], bubble.fill[2], bubble.opacity];
+                let bg = [
+                    bubble.fill[0],
+                    bubble.fill[1],
+                    bubble.fill[2],
+                    bubble.opacity,
+                ];
                 let fg = [bubble.ink[0], bubble.ink[1], bubble.ink[2], bubble.opacity];
                 scene.round_rect(bx, by, bw, bh, bh * 0.5, bg);
                 scene.text_anchored(
@@ -300,7 +319,12 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
                 inactive_w,
                 track_thick,
                 [inner_r, outer_r, outer_r, inner_r],
-                [spec.glyph_idle_ink[0], spec.glyph_idle_ink[1], spec.glyph_idle_ink[2], spec.state_alpha],
+                [
+                    spec.glyph_idle_ink[0],
+                    spec.glyph_idle_ink[1],
+                    spec.glyph_idle_ink[2],
+                    spec.state_alpha,
+                ],
             );
         }
         if spec.stop_dot && inactive_w > 14.0 {
@@ -322,7 +346,11 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
             let fits_active = active_w >= track_thick + 8.0;
             let base_x = if fits_active { track_x } else { inactive_x };
             let icon_cx = base_x + icon_size * 0.5 + 2.0;
-            let ink = if fits_active { spec.glyph_active_ink } else { spec.glyph_idle_ink };
+            let ink = if fits_active {
+                spec.glyph_active_ink
+            } else {
+                spec.glyph_idle_ink
+            };
             scene.text_anchored(
                 icon_cx,
                 icon_vcenter(cy, icon_size),
@@ -346,7 +374,12 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
             let bottom = spec.row.y - 8.0;
             let bx = handle_x - bw * 0.5;
             let by = bottom - bh;
-            let bg = [bubble.fill[0], bubble.fill[1], bubble.fill[2], bubble.opacity];
+            let bg = [
+                bubble.fill[0],
+                bubble.fill[1],
+                bubble.fill[2],
+                bubble.opacity,
+            ];
             let fg = [bubble.ink[0], bubble.ink[1], bubble.ink[2], bubble.opacity];
             scene.round_rect(bx, by, bw, bh, bh * 0.5, bg);
             scene.text_anchored(
@@ -374,7 +407,11 @@ pub fn paint_lucid_vertical_slider(scene: &mut Scene, spec: &LucidSliderSpec<'_>
 }
 
 /// Convenience theme-derived Lucid slider colours.
-pub fn lucid_slider_colors(theme: &ThemePalette, muted: bool, glass_alpha: f32) -> (Rgba, Rgba, Rgba) {
+pub fn lucid_slider_colors(
+    theme: &ThemePalette,
+    muted: bool,
+    glass_alpha: f32,
+) -> (Rgba, Rgba, Rgba) {
     let active = if muted {
         rgba(theme.outline, 1.0)
     } else {

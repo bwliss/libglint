@@ -3,7 +3,6 @@
 
 use super::*;
 
-
 /// Convenience: radial Lucid outline for a morph.
 pub fn morph_radial_outline(
     from: MaterialShape,

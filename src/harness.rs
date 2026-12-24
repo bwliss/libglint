@@ -78,13 +78,24 @@ mod tests {
     #[test]
     fn harness_records_interaction_sequence_and_time() {
         let mut harness = Harness::new(640, 360);
-        harness.interaction.register(
-            HitTarget::new("play", Rect::new(20.0, 20.0, 80.0, 40.0)).label("Play"),
-        );
+        harness
+            .interaction
+            .register(HitTarget::new("play", Rect::new(20.0, 20.0, 80.0, 40.0)).label("Play"));
         harness.handle(UiInput::PointerMove { x: 30.0, y: 30.0 });
-        harness.handle(UiInput::PointerDown { x: 30.0, y: 30.0, button: PointerButton::Primary });
-        harness.handle(UiInput::PointerUp { x: 30.0, y: 30.0, button: PointerButton::Primary });
-        harness.handle(UiInput::Key { key: Key::Enter, modifiers: Modifiers::default() });
+        harness.handle(UiInput::PointerDown {
+            x: 30.0,
+            y: 30.0,
+            button: PointerButton::Primary,
+        });
+        harness.handle(UiInput::PointerUp {
+            x: 30.0,
+            y: 30.0,
+            button: PointerButton::Primary,
+        });
+        harness.handle(UiInput::Key {
+            key: Key::Enter,
+            modifiers: Modifiers::default(),
+        });
         harness.tick(16.0);
         assert_eq!(harness.interaction.time_ms, 16.0);
         assert!(harness.events.contains(&UiEvent::Clicked("play".into())));

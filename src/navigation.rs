@@ -7,9 +7,7 @@
 //! visual and hit-testing contract.
 
 use crate::desktop_widgets::{fit_text, text_width};
-use crate::render::{
-    icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
-};
+use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::theme::ThemePalette;
 use crate::widgets::rgba;
 
@@ -70,8 +68,20 @@ impl TabStyle {
 
 /// Natural width of a tab at rest/selected expansion.
 pub fn tab_item_width(item: &TabItem<'_>, selected: bool, style: &TabStyle) -> f32 {
-    let label = text_width(item.label, style.font_size, if selected { style.selected_weight as u16 } else { style.weight as u16 });
-    let icon = if item.icon.is_some() { style.icon_size + style.icon_gap } else { 0.0 };
+    let label = text_width(
+        item.label,
+        style.font_size,
+        if selected {
+            style.selected_weight as u16
+        } else {
+            style.weight as u16
+        },
+    );
+    let icon = if item.icon.is_some() {
+        style.icon_size + style.icon_gap
+    } else {
+        0.0
+    };
     (style.leading_pad + icon + label + style.trailing_pad).max(style.icon_size)
 }
 
@@ -132,17 +142,52 @@ pub fn paint_tab_item_progress(
     if rect.w <= 0.0 || rect.h <= 0.0 || alpha <= 0.0005 {
         return;
     }
-    let t = if selected_t.is_finite() { selected_t.clamp(0.0, 1.0) } else { f32::from(selected) };
+    let t = if selected_t.is_finite() {
+        selected_t.clamp(0.0, 1.0)
+    } else {
+        f32::from(selected)
+    };
     let radius = rect.h * 0.5;
-    let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
-    let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
-    let state = (crate::design::STATE_HOVER * hover)
-        .max(crate::design::STATE_PRESSED * press);
+    let hover = if hover_t.is_finite() {
+        hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press = if press_t.is_finite() {
+        press_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let state = (crate::design::STATE_HOVER * hover).max(crate::design::STATE_PRESSED * press);
     if state > 0.0005 {
-        scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, [style.state_tint[0], style.state_tint[1], style.state_tint[2], state * alpha]);
+        scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            [
+                style.state_tint[0],
+                style.state_tint[1],
+                style.state_tint[2],
+                state * alpha,
+            ],
+        );
     }
     if t > 0.0005 {
-        scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, [style.active_fill[0], style.active_fill[1], style.active_fill[2], style.active_fill[3] * t * alpha]);
+        scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            [
+                style.active_fill[0],
+                style.active_fill[1],
+                style.active_fill[2],
+                style.active_fill[3] * t * alpha,
+            ],
+        );
     }
     let ink = [
         style.idle_ink[0] + (style.selected_ink[0] - style.idle_ink[0]) * t,
@@ -150,7 +195,11 @@ pub fn paint_tab_item_progress(
         style.idle_ink[2] + (style.selected_ink[2] - style.idle_ink[2]) * t,
         (style.idle_ink[3] + (style.selected_ink[3] - style.idle_ink[3]) * t) * alpha,
     ];
-    let weight = if selected { style.selected_weight as u16 } else { style.weight as u16 };
+    let weight = if selected {
+        style.selected_weight as u16
+    } else {
+        style.weight as u16
+    };
     let label_w = text_width(item.label, style.font_size, weight as u16);
     let content_w = label_w + item.icon.map_or(0.0, |_| style.icon_size + style.icon_gap);
     let start_x = rect.cx() - content_w * 0.5;
@@ -171,7 +220,12 @@ pub fn paint_tab_item_progress(
     scene.text(
         text_x,
         text_vcenter(rect.cy(), style.font_size),
-        fit_text(item.label, style.font_size, weight as u16, (rect.right() - text_x - 2.0).max(1.0)),
+        fit_text(
+            item.label,
+            style.font_size,
+            weight as u16,
+            (rect.right() - text_x - 2.0).max(1.0),
+        ),
         style.font_size,
         weight as u16,
         ink,
@@ -291,8 +345,16 @@ impl NavRailStyle {
 /// the glyph cache re-rasterize a slightly different outline every
 /// frame, which reads as shivering; half-pixel steps settle cleanly.
 pub fn hover_grown_icon_size(base: f32, hover_t: f32, press_t: f32) -> f32 {
-    let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
-    let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
+    let hover = if hover_t.is_finite() {
+        hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press = if press_t.is_finite() {
+        press_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     quantize_icon_size(base * (1.0 + 0.12 * hover - 0.08 * press))
 }
 
@@ -350,15 +412,26 @@ pub fn paint_nav_item_progress(
         return;
     }
     let radius = style.radius.min(rect.h * 0.5);
-    let fill = if item.selected { style.selected_fill } else { [0.0; 4] };
+    let fill = if item.selected {
+        style.selected_fill
+    } else {
+        [0.0; 4]
+    };
     if fill[3] > 0.0 {
         scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
     }
     if !item.selected {
-        let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
-        let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
-        let alpha = (crate::design::STATE_HOVER * hover)
-            .max(crate::design::STATE_PRESSED * press);
+        let hover = if hover_t.is_finite() {
+            hover_t.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let press = if press_t.is_finite() {
+            press_t.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let alpha = (crate::design::STATE_HOVER * hover).max(crate::design::STATE_PRESSED * press);
         if alpha > 0.0005 {
             scene.round_rect(
                 rect.x,
@@ -366,17 +439,34 @@ pub fn paint_nav_item_progress(
                 rect.w,
                 rect.h,
                 radius,
-                [style.state_tint[0], style.state_tint[1], style.state_tint[2], alpha],
+                [
+                    style.state_tint[0],
+                    style.state_tint[1],
+                    style.state_tint[2],
+                    alpha,
+                ],
             );
         }
     }
-    let ink = if item.selected { style.selected_ink } else { style.idle_ink };
+    let ink = if item.selected {
+        style.selected_ink
+    } else {
+        style.idle_ink
+    };
     let open_icon_cx = rect.x + style.icon_inset + style.icon_size * 0.5;
     let icon_cx = rect.cx() + (open_icon_cx - rect.cx()) * label_fade.clamp(0.0, 1.0);
     // Lucid sidebar glyphs swell under the pointer (1.12 hover, 0.92 pressed)
     // and fill in as they do; selected rows stay filled.
-    let hover_t = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
-    let press_t = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
+    let hover_t = if hover_t.is_finite() {
+        hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press_t = if press_t.is_finite() {
+        press_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let icon_size = hover_grown_icon_size(style.icon_size, hover_t, press_t);
     scene.text_anchored(
         icon_cx,
@@ -388,11 +478,19 @@ pub fn paint_nav_item_progress(
         FontFamily::Icons,
         TextAnchor::Center,
     );
-    let fill = hover_t.max(if item.selected || item.filled { 1.0 } else { 0.0 });
+    let fill = hover_t.max(if item.selected || item.filled {
+        1.0
+    } else {
+        0.0
+    });
     scene.icon_fill((fill * 8.0).round() / 8.0);
     if label_fade > 0.01 {
         let text_x = open_icon_cx + style.icon_size * 0.5 + style.icon_gap;
-        let weight = if item.selected { style.selected_weight } else { style.weight };
+        let weight = if item.selected {
+            style.selected_weight
+        } else {
+            style.weight
+        };
         let badge_w = item.badge.map_or(0.0, |b| text_width(b, 12.0, 600) + 24.0);
         let max_w = (rect.right() - 14.0 - badge_w - text_x).max(8.0);
         scene.text(
@@ -460,8 +558,17 @@ pub fn paint_section_header(
             TextAnchor::Center,
         );
     }
-    let text_x = x + if style.disclosure.is_some() { style.disclosure_size + 6.0 } else { 0.0 };
-    let shown = fit_text(title, style.font_size, style.weight, (rect.right() - 10.0 - text_x).max(1.0));
+    let text_x = x + if style.disclosure.is_some() {
+        style.disclosure_size + 6.0
+    } else {
+        0.0
+    };
+    let shown = fit_text(
+        title,
+        style.font_size,
+        style.weight,
+        (rect.right() - 10.0 - text_x).max(1.0),
+    );
     scene.text(
         text_x,
         text_vcenter(rect.cy(), style.font_size),
@@ -603,8 +710,24 @@ pub fn paint_toolbar_button(
     if button.active {
         scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, style.active_fill);
     } else if hovered || pressed {
-        let a = if pressed { crate::design::STATE_PRESSED } else { crate::design::STATE_HOVER };
-        scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, [style.state_tint[0], style.state_tint[1], style.state_tint[2], a]);
+        let a = if pressed {
+            crate::design::STATE_PRESSED
+        } else {
+            crate::design::STATE_HOVER
+        };
+        scene.round_rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            radius,
+            [
+                style.state_tint[0],
+                style.state_tint[1],
+                style.state_tint[2],
+                a,
+            ],
+        );
     }
     let ink = if button.disabled {
         style.disabled_ink
@@ -639,14 +762,34 @@ pub fn paint_toolbar_button_progress(
         return;
     }
     let radius = rect.h * 0.5;
-    let hover = if hover_t.is_finite() { hover_t.clamp(0.0, 1.0) } else { 0.0 };
-    let press = if press_t.is_finite() { press_t.clamp(0.0, 1.0) } else { 0.0 };
+    let hover = if hover_t.is_finite() {
+        hover_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let press = if press_t.is_finite() {
+        press_t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if button.active {
         scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, style.active_fill);
     } else {
         let a = (crate::design::STATE_HOVER * hover).max(crate::design::STATE_PRESSED * press);
         if a > 0.001 {
-            scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, [style.state_tint[0], style.state_tint[1], style.state_tint[2], a]);
+            scene.round_rect(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                radius,
+                [
+                    style.state_tint[0],
+                    style.state_tint[1],
+                    style.state_tint[2],
+                    a,
+                ],
+            );
         }
     }
     let ink = if button.disabled {
@@ -676,12 +819,14 @@ pub fn paint_toolbar_button_progress(
 /// Horizontally packs toolbar button rects from the left edge of `area`.
 pub fn toolbar_button_rects(area: Rect, count: usize, button_size: f32, gap: f32) -> Vec<Rect> {
     (0..count)
-        .map(|index| Rect::new(
-            area.x + index as f32 * (button_size + gap),
-            area.cy() - button_size * 0.5,
-            button_size,
-            button_size,
-        ))
+        .map(|index| {
+            Rect::new(
+                area.x + index as f32 * (button_size + gap),
+                area.cy() - button_size * 0.5,
+                button_size,
+                button_size,
+            )
+        })
         .collect()
 }
 
@@ -693,13 +838,18 @@ mod tests {
     fn tab_widths_rects_and_paint_work() {
         let theme = ThemePalette::default();
         let style = TabStyle::from_theme(&theme, 14.0, 20.0);
-        let item = TabItem { label: "Apps", icon: Some("apps") };
+        let item = TabItem {
+            label: "Apps",
+            icon: Some("apps"),
+        };
         let w = tab_item_width(&item, true, &style);
         assert!(w > 40.0);
         let rects = equal_tab_rects(Rect::new(0.0, 0.0, 300.0, 40.0), 3);
         assert!((rects[2].x - 200.0).abs() < 0.01);
         let mut scene = Scene::new([0.0; 4]);
-        paint_tab_item(&mut scene, rects[0], &item, 1.0, true, false, false, 1.0, &style);
+        paint_tab_item(
+            &mut scene, rects[0], &item, 1.0, true, false, false, 1.0, &style,
+        );
         assert!(scene.texts.iter().any(|t| t.text == "Apps"));
     }
 
@@ -709,7 +859,10 @@ mod tests {
         for step in 0..=20 {
             let t = step as f32 / 20.0;
             let size = hover_grown_icon_size(22.0, t, 0.0);
-            assert!((size * 2.0).fract().abs() < 1e-4, "size {size} not half-pixel");
+            assert!(
+                (size * 2.0).fract().abs() < 1e-4,
+                "size {size} not half-pixel"
+            );
             assert!(size >= prev, "size shrank at t={t}");
             prev = size;
         }
@@ -722,7 +875,13 @@ mod tests {
     fn nav_item_rail_sidebar_header_toolbar_emit_expected() {
         let theme = ThemePalette::default();
         let mut scene = Scene::new([0.0; 4]);
-        let item = NavItem { label: "Display", icon: "monitor", badge: Some("2"), selected: true, filled: false };
+        let item = NavItem {
+            label: "Display",
+            icon: "monitor",
+            badge: Some("2"),
+            selected: true,
+            filled: false,
+        };
         paint_nav_item(
             &mut scene,
             Rect::new(0.0, 0.0, 220.0, 44.0),
@@ -765,7 +924,12 @@ mod tests {
         paint_toolbar_button(
             &mut scene,
             Rect::new(0.0, 150.0, 36.0, 36.0),
-            &ToolbarButton { icon: "add", label: "New", active: false, disabled: false },
+            &ToolbarButton {
+                icon: "add",
+                label: "New",
+                active: false,
+                disabled: false,
+            },
             true,
             false,
             &style,

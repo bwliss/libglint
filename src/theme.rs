@@ -277,13 +277,11 @@ impl ThemePalette {
 
     fn from_cache(self, cache: &Path) -> Self {
         let mut files = Vec::with_capacity(2);
-        if let Some((stamp, colors)) =
-            read_palette_stamped(&cache.join("quickshell/matugen.json"))
+        if let Some((stamp, colors)) = read_palette_stamped(&cache.join("quickshell/matugen.json"))
         {
             files.push((stamp, 0u8, colors));
         }
-        if let Some((stamp, colors)) = read_palette_stamped(&cache.join("bwliss/matugen.json"))
-        {
+        if let Some((stamp, colors)) = read_palette_stamped(&cache.join("bwliss/matugen.json")) {
             files.push((stamp, 1u8, colors));
         }
         if files.is_empty() {
@@ -294,11 +292,7 @@ impl ThemePalette {
         // Apply the older file first so a freshly regenerated full palette
         // overrides an older partial override; if timestamps tie, bwliss keeps
         // its existing priority as the manual override.
-        files.sort_by(|a, b| {
-            a.0.modified
-                .cmp(&b.0.modified)
-                .then_with(|| a.1.cmp(&b.1))
-        });
+        files.sort_by(|a, b| a.0.modified.cmp(&b.0.modified).then_with(|| a.1.cmp(&b.1)));
         let mut palette = ThemePalette::default();
         for (_, _, colors) in files {
             palette = palette.overlay(&colors);
@@ -326,10 +320,7 @@ impl ThemePalette {
             secondary: rgb("secondary", self.secondary),
             on_secondary: rgb("on_secondary", self.on_secondary),
             secondary_container: rgb("secondary_container", self.secondary_container),
-            on_secondary_container: rgb(
-                "on_secondary_container",
-                self.on_secondary_container,
-            ),
+            on_secondary_container: rgb("on_secondary_container", self.on_secondary_container),
             tertiary: rgb("tertiary", self.tertiary),
             on_tertiary: rgb("on_tertiary", self.on_tertiary),
             tertiary_container: rgb("tertiary_container", self.tertiary_container),
@@ -668,7 +659,11 @@ mod tests {
     ];
 
     fn role_value(index: usize) -> Rgb {
-        [index as u8, (index as u8).wrapping_add(40), (index as u8).wrapping_add(80)]
+        [
+            index as u8,
+            (index as u8).wrapping_add(40),
+            (index as u8).wrapping_add(80),
+        ]
     }
 
     fn full_role_json() -> Value {

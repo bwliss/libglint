@@ -1278,4 +1278,3 @@ pub fn stroke_outline(outline: &ShapeGeometry, width: f32, style: ShapeStyle) ->
 pub fn tessellate_triangles(outline: &ShapeGeometry, style: ShapeStyle) -> Vec<[[f32; 2]; 3]> {
     tessellate(outline, style).triangles()
 }
-

@@ -386,7 +386,13 @@ impl Menu {
     }
 
     /// Row rect for entry `index` inside card `rect`, if it is an item.
-    pub fn row_rect(&self, rect: Rect, index: usize, scale: f32, metrics: &MenuMetrics) -> Option<Rect> {
+    pub fn row_rect(
+        &self,
+        rect: Rect,
+        index: usize,
+        scale: f32,
+        metrics: &MenuMetrics,
+    ) -> Option<Rect> {
         let m = metrics.scaled(scale);
         let mut y = rect.y + m.pad;
         for (i, entry) in self.entries.iter().enumerate() {
@@ -408,7 +414,14 @@ impl Menu {
     }
 
     /// Entry index under `(x, y)` within card `rect` (selectable only).
-    pub fn hit_at(&self, rect: Rect, x: f32, y: f32, scale: f32, metrics: &MenuMetrics) -> Option<usize> {
+    pub fn hit_at(
+        &self,
+        rect: Rect,
+        x: f32,
+        y: f32,
+        scale: f32,
+        metrics: &MenuMetrics,
+    ) -> Option<usize> {
         let m = metrics.scaled(scale);
         if !rect.contains(x, y) {
             return None;
@@ -425,7 +438,14 @@ impl Menu {
     }
 
     /// Updates hover/focus from a pointer position; returns the id.
-    pub fn pointer_motion(&mut self, rect: Rect, x: f32, y: f32, scale: f32, metrics: &MenuMetrics) -> Option<String> {
+    pub fn pointer_motion(
+        &mut self,
+        rect: Rect,
+        x: f32,
+        y: f32,
+        scale: f32,
+        metrics: &MenuMetrics,
+    ) -> Option<String> {
         let hit = self.hit_at(rect, x, y, scale, metrics);
         self.hover = hit;
         if hit.is_some() {
@@ -464,12 +484,20 @@ impl Menu {
                 None => MenuKeyOutcome::Unhandled,
             },
             MenuKey::Down | MenuKey::Up => {
-                let dir = if key == MenuKey::Down { 1isize } else { -1isize };
+                let dir = if key == MenuKey::Down {
+                    1isize
+                } else {
+                    -1isize
+                };
                 let cur = self
                     .focus
                     .and_then(|f| selectable.iter().position(|&i| i == f))
                     .map(|p| p as isize)
-                    .unwrap_or(if dir > 0 { -1 } else { selectable.len() as isize });
+                    .unwrap_or(if dir > 0 {
+                        -1
+                    } else {
+                        selectable.len() as isize
+                    });
                 let next = (cur + dir).rem_euclid(selectable.len() as isize) as usize;
                 self.focus = Some(selectable[next]);
                 self.hover = self.focus;
@@ -588,12 +616,8 @@ impl Menu {
                     y += m.heading_h;
                 }
                 MenuEntry::Item(item) => {
-                    let rect = Rect::new(
-                        card.x + m.pad,
-                        y,
-                        (card.w - m.pad * 2.0).max(0.0),
-                        m.row_h,
-                    );
+                    let rect =
+                        Rect::new(card.x + m.pad, y, (card.w - m.pad * 2.0).max(0.0), m.row_h);
                     let focused = self.focus == Some(index);
                     let hovered = self.hover == Some(index);
                     if !item.disabled && (focused || hovered) {
@@ -610,7 +634,11 @@ impl Menu {
                                     theme.on_surface
                                 },
                                 if item.danger {
-                                    if focused { 0.72 } else { 0.55 }
+                                    if focused {
+                                        0.72
+                                    } else {
+                                        0.55
+                                    }
                                 } else if hovered {
                                     0.06
                                 } else {
@@ -793,7 +821,6 @@ pub struct SubmenuLayout {
     pub rows: Vec<(u64, Rect)>,
 }
 
-
 /// Paints one nested submenu page. Hover/press are entry ids; the back row is
 /// highlighted when `back_hot` is true. Returns geometry for hit testing.
 #[allow(clippy::too_many_arguments)]
@@ -911,12 +938,26 @@ pub fn paint_submenu_page(
         let radius = if lit || checked { m.pill_radius } else { 6.0 };
         let highlight = Rect::new(inner_x, cursor_y + 2.0, inner_w, (m.row_h - 4.0).max(1.0));
         if checked {
-            scene.round_rect(highlight.x, highlight.y, highlight.w, highlight.h, radius, selected_fill);
+            scene.round_rect(
+                highlight.x,
+                highlight.y,
+                highlight.w,
+                highlight.h,
+                radius,
+                selected_fill,
+            );
         }
         let state_base = if checked { on_selected } else { ink };
         let state = widgets::state_layer_color(state_base, lit, down);
         if state[3] > 0.0 {
-            scene.round_rect(highlight.x, highlight.y, highlight.w, highlight.h, radius, state);
+            scene.round_rect(
+                highlight.x,
+                highlight.y,
+                highlight.w,
+                highlight.h,
+                radius,
+                state,
+            );
         }
         let cy = cursor_y + m.row_h * 0.5;
         let label_size = m.label_size;
@@ -967,7 +1008,12 @@ pub fn paint_submenu_page(
             scene.text(
                 text_x,
                 text_vcenter(cy, label_size),
-                fit_text(entry.label, label_size, if checked { 600 } else { 520 }, text_w),
+                fit_text(
+                    entry.label,
+                    label_size,
+                    if checked { 600 } else { 520 },
+                    text_w,
+                ),
                 label_size,
                 if checked { 600 } else { 520 },
                 text_color,
@@ -976,7 +1022,12 @@ pub fn paint_submenu_page(
         }
         if entry.submenu {
             let chevron_color = if off {
-                [secondary[0], secondary[1], secondary[2], secondary[3] * m.disabled_alpha]
+                [
+                    secondary[0],
+                    secondary[1],
+                    secondary[2],
+                    secondary[3] * m.disabled_alpha,
+                ]
             } else {
                 secondary
             };
@@ -1018,7 +1069,10 @@ mod tests {
         assert_eq!(menu.focus(), Some(1));
         assert_eq!(menu.handle_key(MenuKey::Down, true), MenuKeyOutcome::Moved);
         assert_eq!(menu.focus(), Some(3));
-        assert_eq!(menu.handle_key(MenuKey::Char('m'), true), MenuKeyOutcome::Moved);
+        assert_eq!(
+            menu.handle_key(MenuKey::Char('m'), true),
+            MenuKeyOutcome::Moved
+        );
         assert_eq!(menu.focus(), Some(5));
         assert_eq!(
             menu.handle_key(MenuKey::Enter, true),
@@ -1032,10 +1086,25 @@ mod tests {
         let (w, h) = menu.measure(1.0, &MenuMetrics::default());
         assert!(w >= 212.0 && h > 100.0, "{w}x{h}");
         let rect = Rect::new(10.0, 10.0, w, h);
-        let row = menu.row_rect(rect, 3, 1.0, &MenuMetrics::default()).unwrap();
-        assert_eq!(menu.hit_at(rect, row.cx(), row.cy(), 1.0, &MenuMetrics::default()), Some(3));
+        let row = menu
+            .row_rect(rect, 3, 1.0, &MenuMetrics::default())
+            .unwrap();
+        assert_eq!(
+            menu.hit_at(rect, row.cx(), row.cy(), 1.0, &MenuMetrics::default()),
+            Some(3)
+        );
         let mut scene = Scene::new([0.0; 4]);
-        menu.paint_at(&mut scene, rect, (10.0, 10.0), 1.0, 1.0, 1.0, &MenuMetrics::default(), &ThemePalette::default(), 0.85);
+        menu.paint_at(
+            &mut scene,
+            rect,
+            (10.0, 10.0),
+            1.0,
+            1.0,
+            1.0,
+            &MenuMetrics::default(),
+            &ThemePalette::default(),
+            0.85,
+        );
         assert!(scene.texts.iter().any(|t| t.text == "Open"));
     }
 }

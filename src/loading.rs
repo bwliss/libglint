@@ -172,7 +172,10 @@ mod tests {
         assert!(value > 1.08 && value < 1.11, "peak {value}");
         assert!(at > 0.24 && at < 0.32, "peak at {}ms", at * 1000.0);
         let overshoot = frame_at(at / STEP_SECONDS).progress_raw * QUARTER_TURN_DEG;
-        assert!(overshoot > 97.0 && overshoot < 100.0, "rotation overshoot {overshoot}°");
+        assert!(
+            overshoot > 97.0 && overshoot < 100.0,
+            "rotation overshoot {overshoot}°"
+        );
     }
 
     #[test]
@@ -180,7 +183,10 @@ mod tests {
         let settle = settle_seconds() * 1000.0;
         assert!(settle > 500.0 && settle < STEP_MS, "settle at {settle}ms");
         let pause = STEP_MS - settle;
-        assert!(pause > 100.0 && pause < 180.0, "pause of {pause}ms should stay distinct");
+        assert!(
+            pause > 100.0 && pause < 180.0,
+            "pause of {pause}ms should stay distinct"
+        );
         // The morph is clamped and then snapped to exactly 1 through the hold;
         // only the rotation keeps moving during the pause.
         for ms in [settle + 5.0, STEP_MS - 1.0] {

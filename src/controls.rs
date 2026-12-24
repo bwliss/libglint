@@ -6,9 +6,7 @@
 //! library never owns timers or application state.
 
 use crate::design::{lerp, lerp_rgb, SHAPE_L, STATE_DISABLED, STATE_HOVER, STATE_PRESSED};
-use crate::render::{
-    icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
-};
+use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::shapes::MaterialShape;
 use crate::theme::{Rgb, ThemePalette};
 use crate::widgets::rgba;
@@ -118,7 +116,11 @@ pub fn paint_segment(
     let bg = lerp_rgba(colors.idle_bg, colors.selected_bg, sel);
     let edge = style.inner_radius + (style.radius - style.inner_radius) * sel;
     let left = if index == 0 { style.radius } else { edge };
-    let right = if index + 1 == count { style.radius } else { edge };
+    let right = if index + 1 == count {
+        style.radius
+    } else {
+        edge
+    };
     let radii = [left, right, right, left];
     scene.round_rect_radii(rect.x, rect.y, rect.w, rect.h, radii, bg);
     if state_alpha > 0.001 && style.enabled {
@@ -128,11 +130,20 @@ pub fn paint_segment(
             rect.w,
             rect.h,
             radii,
-            [colors.state_tint[0], colors.state_tint[1], colors.state_tint[2], state_alpha],
+            [
+                colors.state_tint[0],
+                colors.state_tint[1],
+                colors.state_tint[2],
+                state_alpha,
+            ],
         );
     }
     let ink = lerp_rgba(colors.idle_ink, colors.selected_ink, sel);
-    let ink = if style.enabled { ink } else { [ink[0], ink[1], ink[2], ink[3] * STATE_DISABLED] };
+    let ink = if style.enabled {
+        ink
+    } else {
+        [ink[0], ink[1], ink[2], ink[3] * STATE_DISABLED]
+    };
     let lg = crate::layout::centered_text_y(rect.cy(), style.font_size);
     let label_w = crate::desktop_widgets::text_width(label, style.font_size, style.weight);
     let icon_size = style.check_size.max(style.font_size * 1.2);
@@ -140,7 +151,10 @@ pub fn paint_segment(
     let (icon_cx, text_cx) = if with_icon {
         let total = icon_size + 6.0 + label_w;
         let start = rect.cx() - total * 0.5;
-        (start + icon_size * 0.5, start + icon_size + 6.0 + label_w * 0.5)
+        (
+            start + icon_size * 0.5,
+            start + icon_size + 6.0 + label_w * 0.5,
+        )
     } else {
         (rect.cx(), rect.cx())
     };
@@ -209,9 +223,19 @@ pub fn paint_sliding_segment_group(
         group.w,
         group.h,
         radius,
-        [f32::from(theme.surface_container_highest[0]) / 255.0, f32::from(theme.surface_container_highest[1]) / 255.0, f32::from(theme.surface_container_highest[2]) / 255.0, alpha],
+        [
+            f32::from(theme.surface_container_highest[0]) / 255.0,
+            f32::from(theme.surface_container_highest[1]) / 255.0,
+            f32::from(theme.surface_container_highest[2]) / 255.0,
+            alpha,
+        ],
     );
-    let fill = [f32::from(theme.primary_container[0]) / 255.0, f32::from(theme.primary_container[1]) / 255.0, f32::from(theme.primary_container[2]) / 255.0, alpha];
+    let fill = [
+        f32::from(theme.primary_container[0]) / 255.0,
+        f32::from(theme.primary_container[1]) / 255.0,
+        f32::from(theme.primary_container[2]) / 255.0,
+        alpha,
+    ];
     if rects.len() > 1 {
         let max_idx = (rects.len() - 1) as f32;
         let clamped = selected_pos.clamp(0.0, max_idx);
@@ -222,18 +246,46 @@ pub fn paint_sliding_segment_group(
         let b = rects[hi].0;
         let px = a.x + (b.x - a.x) * frac;
         let pw = a.w + (b.w - a.w) * frac;
-        scene.round_rect(px + 2.0, a.y + 2.0, (pw - 4.0).max(1.0), (a.h - 4.0).max(1.0), (radius - 2.0).max(1.0), fill);
+        scene.round_rect(
+            px + 2.0,
+            a.y + 2.0,
+            (pw - 4.0).max(1.0),
+            (a.h - 4.0).max(1.0),
+            (radius - 2.0).max(1.0),
+            fill,
+        );
     } else if rects[0].2 {
         let r = rects[0].0;
-        scene.round_rect(r.x + 2.0, r.y + 2.0, (r.w - 4.0).max(1.0), (r.h - 4.0).max(1.0), (radius - 2.0).max(1.0), fill);
+        scene.round_rect(
+            r.x + 2.0,
+            r.y + 2.0,
+            (r.w - 4.0).max(1.0),
+            (r.h - 4.0).max(1.0),
+            (radius - 2.0).max(1.0),
+            fill,
+        );
     }
     for (rect, label, selected) in rects {
         let ink = if *selected {
-            [f32::from(theme.on_primary_container[0]) / 255.0, f32::from(theme.on_primary_container[1]) / 255.0, f32::from(theme.on_primary_container[2]) / 255.0, alpha]
+            [
+                f32::from(theme.on_primary_container[0]) / 255.0,
+                f32::from(theme.on_primary_container[1]) / 255.0,
+                f32::from(theme.on_primary_container[2]) / 255.0,
+                alpha,
+            ]
         } else {
-            [f32::from(theme.on_surface_variant[0]) / 255.0, f32::from(theme.on_surface_variant[1]) / 255.0, f32::from(theme.on_surface_variant[2]) / 255.0, alpha]
+            [
+                f32::from(theme.on_surface_variant[0]) / 255.0,
+                f32::from(theme.on_surface_variant[1]) / 255.0,
+                f32::from(theme.on_surface_variant[2]) / 255.0,
+                alpha,
+            ]
         };
-        let size = if *selected { selected_font_size } else { font_size };
+        let size = if *selected {
+            selected_font_size
+        } else {
+            font_size
+        };
         let weight = if *selected { 600 } else { 500 };
         let shown = crate::desktop_widgets::fit_text(label, size, weight, (rect.w - 8.0).max(1.0));
         scene.text_anchored(
@@ -342,9 +394,18 @@ pub fn paint_radio(
     let d = style.size;
     let cx = rect.x + d * 0.5;
     let cy = rect.cy();
-    let accent = if style.enabled { theme.primary } else { theme.on_surface };
+    let accent = if style.enabled {
+        theme.primary
+    } else {
+        theme.on_surface
+    };
     if hovered && style.enabled {
-        scene.circle(cx, cy, d * 0.5 + 6.0, rgba(theme.on_surface, STATE_HOVER * 0.5));
+        scene.circle(
+            cx,
+            cy,
+            d * 0.5 + 6.0,
+            rgba(theme.on_surface, STATE_HOVER * 0.5),
+        );
     }
     scene.outlined_round_rect(
         cx - d * 0.5,
@@ -357,7 +418,12 @@ pub fn paint_radio(
         rgba(accent, if style.enabled { 1.0 } else { STATE_DISABLED }),
     );
     if selected {
-        scene.circle(cx, cy, d * 0.27, rgba(accent, if style.enabled { 1.0 } else { STATE_DISABLED }));
+        scene.circle(
+            cx,
+            cy,
+            d * 0.27,
+            rgba(accent, if style.enabled { 1.0 } else { STATE_DISABLED }),
+        );
     }
     if !label.is_empty() {
         scene.text(
@@ -366,7 +432,10 @@ pub fn paint_radio(
             label,
             style.font_size,
             style.weight,
-            rgba(theme.on_surface, if style.enabled { 1.0 } else { STATE_DISABLED }),
+            rgba(
+                theme.on_surface,
+                if style.enabled { 1.0 } else { STATE_DISABLED },
+            ),
             FontFamily::Sans,
         );
     }
@@ -424,7 +493,11 @@ pub fn paint_shape_toggle(
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    let t = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 0.0 };
+    let t = if progress.is_finite() {
+        progress.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     if morph_enabled {
         scene.shape_morph_rotated(
             rect.x,
@@ -464,8 +537,16 @@ pub fn paint_toggle_tile(
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    let t = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { f32::from(on) };
-    let active = if on { theme.primary } else { theme.surface_container_highest };
+    let t = if progress.is_finite() {
+        progress.clamp(0.0, 1.0)
+    } else {
+        f32::from(on)
+    };
+    let active = if on {
+        theme.primary
+    } else {
+        theme.surface_container_highest
+    };
     let idle = theme.surface_container_highest;
     let fill_rgb = lerp_rgb(idle, active, t);
     let alpha = if style.enabled { 1.0 } else { STATE_DISABLED };
@@ -486,7 +567,14 @@ pub fn paint_toggle_tile(
             rect.w,
             rect.h,
             style.radius,
-            rgba(theme.on_surface, if pressed { STATE_PRESSED } else { STATE_HOVER * 0.55 }),
+            rgba(
+                theme.on_surface,
+                if pressed {
+                    STATE_PRESSED
+                } else {
+                    STATE_HOVER * 0.55
+                },
+            ),
         );
     }
     let box_size = style.icon_box.min(rect.w.max(1.0));

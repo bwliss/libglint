@@ -138,10 +138,18 @@ impl Node {
         if let Some(value) = &self.value {
             text.push_str(&format!(" value=\"{value}\""));
         }
-        if self.state.focused { text.push_str(" focused"); }
-        if self.state.hovered { text.push_str(" hovered"); }
-        if self.state.pressed { text.push_str(" pressed"); }
-        if self.state.disabled { text.push_str(" disabled"); }
+        if self.state.focused {
+            text.push_str(" focused");
+        }
+        if self.state.hovered {
+            text.push_str(" hovered");
+        }
+        if self.state.pressed {
+            text.push_str(" pressed");
+        }
+        if self.state.disabled {
+            text.push_str(" disabled");
+        }
         if let Some(checked) = self.state.checked {
             text.push_str(if checked { " checked" } else { " unchecked" });
         }
@@ -161,7 +169,9 @@ pub struct AccessibilityTree {
 
 impl AccessibilityTree {
     /// Creates an empty tree.
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     /// Adds or replaces a node by id, preserving insertion order.
     pub fn upsert(&mut self, node: Node) {
@@ -201,14 +211,20 @@ impl AccessibilityTree {
 
     /// Renders a readable multi-line snapshot suitable for tests or logs.
     pub fn dump(&self) -> String {
-        self.nodes.iter().map(Node::summary).collect::<Vec<_>>().join("\n")
+        self.nodes
+            .iter()
+            .map(Node::summary)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 }
 
 /// Builds an accessibility tree from iterable nodes.
 pub fn tree_from_nodes(nodes: impl IntoIterator<Item = Node>) -> AccessibilityTree {
     let mut tree = AccessibilityTree::new();
-    for node in nodes { tree.upsert(node); }
+    for node in nodes {
+        tree.upsert(node);
+    }
     tree
 }
 
@@ -219,16 +235,29 @@ mod tests {
     #[test]
     fn upsert_replaces_and_dump_reports_state() {
         let mut tree = AccessibilityTree::new();
-        let mut node = Node::new("save", Role::Button, "Save", Rect::new(10.0, 20.0, 80.0, 32.0));
+        let mut node = Node::new(
+            "save",
+            Role::Button,
+            "Save",
+            Rect::new(10.0, 20.0, 80.0, 32.0),
+        );
         node.state.focused = true;
         tree.upsert(node);
-        let mut updated = Node::new("save", Role::Button, "Save changes", Rect::new(10.0, 20.0, 80.0, 32.0));
+        let mut updated = Node::new(
+            "save",
+            Role::Button,
+            "Save changes",
+            Rect::new(10.0, 20.0, 80.0, 32.0),
+        );
         updated.state.focused = true;
         updated.state.disabled = true;
         tree.upsert(updated);
         assert_eq!(tree.nodes.len(), 1);
         let text = tree.dump();
-        assert!(text.contains("button save \"Save changes\" focused disabled"), "{text}");
+        assert!(
+            text.contains("button save \"Save changes\" focused disabled"),
+            "{text}"
+        );
         assert_eq!(tree.focused().unwrap().id, "save");
         assert_eq!(tree.node_at(50.0, 30.0).unwrap().id, "save");
         assert!(tree.node_at(5.0, 5.0).is_none());
@@ -236,7 +265,12 @@ mod tests {
 
     #[test]
     fn checked_and_value_are_serialized() {
-        let mut node = Node::new("wifi", Role::Switch, "Wi-Fi", Rect::new(0.0, 0.0, 10.0, 10.0));
+        let mut node = Node::new(
+            "wifi",
+            Role::Switch,
+            "Wi-Fi",
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+        );
         node.state.checked = Some(true);
         node.value = Some("on".into());
         let summary = node.summary();

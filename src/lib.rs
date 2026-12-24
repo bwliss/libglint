@@ -51,62 +51,62 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
 
-pub mod effects;
-pub mod context_menu;
-pub mod dropdown;
-pub mod menu;
-pub mod modal;
 pub mod a11y;
 pub mod auth_field;
-pub mod views;
-pub mod sliders;
-pub mod navigation;
-pub mod marquee;
-pub mod field;
-pub mod files_ui;
-pub mod feedback;
-pub mod controls;
 pub mod backdrop;
 pub mod checkbox;
-pub mod ffi;
-pub mod harness;
-pub mod input;
-pub mod layout;
-pub mod loading;
-#[cfg(feature = "client")]
-pub mod loader;
+pub mod context_menu;
+pub mod controls;
 pub mod design;
 pub mod desktop_widgets;
+pub mod dropdown;
+pub mod effects;
+pub mod feedback;
+pub mod ffi;
+pub mod field;
+pub mod files_ui;
+pub mod harness;
 pub mod icons;
+pub mod input;
+pub mod layout;
+#[cfg(feature = "client")]
+pub mod loader;
+pub mod loading;
+pub mod marquee;
 pub mod mask;
+pub mod menu;
+pub mod modal;
 pub mod motion;
+pub mod navigation;
 pub mod render;
-pub mod sdf;
 pub mod scroll;
-pub mod slide;
-pub mod shapes;
+pub mod sdf;
 pub mod shaders;
+pub mod shapes;
+pub mod slide;
+pub mod sliders;
 pub mod style;
+pub mod text_input;
 /// Theme palettes and color contrast helpers.
 pub mod theme;
-pub mod text_input;
-pub mod widgets;
-pub mod typography;
 pub mod titlebar;
+pub mod typography;
+pub mod views;
 #[cfg(feature = "compositor")]
 pub mod vulkan;
+pub mod widgets;
 
-#[cfg(feature = "client")]
-pub use loader::{Error as LoaderError, Library};
 pub use backdrop::ImageTone;
-pub use mask::{Mask, ShadowMask};
-pub use sdf::{border_coverage, rounded_rect_coverage, rounded_rect_sdf};
 pub use context_menu::{
     ContextMenu, ContextMenuEntry, ContextMenuItem, ContextMenuKey, ContextMenuKeyOutcome,
     ContextMenuMetrics, DesktopContextMenu,
 };
 pub use dropdown::{DropdownChevron, DropdownMenu};
+#[cfg(feature = "client")]
+pub use loader::{Error as LoaderError, Library};
+pub use mask::{Mask, ShadowMask};
 pub use menu::{Menu, MenuEntry, MenuItem, MenuKey, MenuKeyOutcome, MenuMetrics};
+pub use sdf::{border_coverage, rounded_rect_coverage, rounded_rect_sdf};
 pub use slide::{SlideAxis, SlideView};
 pub use style::{BlurStyle, BorderStyle, CornerRadius, ShadowStyle, SurfaceStyle};
 

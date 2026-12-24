@@ -19,15 +19,30 @@ pub struct Insets {
 impl Insets {
     /// Creates insets from each edge.
     pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
-        Self { top, right, bottom, left }
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
     }
     /// Uniform inset on all edges.
     pub const fn all(value: f32) -> Self {
-        Self { top: value, right: value, bottom: value, left: value }
+        Self {
+            top: value,
+            right: value,
+            bottom: value,
+            left: value,
+        }
     }
     /// Horizontal and vertical insets.
     pub const fn symmetric(horizontal: f32, vertical: f32) -> Self {
-        Self { top: vertical, right: horizontal, bottom: vertical, left: horizontal }
+        Self {
+            top: vertical,
+            right: horizontal,
+            bottom: vertical,
+            left: horizontal,
+        }
     }
     /// Inset a rectangle, clamping to non-negative dimensions.
     pub fn inset(&self, rect: Rect) -> Rect {
@@ -65,8 +80,16 @@ pub fn align_rect(area: Rect, width: f32, height: f32, horizontal: Align, vertic
         Align::End => area.y + area.h - height,
         Align::Stretch => area.y,
     };
-    let w = if horizontal == Align::Stretch { area.w } else { width };
-    let h = if vertical == Align::Stretch { area.h } else { height };
+    let w = if horizontal == Align::Stretch {
+        area.w
+    } else {
+        width
+    };
+    let h = if vertical == Align::Stretch {
+        area.h
+    } else {
+        height
+    };
     Rect::new(x, y, w, h)
 }
 
@@ -94,7 +117,9 @@ pub fn row(area: Rect, widths: &[f32], gap: f32) -> Vec<Rect> {
 
 /// Splits `area` into equal-width flex children with `gap` between them.
 pub fn flex_row(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
-    if count == 0 { return Vec::new(); }
+    if count == 0 {
+        return Vec::new();
+    }
     let total_gap = gap * count.saturating_sub(1) as f32;
     let width = ((area.w - total_gap) / count as f32).max(0.0);
     row(area, &vec![width; count], gap)
@@ -102,7 +127,9 @@ pub fn flex_row(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
 
 /// Splits `area` into equal-height flex children with `gap` between them.
 pub fn flex_column(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
-    if count == 0 { return Vec::new(); }
+    if count == 0 {
+        return Vec::new();
+    }
     let total_gap = gap * count.saturating_sub(1) as f32;
     let height = ((area.h - total_gap) / count as f32).max(0.0);
     column(area, &vec![height; count], gap)
@@ -110,7 +137,9 @@ pub fn flex_column(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
 
 /// Splits `area` into a uniform grid of `columns` by `rows` cells.
 pub fn grid(area: Rect, columns: usize, rows: usize, gap: f32) -> Vec<Rect> {
-    if columns == 0 || rows == 0 { return Vec::new(); }
+    if columns == 0 || rows == 0 {
+        return Vec::new();
+    }
     let cell_w = ((area.w - gap * columns.saturating_sub(1) as f32) / columns as f32).max(0.0);
     let cell_h = ((area.h - gap * rows.saturating_sub(1) as f32) / rows as f32).max(0.0);
     let mut out = Vec::with_capacity(columns * rows);
@@ -126,7 +155,6 @@ pub fn grid(area: Rect, columns: usize, rows: usize, gap: f32) -> Vec<Rect> {
     }
     out
 }
-
 
 /// A measured width/height pair in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -160,11 +188,32 @@ pub struct Constraints {
 impl Constraints {
     /// Creates explicit bounds (values are sanitized/normalized).
     pub fn new(min_width: f32, max_width: f32, min_height: f32, max_height: f32) -> Self {
-        let min_width = if min_width.is_finite() { min_width.max(0.0) } else { 0.0 };
-        let min_height = if min_height.is_finite() { min_height.max(0.0) } else { 0.0 };
-        let max_width = if max_width.is_finite() { max_width.max(min_width) } else { min_width };
-        let max_height = if max_height.is_finite() { max_height.max(min_height) } else { min_height };
-        Self { min_width, max_width, min_height, max_height }
+        let min_width = if min_width.is_finite() {
+            min_width.max(0.0)
+        } else {
+            0.0
+        };
+        let min_height = if min_height.is_finite() {
+            min_height.max(0.0)
+        } else {
+            0.0
+        };
+        let max_width = if max_width.is_finite() {
+            max_width.max(min_width)
+        } else {
+            min_width
+        };
+        let max_height = if max_height.is_finite() {
+            max_height.max(min_height)
+        } else {
+            min_height
+        };
+        Self {
+            min_width,
+            max_width,
+            min_height,
+            max_height,
+        }
     }
 
     /// Tight constraints forcing exactly `width` by `height`.
@@ -195,7 +244,11 @@ impl Constraints {
 /// layout estimates (0.56em per character). Useful for intrinsic chip/button
 /// sizing before shaping; exact shaping belongs to the renderer.
 pub fn estimate_text_width(text: &str, size: f32) -> f32 {
-    let size = if size.is_finite() && size > 0.0 { size } else { 0.0 };
+    let size = if size.is_finite() && size > 0.0 {
+        size
+    } else {
+        0.0
+    };
     text.chars().count() as f32 * size * 0.56
 }
 
@@ -225,9 +278,15 @@ pub fn responsive_columns(
     min_right: f32,
     gap: f32,
 ) -> (Vec<Rect>, bool) {
-    let fraction = if left_fraction.is_finite() { left_fraction.clamp(0.0, 1.0) } else { 0.5 };
+    let fraction = if left_fraction.is_finite() {
+        left_fraction.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
     if area.w >= min_left + min_right + gap {
-        let left_w = ((area.w - gap) * fraction).max(min_left).min(area.w - gap - min_right);
+        let left_w = ((area.w - gap) * fraction)
+            .max(min_left)
+            .min(area.w - gap - min_right);
         (
             vec![
                 Rect::new(area.x, area.y, left_w, area.h),
@@ -268,7 +327,13 @@ pub fn space_between_column(area: Rect, heights: &[f32], max_gap: f32) -> Vec<Re
 
 /// Wraps items of the given widths into rows within `area.w`, returning one
 /// rect per item. Items wider than the row are clamped to the row width.
-pub fn wrap_row(area: Rect, widths: &[f32], gap: f32, line_height: f32, line_gap: f32) -> Vec<Rect> {
+pub fn wrap_row(
+    area: Rect,
+    widths: &[f32],
+    gap: f32,
+    line_height: f32,
+    line_gap: f32,
+) -> Vec<Rect> {
     let mut out = Vec::with_capacity(widths.len());
     let mut x = area.x;
     let mut y = area.y;
@@ -299,7 +364,10 @@ mod tests {
         let centered = align_rect(area, 80.0, 40.0, Align::Center, Align::Center);
         assert_eq!((centered.x, centered.y), (70.0, 50.0));
         let stretched = align_rect(area, 80.0, 40.0, Align::Stretch, Align::End);
-        assert_eq!((stretched.x, stretched.y, stretched.w, stretched.h), (10.0, 80.0, 200.0, 40.0));
+        assert_eq!(
+            (stretched.x, stretched.y, stretched.w, stretched.h),
+            (10.0, 80.0, 200.0, 40.0)
+        );
     }
 
     #[test]
@@ -350,11 +418,16 @@ mod tests {
         assert_eq!(rects.len(), 3);
         let gap = rects[1].y - rects[0].bottom();
         assert!((gap - (200.0 - 100.0) / 2.0).abs() < 1e-4);
-        let wrapped = wrap_row(Rect::new(0.0, 0.0, 100.0, 100.0), &[50.0, 43.0, 37.0], 5.0, 20.0, 4.0);
+        let wrapped = wrap_row(
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+            &[50.0, 43.0, 37.0],
+            5.0,
+            20.0,
+            4.0,
+        );
         assert_eq!(wrapped.len(), 3);
         assert_eq!(wrapped[1].y, 0.0);
         assert_eq!(wrapped[2].y, 24.0);
         assert_eq!(wrapped[2].x, 0.0);
     }
-
 }

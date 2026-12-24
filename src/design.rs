@@ -64,7 +64,11 @@ pub fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
         let value = f32::from(from) + (f32::from(to) - f32::from(from)) * t;
         value.round().clamp(0.0, 255.0) as u8
     };
-    [channel(a[0], b[0]), channel(a[1], b[1]), channel(a[2], b[2])]
+    [
+        channel(a[0], b[0]),
+        channel(a[1], b[1]),
+        channel(a[2], b[2]),
+    ]
 }
 
 /// Interpolates all `ThemePalette` roles for matugen colour transitions.
@@ -122,8 +126,15 @@ mod tests {
     fn shape_and_state_tokens_match_m3_scale() {
         assert_eq!(
             [
-                SHAPE_NONE, SHAPE_XS, SHAPE_S, SHAPE_M, SHAPE_L, SHAPE_L_INC, SHAPE_XL,
-                SHAPE_XL_INC, SHAPE_XXL
+                SHAPE_NONE,
+                SHAPE_XS,
+                SHAPE_S,
+                SHAPE_M,
+                SHAPE_L,
+                SHAPE_L_INC,
+                SHAPE_XL,
+                SHAPE_XL_INC,
+                SHAPE_XXL
             ],
             [0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 28.0, 32.0, 48.0]
         );

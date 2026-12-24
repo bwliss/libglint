@@ -35,7 +35,6 @@ const MAX_THEME_DEPTH: usize = 32;
 const MAX_THEME_DIRECTORIES: usize = 2048;
 const MAX_NAME_LEN: usize = 1024;
 
-
 /// Material Symbols font face used for [`crate::render::FontFamily::Icons`].
 ///
 /// All three official Google Material Symbols variable fonts are bundled;
@@ -92,7 +91,6 @@ impl IconVariant {
         }
     }
 }
-
 
 /// Minimum Material Symbols FILL axis value.
 pub const ICON_FILL_MIN: f32 = 0.0;
@@ -170,7 +168,11 @@ fn clamp_axis(value: f32, default: f32, min: f32, max: f32) -> f32 {
         return default;
     }
     let value = value.clamp(min, max);
-    if value == 0.0 { 0.0 } else { value }
+    if value == 0.0 {
+        0.0
+    } else {
+        value
+    }
 }
 
 impl IconAxes {
@@ -192,7 +194,12 @@ impl IconAxes {
             .weight
             .unwrap_or(fallback_weight)
             .clamp(ICON_WEIGHT_MIN, ICON_WEIGHT_MAX);
-        ResolvedIconAxes { fill, grad, opsz, weight }
+        ResolvedIconAxes {
+            fill,
+            grad,
+            opsz,
+            weight,
+        }
     }
 }
 
@@ -415,7 +422,10 @@ fn clamp_frame_delay_ms(raw_ms: u128) -> u32 {
     if raw_ms == 0 {
         DEFAULT_FRAME_DELAY_MS
     } else {
-        raw_ms.clamp(u128::from(MIN_FRAME_DELAY_MS), u128::from(MAX_FRAME_DELAY_MS)) as u32
+        raw_ms.clamp(
+            u128::from(MIN_FRAME_DELAY_MS),
+            u128::from(MAX_FRAME_DELAY_MS),
+        ) as u32
     }
 }
 
@@ -447,11 +457,7 @@ pub fn decode_animated_image(
     let pixel_count = u64::from(width)
         .checked_mul(u64::from(height))
         .ok_or_else(|| "raster dimensions overflow".to_owned())?;
-    if width == 0
-        || height == 0
-        || width > MAX_RASTER_DIMENSION
-        || height > MAX_RASTER_DIMENSION
-    {
+    if width == 0 || height == 0 || width > MAX_RASTER_DIMENSION || height > MAX_RASTER_DIMENSION {
         return Err(format!(
             "raster dimensions {width}x{height} exceed maximum {MAX_RASTER_DIMENSION}"
         ));
@@ -481,7 +487,9 @@ pub fn decode_animated_image(
             let pixels = rgba_to_premul_fitted(buffer.into_raw(), fw, fh, max_dim)?;
             let (actual_w, actual_h) = fit_raster_dimensions(fw, fh, max_dim);
             let _ = (dst_w, dst_h);
-            let asset = Arc::new(IconAsset::from_premultiplied_rgba(actual_w, actual_h, pixels)?);
+            let asset = Arc::new(IconAsset::from_premultiplied_rgba(
+                actual_w, actual_h, pixels,
+            )?);
             out.push(AnimationFrame {
                 asset,
                 delay_ms: clamp_frame_delay_ms(raw_ms),
@@ -632,8 +640,7 @@ fn fit_raster_dimensions(width: u32, height: u32, max_dim: u32) -> (u32, u32) {
     if width <= max_dim && height <= max_dim {
         return (width.max(1), height.max(1));
     }
-    let scale = (f64::from(max_dim) / f64::from(width))
-        .min(f64::from(max_dim) / f64::from(height));
+    let scale = (f64::from(max_dim) / f64::from(width)).min(f64::from(max_dim) / f64::from(height));
     if !scale.is_finite() || scale <= 0.0 {
         return (width.min(max_dim).max(1), height.min(max_dim).max(1));
     }
@@ -695,8 +702,7 @@ fn resize_premul_rgba(
             let mut channels = [0u8; 4];
             for channel in 0..4 {
                 let top = sample(x0, y0, channel) * (1.0 - fx) + sample(x1, y0, channel) * fx;
-                let bottom =
-                    sample(x0, y1, channel) * (1.0 - fx) + sample(x1, y1, channel) * fx;
+                let bottom = sample(x0, y1, channel) * (1.0 - fx) + sample(x1, y1, channel) * fx;
                 let value = top * (1.0 - fy) + bottom * fy;
                 channels[channel] = value.round().clamp(0.0, 255.0) as u8;
             }
@@ -1073,7 +1079,9 @@ impl IconCache {
         // never lists (hicolor installs 384x384/1024x1024/apps, which its
         // Directories= omits — Qt/GTK lookups still find e.g. zeron.png
         // there). Fall back to a bounded scan of the chain's theme dirs.
-        if let Some(resolved) = find_unlisted_in_themes(&self.search_paths, &chain, &filenames, size) {
+        if let Some(resolved) =
+            find_unlisted_in_themes(&self.search_paths, &chain, &filenames, size)
+        {
             return Some(resolved);
         }
 
@@ -1432,7 +1440,10 @@ fn dir_effective_size(name: &str, wanted: u32) -> Option<u32> {
         return Some(wanted);
     }
     let (base, scale) = match lower.split_once('@') {
-        Some((base, scale)) => (base, scale.parse::<u32>().ok().filter(|s| *s > 0).unwrap_or(1)),
+        Some((base, scale)) => (
+            base,
+            scale.parse::<u32>().ok().filter(|s| *s > 0).unwrap_or(1),
+        ),
         None => (lower.as_str(), 1),
     };
     let (w, h) = base.split_once('x')?;
@@ -2252,9 +2263,7 @@ Type=Scalable
 
     #[test]
     fn synthetic_premultiplied_assets_validate_and_use_stable_keys() {
-        let pixels = vec![
-            255, 0, 0, 255, 50, 25, 10, 128, 0, 0, 0, 0, 10, 20, 30, 100,
-        ];
+        let pixels = vec![255, 0, 0, 255, 50, 25, 10, 128, 0, 0, 0, 0, 10, 20, 30, 100];
         let a = IconAsset::from_premultiplied_rgba(2, 2, pixels.clone()).unwrap();
         let b = IconAsset::from_premultiplied_rgba(2, 2, pixels.clone()).unwrap();
         assert_eq!((a.width, a.height), (2, 2));
@@ -2273,16 +2282,11 @@ Type=Scalable
         assert!(IconAsset::from_premultiplied_rgba(2, 0, vec![]).is_err());
         assert!(IconAsset::from_premultiplied_rgba(2, 2, vec![0; 15]).is_err());
         assert!(IconAsset::from_premultiplied_rgba(2, 2, vec![0; 17]).is_err());
-        assert!(IconAsset::from_premultiplied_rgba(
-            MAX_RASTER_DIMENSION + 1,
-            1,
-            vec![0; 4]
-        )
-        .is_err());
-        // Not premultiplied: color channel exceeds alpha.
         assert!(
-            IconAsset::from_premultiplied_rgba(1, 1, vec![128, 0, 0, 64]).is_err()
+            IconAsset::from_premultiplied_rgba(MAX_RASTER_DIMENSION + 1, 1, vec![0; 4]).is_err()
         );
+        // Not premultiplied: color channel exceeds alpha.
+        assert!(IconAsset::from_premultiplied_rgba(1, 1, vec![128, 0, 0, 64]).is_err());
     }
 
     #[test]
@@ -2306,10 +2310,7 @@ Type=Scalable
 
         // max_dim is clamped to 8..=512: 32x16 with max_dim=1 becomes 8x4.
         let tiny_bound = IconAsset::from_encoded_raster(&wide, 1).unwrap();
-        assert_eq!(
-            (tiny_bound.width, tiny_bound.height),
-            (8, 4)
-        );
+        assert_eq!((tiny_bound.width, tiny_bound.height), (8, 4));
 
         let rgb = vec![220u8, 30, 30].repeat(32 * 16);
         let jpeg = encode_jpeg(32, 16, &rgb);
@@ -2389,7 +2390,6 @@ Type=Scalable
     }
 }
 
-
 #[cfg(test)]
 mod axis_tests {
     use super::*;
@@ -2438,7 +2438,15 @@ mod axis_tests {
             weight: Some(650),
         }
         .resolve(24.0, 400);
-        assert_eq!(explicit, ResolvedIconAxes { fill: 0.5, grad: 100.0, opsz: 36.0, weight: 650 });
+        assert_eq!(
+            explicit,
+            ResolvedIconAxes {
+                fill: 0.5,
+                grad: 100.0,
+                opsz: 36.0,
+                weight: 650
+            }
+        );
 
         let nan = IconAxes {
             fill: f32::NAN,
@@ -2447,7 +2455,15 @@ mod axis_tests {
             weight: None,
         }
         .resolve(24.0, 450);
-        assert_eq!(nan, ResolvedIconAxes { fill: 0.0, grad: 0.0, opsz: ICON_OPSZ_DEFAULT, weight: 450 });
+        assert_eq!(
+            nan,
+            ResolvedIconAxes {
+                fill: 0.0,
+                grad: 0.0,
+                opsz: ICON_OPSZ_DEFAULT,
+                weight: 450
+            }
+        );
     }
 
     #[test]
@@ -2466,18 +2482,8 @@ mod axis_tests {
                 0,
                 image::Delay::from_numer_denom_ms(60, 1),
             );
-            let f2 = image::Frame::from_parts(
-                blue,
-                0,
-                0,
-                image::Delay::from_numer_denom_ms(10, 1),
-            );
-            let f3 = image::Frame::from_parts(
-                red,
-                0,
-                0,
-                image::Delay::from_numer_denom_ms(0, 1),
-            );
+            let f2 = image::Frame::from_parts(blue, 0, 0, image::Delay::from_numer_denom_ms(10, 1));
+            let f3 = image::Frame::from_parts(red, 0, 0, image::Delay::from_numer_denom_ms(0, 1));
             encoder.encode_frames([f1, f2, f3]).expect("encode gif");
         }
         let frames = decode_animated_image(&gif_bytes, 64, 8).expect("decode gif");

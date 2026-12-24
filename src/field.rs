@@ -7,9 +7,7 @@
 //! highlight, placeholder, ellipsis scrolling when the caret outgrows the
 //! field, and the blinking caret. Hosts should not hand-paint editable text.
 
-use crate::render::{
-    icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
-};
+use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::widgets::text_caret;
 
 /// Colours used while painting an editable text line.
@@ -314,7 +312,15 @@ pub fn paint_inline_edit_with_caret(
     if spec.caret_visible {
         let caret_x = (text_x + advance_width(&shown[..shown_pos(cursor)], size) + 1.0)
             .clamp(text_x, (text_x + max_w).max(text_x));
-        text_caret(scene, caret_x, center_y, caret_height, caret_width, colors.caret, true);
+        text_caret(
+            scene,
+            caret_x,
+            center_y,
+            caret_height,
+            caret_width,
+            colors.caret,
+            true,
+        );
     }
 }
 
@@ -337,7 +343,11 @@ pub fn paint_text_field(
             rect.w,
             rect.h,
             style.radius,
-            if style.border_width > 0.0 { style.border_width } else { 0.0 },
+            if style.border_width > 0.0 {
+                style.border_width
+            } else {
+                0.0
+            },
             style.background,
             style.border,
         );
@@ -395,13 +405,7 @@ mod tests {
         let style = TextFieldStyle {
             leading_icon: Some("search"),
             trailing_icon: Some("close"),
-            ..TextFieldStyle::filled(
-                14.0,
-                500,
-                [0.0, 0.0, 0.0, 0.5],
-                [1.0, 1.0, 1.0, 0.2],
-                20.0,
-            )
+            ..TextFieldStyle::filled(14.0, 500, [0.0, 0.0, 0.0, 0.5], [1.0, 1.0, 1.0, 0.2], 20.0)
         };
         let colors = TextFieldColors::from_theme(&theme, true);
         let spec = TextFieldSpec {

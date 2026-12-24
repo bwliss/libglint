@@ -15,8 +15,8 @@
 //! repainting while it returns true.
 
 use crate::context_menu::{paint_rotating_chevron, ContextMenu};
-use crate::motion::cubic_bezier_ease;
 use crate::menu::{MenuEntry, MenuKey, MenuKeyOutcome, MenuMetrics};
+use crate::motion::cubic_bezier_ease;
 use crate::render::{FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::theme::ThemePalette;
 
@@ -243,7 +243,13 @@ impl DropdownMenu {
     }
 
     /// Repositions the open popup (anchor row moved, e.g. scrolled).
-    pub fn reposition(&mut self, anchor: (f32, f32), bounds: Rect, scale: f32, metrics: &MenuMetrics) {
+    pub fn reposition(
+        &mut self,
+        anchor: (f32, f32),
+        bounds: Rect,
+        scale: f32,
+        metrics: &MenuMetrics,
+    ) {
         self.menu.reposition(anchor, bounds, scale, metrics);
     }
 
@@ -309,7 +315,13 @@ impl DropdownMenu {
     }
 
     /// Pointer release: activates when released over the pressed entry.
-    pub fn pointer_release(&mut self, x: f32, y: f32, scale: f32, metrics: &MenuMetrics) -> Option<String> {
+    pub fn pointer_release(
+        &mut self,
+        x: f32,
+        y: f32,
+        scale: f32,
+        metrics: &MenuMetrics,
+    ) -> Option<String> {
         if !self.is_open() {
             return None;
         }
@@ -340,7 +352,6 @@ impl DropdownMenu {
         outcome
     }
 }
-
 
 /// Visual metrics for a filterable combo box / pick list.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -451,7 +462,9 @@ impl ComboBox {
         if self.selected.is_some_and(|i| i >= self.entries.len()) {
             self.selected = None;
         }
-        self.highlighted = self.highlighted.min(self.filtered_indices().len().saturating_sub(1));
+        self.highlighted = self
+            .highlighted
+            .min(self.filtered_indices().len().saturating_sub(1));
     }
 
     /// Returns all entries.
@@ -466,7 +479,9 @@ impl ComboBox {
 
     /// Returns selected entry text.
     pub fn selected_label(&self) -> Option<&str> {
-        self.selected.and_then(|i| self.entries.get(i)).map(String::as_str)
+        self.selected
+            .and_then(|i| self.entries.get(i))
+            .map(String::as_str)
     }
 
     /// Sets selected entry index.
@@ -503,9 +518,11 @@ impl ComboBox {
         let filtered = self.filtered_indices();
         self.highlighted = current_label
             .and_then(|label| {
-                filtered
-                    .iter()
-                    .position(|&i| self.entries.get(i).is_some_and(|e| e.eq_ignore_ascii_case(label)))
+                filtered.iter().position(|&i| {
+                    self.entries
+                        .get(i)
+                        .is_some_and(|e| e.eq_ignore_ascii_case(label))
+                })
             })
             .unwrap_or(0);
         self.first_visible = self.highlighted.saturating_sub(visible_rows / 2);
@@ -563,8 +580,7 @@ impl ComboBox {
         if total == 0 {
             return;
         }
-        let next = (self.highlighted as i64 + i64::from(delta))
-            .rem_euclid(total as i64) as usize;
+        let next = (self.highlighted as i64 + i64::from(delta)).rem_euclid(total as i64) as usize;
         self.highlighted = next;
         self.ensure_visible(visible_rows);
     }
@@ -596,8 +612,8 @@ impl ComboBox {
         let total = self.filtered_indices().len();
         let rows = visible_rows.max(1);
         let max_first = total.saturating_sub(rows);
-        self.first_visible = (self.first_visible as i64 + i64::from(delta))
-            .clamp(0, max_first as i64) as usize;
+        self.first_visible =
+            (self.first_visible as i64 + i64::from(delta)).clamp(0, max_first as i64) as usize;
     }
 
     /// Builds the popup layout below (or above) `trigger` within `bounds`.
@@ -622,17 +638,20 @@ impl ComboBox {
         } else {
             (trigger.y - 4.0 - card_h).max(bounds.y + 8.0)
         };
-        let card_x = trigger.x.clamp(bounds.x + 8.0, (bounds.right() - width - 8.0).max(bounds.x + 8.0));
+        let card_x = trigger.x.clamp(
+            bounds.x + 8.0,
+            (bounds.right() - width - 8.0).max(bounds.x + 8.0),
+        );
         let card = Rect::new(card_x, card_y, width, card_h);
-        let search = Rect::new(card.x + pad, card.y + pad, (card.w - pad * 2.0).max(1.0), search_h);
+        let search = Rect::new(
+            card.x + pad,
+            card.y + pad,
+            (card.w - pad * 2.0).max(1.0),
+            search_h,
+        );
         let list_top = search.bottom() + 4.0;
         let list_h = (visible as f32 * row_h).max(row_h);
-        let list = Rect::new(
-            card.x,
-            list_top - pad,
-            card.w,
-            list_h + pad * 2.0,
-        );
+        let list = Rect::new(card.x, list_top - pad, card.w, list_h + pad * 2.0);
         let mut rows = Vec::with_capacity(visible);
         let metrics = menu_metrics(style, scale);
         for offset in 0..visible {
@@ -652,11 +671,18 @@ impl ComboBox {
         }
         let track_h = list_h;
         let thumb_h = if total > visible {
-            (track_h * visible as f32 / total as f32).max(24.0 * scale).min(track_h)
+            (track_h * visible as f32 / total as f32)
+                .max(24.0 * scale)
+                .min(track_h)
         } else {
             0.0
         };
-        let track = Rect::new(card.right() - pad - 5.0 * scale, list_top, 5.0 * scale, track_h);
+        let track = Rect::new(
+            card.right() - pad - 5.0 * scale,
+            list_top,
+            5.0 * scale,
+            track_h,
+        );
         let max_first = total.saturating_sub(visible).max(1);
         let thumb = Rect::new(
             track.x,
@@ -689,9 +715,21 @@ impl ComboBox {
         focused: bool,
         enabled: bool,
     ) {
-        let bg = if enabled { theme.surface_container_highest } else { theme.surface_container_low };
-        let border = if focused && enabled { theme.primary } else { theme.outline_variant };
-        let alpha = if enabled { 1.0 } else { crate::design::STATE_DISABLED };
+        let bg = if enabled {
+            theme.surface_container_highest
+        } else {
+            theme.surface_container_low
+        };
+        let border = if focused && enabled {
+            theme.primary
+        } else {
+            theme.outline_variant
+        };
+        let alpha = if enabled {
+            1.0
+        } else {
+            crate::design::STATE_DISABLED
+        };
         let fill = [
             f32::from(bg[0]) / 255.0,
             f32::from(bg[1]) / 255.0,
@@ -716,9 +754,20 @@ impl ComboBox {
         );
         let shown = self
             .selected_label()
-            .map(|label| crate::desktop_widgets::fit_text(label, style.field_size, 500, (rect.w - 64.0).max(20.0)))
+            .map(|label| {
+                crate::desktop_widgets::fit_text(
+                    label,
+                    style.field_size,
+                    500,
+                    (rect.w - 64.0).max(20.0),
+                )
+            })
             .unwrap_or_else(|| placeholder.to_owned());
-        let ink = if self.selected.is_some() { theme.on_surface } else { theme.on_surface_variant };
+        let ink = if self.selected.is_some() {
+            theme.on_surface
+        } else {
+            theme.on_surface_variant
+        };
         if !shown.is_empty() {
             scene.text(
                 rect.x + style.field_pad_x,
@@ -735,7 +784,11 @@ impl ComboBox {
                 FontFamily::Sans,
             );
         }
-        let glyph = if self.open { "arrow_drop_up" } else { "arrow_drop_down" };
+        let glyph = if self.open {
+            "arrow_drop_up"
+        } else {
+            "arrow_drop_down"
+        };
         scene.text_anchored(
             rect.right() - 16.0,
             crate::render::icon_vcenter(rect.cy(), 20.0),
@@ -775,7 +828,13 @@ impl ComboBox {
         }
         let card = crate::widgets::menu_scaled_rect(layout.card, anchor, enter_scale);
         let glass = glass_alpha.clamp(0.0, 1.0);
-        crate::widgets::shadow(scene, card, style.radius, crate::widgets::Elevation::Medium, theme);
+        crate::widgets::shadow(
+            scene,
+            card,
+            style.radius,
+            crate::widgets::Elevation::Medium,
+            theme,
+        );
         let fill = [
             f32::from(theme.surface_container_high[0]) / 255.0,
             f32::from(theme.surface_container_high[1]) / 255.0,
@@ -788,7 +847,16 @@ impl ComboBox {
             f32::from(theme.on_surface[2]) / 255.0,
             0.08 * alpha,
         ];
-        scene.outlined_round_rect(card.x, card.y, card.w, card.h, style.radius, 1.0, fill, edge);
+        scene.outlined_round_rect(
+            card.x,
+            card.y,
+            card.w,
+            card.h,
+            style.radius,
+            1.0,
+            fill,
+            edge,
+        );
         // Search field at the top of the popup.
         let search = Rect::new(
             card.x + style.popup_pad * scale,
@@ -870,14 +938,38 @@ impl ComboBox {
                     0.45 * alpha,
                 ],
             );
-            let thumb = Rect::new(card.x + (layout.thumb.x - layout.card.x), card.y + (layout.thumb.y - layout.card.y), layout.thumb.w, layout.thumb.h);
-            let track = Rect::new(card.x + (layout.track.x - layout.card.x), card.y + (layout.track.y - layout.card.y), layout.track.w, layout.track.h);
-            crate::widgets::scrollbar_animated(scene, crate::widgets::ScrollbarMetrics { track, thumb }, theme, 0.0, 0.0, 5.0, 8.0);
+            let thumb = Rect::new(
+                card.x + (layout.thumb.x - layout.card.x),
+                card.y + (layout.thumb.y - layout.card.y),
+                layout.thumb.w,
+                layout.thumb.h,
+            );
+            let track = Rect::new(
+                card.x + (layout.track.x - layout.card.x),
+                card.y + (layout.track.y - layout.card.y),
+                layout.track.w,
+                layout.track.h,
+            );
+            crate::widgets::scrollbar_animated(
+                scene,
+                crate::widgets::ScrollbarMetrics { track, thumb },
+                theme,
+                0.0,
+                0.0,
+                5.0,
+                8.0,
+            );
         }
     }
 
     /// Returns the entry index under popup-local point `(x, y)`.
-    pub fn hit_test_popup(&self, layout: &ComboBoxPopupLayout, x: f32, y: f32, card: Rect) -> Option<usize> {
+    pub fn hit_test_popup(
+        &self,
+        layout: &ComboBoxPopupLayout,
+        x: f32,
+        y: f32,
+        card: Rect,
+    ) -> Option<usize> {
         let dx = card.x - layout.card.x;
         let dy = card.y - layout.card.y;
         for (filtered_index, entry_index, rect) in &layout.rows {
@@ -915,7 +1007,6 @@ fn menu_metrics(style: &ComboBoxStyle, scale: f32) -> crate::menu::MenuMetrics {
     .scaled(scale)
 }
 
-
 /// Paints a closed/active select-field surface with display text and a
 /// rotating chevron without owning a [`ComboBox`] state (for hosts whose
 /// selection lives in their own preference model).
@@ -933,8 +1024,16 @@ pub fn paint_select_field(
     open: bool,
     enabled: bool,
 ) {
-    let bg = if enabled { theme.surface_container_highest } else { theme.surface_container_low };
-    let border = if focused || open { theme.primary } else { theme.outline_variant };
+    let bg = if enabled {
+        theme.surface_container_highest
+    } else {
+        theme.surface_container_low
+    };
+    let border = if focused || open {
+        theme.primary
+    } else {
+        theme.outline_variant
+    };
     let alpha = if enabled { 1.0 } else { 0.55 };
     let fill = [
         f32::from(bg[0]) / 255.0,
@@ -976,7 +1075,12 @@ pub fn paint_select_field(
             shown,
             font_size,
             500,
-            [f32::from(ink[0]) / 255.0, f32::from(ink[1]) / 255.0, f32::from(ink[2]) / 255.0, alpha],
+            [
+                f32::from(ink[0]) / 255.0,
+                f32::from(ink[1]) / 255.0,
+                f32::from(ink[2]) / 255.0,
+                alpha,
+            ],
             FontFamily::Sans,
         );
     }
@@ -986,11 +1090,19 @@ pub fn paint_select_field(
         f32::from(theme.on_surface_variant[2]) / 255.0,
         alpha,
     ];
-    let glyph_cx = if open { rect.right() - 22.0 } else { rect.right() - 16.0 };
+    let glyph_cx = if open {
+        rect.right() - 22.0
+    } else {
+        rect.right() - 16.0
+    };
     scene.text_anchored(
         glyph_cx,
         crate::render::icon_vcenter(rect.cy(), 20.0),
-        if open { "arrow_drop_up" } else { "arrow_drop_down" },
+        if open {
+            "arrow_drop_up"
+        } else {
+            "arrow_drop_down"
+        },
         20.0,
         400,
         arrow_ink,

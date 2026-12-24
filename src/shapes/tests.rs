@@ -379,8 +379,7 @@ fn morph_midpoint_and_continuity() {
 
 fn point_near_outline(outline: &ShapeGeometry, p: [f32; 2], tol: f32) -> bool {
     let poly = outline.flatten(0.001);
-    (0..poly.len())
-        .any(|i| point_segment_distance(p, poly[i], poly[(i + 1) % poly.len()]) <= tol)
+    (0..poly.len()).any(|i| point_segment_distance(p, poly[i], poly[(i + 1) % poly.len()]) <= tol)
 }
 
 fn polygon_area(outline: &ShapeGeometry) -> f32 {

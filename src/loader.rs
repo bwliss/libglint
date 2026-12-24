@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 
 use libloading::Library as RawLibrary;
 
-use crate::ffi::{ABI_VERSION, GlintRadii, code};
+use crate::ffi::{code, GlintRadii, ABI_VERSION};
 use crate::style::CornerRadius;
 
 type AbiVersionFn = unsafe extern "C" fn() -> u32;
@@ -91,9 +91,7 @@ pub enum Error {
         expected: u32,
     },
     /// The shared library rejected the dimensions or radii.
-    #[error(
-        "glint_fit_radii rejected width={width} height={height} (status {status})"
-    )]
+    #[error("glint_fit_radii rejected width={width} height={height} (status {status})")]
     InvalidGeometry {
         /// Rejected width.
         width: f32,
@@ -161,11 +159,13 @@ impl Library {
         let abi_version = {
             // Safety: the symbol is read as the declared C function type and
             // called while the library handle is still alive.
-            let symbol = unsafe { raw.get::<AbiVersionFn>(b"glint_abi_version\0") }
-                .map_err(|source| Error::MissingSymbol {
-                    path: path.to_path_buf(),
-                    symbol: "glint_abi_version",
-                    source,
+            let symbol =
+                unsafe { raw.get::<AbiVersionFn>(b"glint_abi_version\0") }.map_err(|source| {
+                    Error::MissingSymbol {
+                        path: path.to_path_buf(),
+                        symbol: "glint_abi_version",
+                        source,
+                    }
                 })?;
             unsafe { symbol() }
         };
@@ -181,11 +181,13 @@ impl Library {
         let fit_radii = {
             // Safety: the symbol is read as the declared C function type and
             // copied out while the library handle stays owned by `Self`.
-            let symbol = unsafe { raw.get::<FitRadiiFn>(b"glint_fit_radii\0") }
-                .map_err(|source| Error::MissingSymbol {
-                    path: path.to_path_buf(),
-                    symbol: "glint_fit_radii",
-                    source,
+            let symbol =
+                unsafe { raw.get::<FitRadiiFn>(b"glint_fit_radii\0") }.map_err(|source| {
+                    Error::MissingSymbol {
+                        path: path.to_path_buf(),
+                        symbol: "glint_fit_radii",
+                        source,
+                    }
                 })?;
             *symbol
         };
@@ -276,10 +278,7 @@ mod tests {
             Library::load("/definitely/not/a/real/libglint.so"),
             Err(Error::NotFound(_))
         ));
-        assert!(matches!(
-            Library::load("/"),
-            Err(Error::NotAFile(_))
-        ));
+        assert!(matches!(Library::load("/"), Err(Error::NotAFile(_))));
     }
 
     #[test]
@@ -312,11 +311,17 @@ mod tests {
 
         assert!(matches!(
             lib.fit_radii(CornerRadius::ZERO, 0.0, 10.0),
-            Err(Error::InvalidGeometry { status: code::BAD_SIZE, .. })
+            Err(Error::InvalidGeometry {
+                status: code::BAD_SIZE,
+                ..
+            })
         ));
         assert!(matches!(
             lib.fit_radii(CornerRadius::uniform(f32::NAN), 10.0, 10.0),
-            Err(Error::InvalidGeometry { status: code::BAD_SIZE, .. })
+            Err(Error::InvalidGeometry {
+                status: code::BAD_SIZE,
+                ..
+            })
         ));
     }
 
@@ -330,44 +335,29 @@ mod tests {
                 .expect("glint_version");
             assert_eq!(version(), crate::VERSION);
             let version_string = raw
-                .get::<extern "C" fn() -> *const std::ffi::c_char>(
-                    b"glint_version_string\0",
-                )
+                .get::<extern "C" fn() -> *const std::ffi::c_char>(b"glint_version_string\0")
                 .expect("glint_version_string");
             let text = std::ffi::CStr::from_ptr(version_string());
             assert_eq!(text.to_str().unwrap(), "0.1.0");
 
             let _ = raw
-                .get::<unsafe extern "C" fn(
-                    u32,
-                    u32,
-                    GlintRadii,
-                    f32,
-                    *mut u8,
-                    usize,
-                ) -> i32>(b"glint_rounded_mask\0")
+                .get::<unsafe extern "C" fn(u32, u32, GlintRadii, f32, *mut u8, usize) -> i32>(
+                    b"glint_rounded_mask\0",
+                )
                 .expect("glint_rounded_mask");
             let _ = raw
-                .get::<extern "C" fn(
-                    u32,
-                    u32,
-                    GlintRadii,
-                    f32,
-                    u32,
-                    u32,
-                ) -> i32>(b"glint_rounded_sample\0")
+                .get::<extern "C" fn(u32, u32, GlintRadii, f32, u32, u32) -> i32>(
+                    b"glint_rounded_sample\0",
+                )
                 .expect("glint_rounded_sample");
             let abi = raw
                 .get::<extern "C" fn() -> u32>(b"glint_abi_version\0")
                 .expect("glint_abi_version");
             assert_eq!(abi(), ABI_VERSION);
             let _ = raw
-                .get::<unsafe extern "C" fn(
-                    f32,
-                    f32,
-                    GlintRadii,
-                    *mut GlintRadii,
-                ) -> i32>(b"glint_fit_radii\0")
+                .get::<unsafe extern "C" fn(f32, f32, GlintRadii, *mut GlintRadii) -> i32>(
+                    b"glint_fit_radii\0",
+                )
                 .expect("glint_fit_radii");
         }
     }
@@ -409,7 +399,9 @@ mod tests {
         );
         let result = Library::load(&path);
         match result {
-            Err(Error::AbiMismatch { found, expected, .. }) => {
+            Err(Error::AbiMismatch {
+                found, expected, ..
+            }) => {
                 assert_eq!(found, 2);
                 assert_eq!(expected, ABI_VERSION);
             }

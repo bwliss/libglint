@@ -6,9 +6,7 @@
 //! individual screens: scroll clamping/glide, visible-range calculation,
 //! reveal-selected, modal scrims and the standard settings row card.
 
-use crate::render::{
-    FontFamily, Rect, Rgba, Scene,
-};
+use crate::render::{FontFamily, Rect, Rgba, Scene};
 use crate::theme::ThemePalette;
 use crate::widgets::{self, Elevation};
 
@@ -28,7 +26,11 @@ impl ScrollState {
     pub fn new(offset: f32, limit: f32) -> Self {
         let limit = limit.max(0.0);
         let offset = offset.clamp(0.0, limit);
-        Self { offset, target: offset, limit }
+        Self {
+            offset,
+            target: offset,
+            limit,
+        }
     }
 
     /// Updates the scrollable extent, clamping both offset and target.
@@ -92,7 +94,12 @@ pub struct ListMetrics {
 
 impl Default for ListMetrics {
     fn default() -> Self {
-        Self { row_h: 42.0, gap: 0.0, pad_top: 0.0, pad_bottom: 0.0 }
+        Self {
+            row_h: 42.0,
+            gap: 0.0,
+            pad_top: 0.0,
+            pad_bottom: 0.0,
+        }
     }
 }
 
@@ -212,12 +219,7 @@ pub fn grid_content_height(count: usize, viewport_w: f32, metrics: &GridMetrics)
 }
 
 /// Cell rect for `index` in a grid viewport scrolled by `scroll`.
-pub fn grid_cell_rect(
-    viewport: Rect,
-    index: usize,
-    scroll: f32,
-    metrics: &GridMetrics,
-) -> Rect {
+pub fn grid_cell_rect(viewport: Rect, index: usize, scroll: f32, metrics: &GridMetrics) -> Rect {
     let columns = grid_columns(viewport.w, metrics);
     let col = index % columns;
     let row = index / columns;
@@ -300,7 +302,13 @@ impl DialogStyle {
 }
 
 /// Paints a modal scrim over `rect` using the theme's scrim colour.
-pub fn paint_scrim(scene: &mut Scene, rect: Rect, theme: &ThemePalette, alpha: f32, center_ratio: f32) {
+pub fn paint_scrim(
+    scene: &mut Scene,
+    rect: Rect,
+    theme: &ThemePalette,
+    alpha: f32,
+    center_ratio: f32,
+) {
     if rect.w <= 0.0 || rect.h <= 0.0 || alpha <= 0.0005 {
         return;
     }
@@ -431,8 +439,18 @@ pub fn paint_list_tile(scene: &mut Scene, spec: &ListTileSpec<'_>, style: &ListT
         }
     }
     let alpha = if spec.enabled { 1.0 } else { 0.6 };
-    let title_color = [spec.title_ink[0], spec.title_ink[1], spec.title_ink[2], spec.title_ink[3] * alpha];
-    let desc_color = [spec.desc_ink[0], spec.desc_ink[1], spec.desc_ink[2], spec.desc_ink[3] * alpha];
+    let title_color = [
+        spec.title_ink[0],
+        spec.title_ink[1],
+        spec.title_ink[2],
+        spec.title_ink[3] * alpha,
+    ];
+    let desc_color = [
+        spec.desc_ink[0],
+        spec.desc_ink[1],
+        spec.desc_ink[2],
+        spec.desc_ink[3] * alpha,
+    ];
     scene.text(
         rect.x + style.pad_x,
         rect.y + style.pad_y,
@@ -516,7 +534,12 @@ mod tests {
 
     #[test]
     fn list_and_grid_layout_keep_selection_visible() {
-        let metrics = ListMetrics { row_h: 40.0, gap: 4.0, pad_top: 8.0, pad_bottom: 8.0 };
+        let metrics = ListMetrics {
+            row_h: 40.0,
+            gap: 4.0,
+            pad_top: 8.0,
+            pad_bottom: 8.0,
+        };
         assert_eq!(list_content_height(3, &metrics), 8.0 + 120.0 + 8.0 + 8.0);
         assert_eq!(list_visible_range(10, 100.0, 0.0, &metrics), 0..4);
         let reveal = list_reveal_scroll(5, 100.0, 0.0, &metrics);
@@ -530,14 +553,23 @@ mod tests {
         let cell = grid_cell_rect(Rect::new(0.0, 0.0, 320.0, 300.0), 3, 0.0, &grid);
         assert_eq!(cell.x, 0.0);
         assert!(grid_reveal_scroll(12, 320.0, 200.0, 0.0, &grid) > 0.0);
-        assert_eq!(grid_visible_range(30, Rect::new(0.0, 0.0, 320.0, 200.0), 0.0, &grid).start, 0);
+        assert_eq!(
+            grid_visible_range(30, Rect::new(0.0, 0.0, 320.0, 200.0), 0.0, &grid).start,
+            0
+        );
     }
 
     #[test]
     fn modal_and_tile_paint() {
         let theme = ThemePalette::default();
         let mut scene = Scene::new([0.0; 4]);
-        paint_scrim(&mut scene, Rect::new(0.0, 0.0, 400.0, 300.0), &theme, 0.4, 0.8);
+        paint_scrim(
+            &mut scene,
+            Rect::new(0.0, 0.0, 400.0, 300.0),
+            &theme,
+            0.4,
+            0.8,
+        );
         paint_dialog_surface(
             &mut scene,
             Rect::new(50.0, 40.0, 300.0, 200.0),
@@ -562,6 +594,9 @@ mod tests {
             &ListTileStyle::default(),
         );
         assert!(tile_scene.texts.iter().any(|t| t.text == "Interface font"));
-        assert!(tile_scene.texts.iter().any(|t| t.text == "Font applied to the shell"));
+        assert!(tile_scene
+            .texts
+            .iter()
+            .any(|t| t.text == "Font applied to the shell"));
     }
 }

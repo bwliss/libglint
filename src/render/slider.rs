@@ -324,7 +324,10 @@ mod tests {
         let wave = &scene.shapes[0];
         assert!(wave.x >= 16. - 1e-4);
         assert!(wave.x + wave.w <= center - 8. + 1e-4);
-        assert!(wave.h > slider.track.h + 2.0, "expected visible wave amplitude");
+        assert!(
+            wave.h > slider.track.h + 2.0,
+            "expected visible wave amplitude"
+        );
         // Full amplitude reaches the ribbon ends: bbox height covers
         // nearly the whole stroke + 2*amplitude swing.
         assert!(

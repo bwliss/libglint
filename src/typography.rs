@@ -21,7 +21,11 @@
 //! `Theme.axes` values exactly for when a renderer gains those axes.
 
 fn js_round(value: f32) -> f32 {
-    if value.is_finite() { (value + 0.5).floor() } else { 0.0 }
+    if value.is_finite() {
+        (value + 0.5).floor()
+    } else {
+        0.0
+    }
 }
 
 /// The bundled brand family (`assets/fonts/GoogleSansFlex.ttf` in Lucid,
@@ -390,7 +394,10 @@ pub fn family_candidates(name: &str) -> Vec<String> {
     while let Some(split) = current.rfind(char::is_whitespace) {
         let (head, tail) = current.split_at(split);
         let tail = tail.trim();
-        if !STYLE_WORDS.iter().any(|word| word.eq_ignore_ascii_case(tail)) {
+        if !STYLE_WORDS
+            .iter()
+            .any(|word| word.eq_ignore_ascii_case(tail))
+        {
             break;
         }
         let head = head.trim_end().to_owned();
@@ -434,10 +441,7 @@ mod tests {
             assert_eq!(TypeRole::from_name(role.name()), Some(role));
         }
         assert_eq!(TypeRole::from_name("nope"), None);
-        assert_eq!(
-            TypeRole::from_name_or_default("nope"),
-            TypeRole::BodyMedium
-        );
+        assert_eq!(TypeRole::from_name_or_default("nope"), TypeRole::BodyMedium);
     }
 
     #[test]
@@ -467,7 +471,10 @@ mod tests {
         // Allo Variable preference must not be rewritten to the brand).
         assert_eq!(resolve_sans_family("Allo Variable", true), "Allo Variable");
         assert_eq!(resolve_sans_family("  Inter ", true), "Inter");
-        assert_eq!(resolve_sans_family("Google Sans Flex", true), "Google Sans Flex");
+        assert_eq!(
+            resolve_sans_family("Google Sans Flex", true),
+            "Google Sans Flex"
+        );
         assert!(is_flex_family("Google Sans Flex", true));
         assert!(is_flex_family("google sans flex", true));
         assert!(!is_flex_family("Google Sans Flex", false));
@@ -569,7 +576,11 @@ mod tests {
         );
         assert_eq!(
             family_candidates("Geist Mono Medium Italic"),
-            vec!["Geist Mono Medium Italic", "Geist Mono Medium", "Geist Mono"]
+            vec![
+                "Geist Mono Medium Italic",
+                "Geist Mono Medium",
+                "Geist Mono"
+            ]
         );
         assert_eq!(family_candidates("Google Sans"), vec!["Google Sans"]);
     }

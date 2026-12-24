@@ -5,9 +5,7 @@ use std::sync::Arc;
 
 use crate::desktop_widgets::fit_text;
 use crate::icons::IconAsset;
-use crate::render::{
-    icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
-};
+use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::theme::ThemePalette;
 use crate::views::{paint_dialog_surface, paint_scrim, DialogStyle};
 use crate::widgets::{self, ControlState, Elevation, MenuEnterTween};
@@ -83,10 +81,7 @@ pub enum ModalOutcome {
 /// Centered card rect for `content_h` inside `viewport`, width clamped
 /// to the style width and the viewport minus 48 on each axis.
 pub fn modal_card_rect(viewport: Rect, content_h: f32, style: &ModalDialogStyle) -> Rect {
-    let w = style
-        .width
-        .min((viewport.w - 48.0).max(120.0))
-        .max(120.0);
+    let w = style.width.min((viewport.w - 48.0).max(120.0)).max(120.0);
     let h = content_h.max(80.0).min((viewport.h - 32.0).max(80.0));
     Rect::new(
         viewport.x + (viewport.w - w) * 0.5,
@@ -539,15 +534,7 @@ pub fn paint_open_with(
     };
     let always_h = 44.0;
     let buttons_h = 40.0;
-    let content_h = pad * 2.0
-        + title_h
-        + sub_h
-        + gap
-        + list_h
-        + gap
-        + always_h
-        + gap
-        + buttons_h;
+    let content_h = pad * 2.0 + title_h + sub_h + gap + list_h + gap + always_h + gap + buttons_h;
     let card = modal_card_rect(viewport, content_h, modal);
     let mut content = Scene::new([0.0; 4]);
     let scene = &mut content;
@@ -582,7 +569,10 @@ pub fn paint_open_with(
         let shown = fit_text(subtitle, style.subtitle_size, 450, inner_w);
         scene.text(
             x,
-            text_vcenter(y + style.subtitle_size * crate::render::LINE_HEIGHT_FACTOR * 0.5, style.subtitle_size),
+            text_vcenter(
+                y + style.subtitle_size * crate::render::LINE_HEIGHT_FACTOR * 0.5,
+                style.subtitle_size,
+            ),
             shown,
             style.subtitle_size,
             450,
@@ -638,7 +628,12 @@ pub fn paint_open_with(
         ]
     };
     for (index, app) in apps.iter().enumerate() {
-        let row = Rect::new(x, list_rect.y + index as f32 * stride - scroll_px, inner_w, style.row_h);
+        let row = Rect::new(
+            x,
+            list_rect.y + index as f32 * stride - scroll_px,
+            inner_w,
+            style.row_h,
+        );
         let vis = Rect::new(
             row.x.max(list_rect.x),
             row.y.max(list_rect.y),
@@ -675,7 +670,9 @@ pub fn paint_open_with(
         // rounding within the slice just reads as the row ending.
         let radii = [radius; 4];
         if faded {
-            scene.vertical_fade_rect(vis.x, vis.y, vis.w, vis.h, radii, fill, top_a, mid_a, bottom_a);
+            scene.vertical_fade_rect(
+                vis.x, vis.y, vis.w, vis.h, radii, fill, top_a, mid_a, bottom_a,
+            );
         } else {
             scene.round_rect(row.x, row.y, row.w, row.h, radius, fill);
         }
@@ -722,7 +719,8 @@ pub fn paint_open_with(
         };
         let icon_x = row.x + 14.0;
         let icon_cx = icon_x + style.icon_size * 0.5;
-        let grown_icon = crate::navigation::hover_grown_icon_size(style.icon_size, row_hover_t, 0.0);
+        let grown_icon =
+            crate::navigation::hover_grown_icon_size(style.icon_size, row_hover_t, 0.0);
         if let Some(asset) = &app.icon {
             scene.image_rounded(
                 icon_x,
@@ -1050,7 +1048,8 @@ pub fn paint_confirm_dialog(
     let body_h = lines.len() as f32 * body_line_h;
     let btn_h = 40.0;
     let actions_gap = 22.0;
-    let content_h = pad * 2.0 + badge_d + badge_gap + title_h + body_gap + body_h + actions_gap + btn_h;
+    let content_h =
+        pad * 2.0 + badge_d + badge_gap + title_h + body_gap + body_h + actions_gap + btn_h;
     let card = modal_card_rect(viewport, content_h, &style.modal);
     let mut content = Scene::new([0.0; 4]);
     let scene = &mut content;
@@ -1217,12 +1216,24 @@ mod tests {
         assert!(layout.confirm.is_some() && layout.cancel.is_some() && layout.always.is_some());
         assert!(scene.texts.iter().any(|t| t.text == "Player One"));
         assert!(scene.texts.iter().any(|t| t.text == "Default"));
-        assert!(scene.texts.iter().any(|t| t.text == "Always use Player One for .mp3"));
-        assert!(scene.texts.iter().any(|t| t.text == "song.mp3") || scene.texts.iter().any(|t| t.text.contains("song.mp3")));
+        assert!(scene
+            .texts
+            .iter()
+            .any(|t| t.text == "Always use Player One for .mp3"));
+        assert!(
+            scene.texts.iter().any(|t| t.text == "song.mp3")
+                || scene.texts.iter().any(|t| t.text.contains("song.mp3"))
+        );
         state.handle_key(OpenWithKey::Down, &apps);
         assert_eq!(state.picked, 1);
-        assert_eq!(state.handle_key(OpenWithKey::Enter, &apps), ModalOutcome::Confirm);
-        assert_eq!(state.handle_key(OpenWithKey::Escape, &apps), ModalOutcome::Cancel);
+        assert_eq!(
+            state.handle_key(OpenWithKey::Enter, &apps),
+            ModalOutcome::Confirm
+        );
+        assert_eq!(
+            state.handle_key(OpenWithKey::Escape, &apps),
+            ModalOutcome::Cancel
+        );
     }
 
     #[test]
@@ -1232,8 +1243,14 @@ mod tests {
         popup.open();
         assert!(popup.advance(10.0));
         assert!((popup.transform().0 - 1.0).abs() < 1e-3);
-        assert_eq!(popup.key_outcome(ModalKey::Escape, true), ModalOutcome::Cancel);
-        assert_eq!(popup.key_outcome(ModalKey::Enter, false), ModalOutcome::Unhandled);
+        assert_eq!(
+            popup.key_outcome(ModalKey::Escape, true),
+            ModalOutcome::Cancel
+        );
+        assert_eq!(
+            popup.key_outcome(ModalKey::Enter, false),
+            ModalOutcome::Unhandled
+        );
         let mut scene = Scene::new([0.0; 4]);
         popup.paint_backdrop(&mut scene, Rect::new(0.0, 0.0, 400.0, 300.0), &theme);
         popup.paint_card(&mut scene, Rect::new(50.0, 50.0, 300.0, 200.0), &theme);
@@ -1275,7 +1292,9 @@ mod tests {
             ModalFrame::new(1.0),
         );
         assert!(layout.card.w > 0.0 && layout.card.h > 0.0);
-        assert!(layout.card.contains(layout.confirm.cx(), layout.confirm.cy()));
+        assert!(layout
+            .card
+            .contains(layout.confirm.cx(), layout.confirm.cy()));
         assert!(layout.card.contains(layout.cancel.cx(), layout.cancel.cy()));
         assert!(scene.texts.iter().any(|t| t.text == "Clear clipboard?"));
         assert!(scene.texts.iter().any(|t| t.text == "Clear"));

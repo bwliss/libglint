@@ -360,9 +360,10 @@ pub fn lucid_container_fill(seed: [u8; 3], tone: f32, sat_floor: f32) -> [u8; 3]
 /// Lucid `Theme.withHue(c, deg)`: hue spun, tone and chroma held.
 pub fn lucid_with_hue(rgb: [u8; 3], deg: f32) -> [u8; 3] {
     match hsl_of(rgb) {
-        (Some(hue), sat, lightness) if deg != 0.0 => {
-            lucid_at_tone(rgb_of_hsl(hue + deg / 360.0, sat, lightness), lucid_tone_of(rgb))
-        }
+        (Some(hue), sat, lightness) if deg != 0.0 => lucid_at_tone(
+            rgb_of_hsl(hue + deg / 360.0, sat, lightness),
+            lucid_tone_of(rgb),
+        ),
         _ => rgb,
     }
 }
@@ -509,8 +510,7 @@ pub fn tabular_text_width(text: &str, size: f32, weight: u16, tracking_em: f32) 
     let base: f32 = text.chars().map(tabular_glyph_width).sum();
     let optical = (1.0 + (14.0 - size) * 0.0035).clamp(0.98, 1.06);
     let weight_factor = (1.0 + (f32::from(weight) - 500.0) * 0.00025).clamp(0.92, 1.06);
-    0.975 * base * size * optical * weight_factor
-        + tracking_em * size * text.chars().count() as f32
+    0.975 * base * size * optical * weight_factor + tracking_em * size * text.chars().count() as f32
 }
 
 /// Truncate `text` to `max_width` by clipping (no ellipsis): Lucid's
@@ -645,7 +645,10 @@ mod tests {
         let rgb = [240u8, 80, 120];
         let back = lucid_at_tone(rgb, lucid_tone_of(rgb));
         for i in 0..3 {
-            assert!((back[i] as i32 - rgb[i] as i32).abs() <= 3, "{back:?} vs {rgb:?}");
+            assert!(
+                (back[i] as i32 - rgb[i] as i32).abs() <= 3,
+                "{back:?} vs {rgb:?}"
+            );
         }
     }
 
@@ -662,7 +665,12 @@ mod tests {
 
     #[test]
     fn bounds_contains_edges() {
-        let b = WidgetBounds { x: 10.0, y: 20.0, w: 30.0, h: 40.0 };
+        let b = WidgetBounds {
+            x: 10.0,
+            y: 20.0,
+            w: 30.0,
+            h: 40.0,
+        };
         assert!(b.contains(10.0, 20.0));
         assert!(b.contains(40.0, 60.0));
         assert!(!b.contains(41.0, 30.0));

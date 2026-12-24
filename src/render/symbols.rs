@@ -94,7 +94,8 @@ impl OutlinePen for TinyPen {
     }
 
     fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
-        self.builder.quad_to(cx, self.height - cy, x, self.height - y);
+        self.builder
+            .quad_to(cx, self.height - cy, x, self.height - y);
     }
 
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
@@ -160,7 +161,7 @@ mod tests {
         IconAxes, ICON_FILL_MAX, ICON_FILL_MIN, ICON_GRAD_MAX, ICON_GRAD_MIN, ICON_OPSZ_MAX,
         ICON_OPSZ_MIN, ICON_WEIGHT_MAX, ICON_WEIGHT_MIN,
     };
-    use cosmic_text::skrifa::{Tag, MetadataProvider};
+    use cosmic_text::skrifa::{MetadataProvider, Tag};
 
     fn key(name: &str, variant: IconVariant, axes: IconAxes, size: u32) -> SymbolKey {
         let cp = codepoint(name).expect("known Material Symbol");
@@ -215,15 +216,29 @@ mod tests {
                 (*b"FILL", ICON_FILL_MIN, 0.0, ICON_FILL_MAX),
                 (*b"GRAD", ICON_GRAD_MIN, 0.0, ICON_GRAD_MAX),
                 (*b"opsz", ICON_OPSZ_MIN, 24.0, ICON_OPSZ_MAX),
-                (*b"wght", ICON_WEIGHT_MIN as f32, 400.0, ICON_WEIGHT_MAX as f32),
+                (
+                    *b"wght",
+                    ICON_WEIGHT_MIN as f32,
+                    400.0,
+                    ICON_WEIGHT_MAX as f32,
+                ),
             ];
             for (tag, min, default, max) in expected {
-                let axis = axes
-                    .get_by_tag(Tag::new(&tag))
-                    .unwrap_or_else(|| panic!("{variant:?} missing {}", String::from_utf8_lossy(&tag)));
-                assert!((axis.min_value() - min).abs() < 1e-4, "{variant:?} {tag:?} min");
-                assert!((axis.default_value() - default).abs() < 1e-4, "{variant:?} {tag:?} default");
-                assert!((axis.max_value() - max).abs() < 1e-4, "{variant:?} {tag:?} max");
+                let axis = axes.get_by_tag(Tag::new(&tag)).unwrap_or_else(|| {
+                    panic!("{variant:?} missing {}", String::from_utf8_lossy(&tag))
+                });
+                assert!(
+                    (axis.min_value() - min).abs() < 1e-4,
+                    "{variant:?} {tag:?} min"
+                );
+                assert!(
+                    (axis.default_value() - default).abs() < 1e-4,
+                    "{variant:?} {tag:?} default"
+                );
+                assert!(
+                    (axis.max_value() - max).abs() < 1e-4,
+                    "{variant:?} {tag:?} max"
+                );
             }
         }
     }
@@ -263,28 +278,43 @@ mod tests {
         let light = render_axes(
             "wifi",
             IconVariant::Rounded,
-            IconAxes { grad: ICON_GRAD_MIN, ..IconAxes::default() },
+            IconAxes {
+                grad: ICON_GRAD_MIN,
+                ..IconAxes::default()
+            },
             64,
         );
         let heavy = render_axes(
             "wifi",
             IconVariant::Rounded,
-            IconAxes { grad: ICON_GRAD_MAX, ..IconAxes::default() },
+            IconAxes {
+                grad: ICON_GRAD_MAX,
+                ..IconAxes::default()
+            },
             64,
         );
         assert_ne!(light, heavy, "GRAD axis did not change the glyph mask");
-        assert!(coverage_sum(&heavy) > coverage_sum(&light), "positive GRAD should thicken");
+        assert!(
+            coverage_sum(&heavy) > coverage_sum(&light),
+            "positive GRAD should thicken"
+        );
 
         let small = render_axes(
             "wifi",
             IconVariant::Rounded,
-            IconAxes { opsz: Some(ICON_OPSZ_MIN), ..IconAxes::default() },
+            IconAxes {
+                opsz: Some(ICON_OPSZ_MIN),
+                ..IconAxes::default()
+            },
             64,
         );
         let large = render_axes(
             "wifi",
             IconVariant::Rounded,
-            IconAxes { opsz: Some(ICON_OPSZ_MAX), ..IconAxes::default() },
+            IconAxes {
+                opsz: Some(ICON_OPSZ_MAX),
+                ..IconAxes::default()
+            },
             64,
         );
         assert_ne!(small, large, "opsz axis did not change the glyph mask");
@@ -384,8 +414,16 @@ mod tests {
             let font = FontRef::from_index(variant.font_bytes(), 0).expect("font");
             let metrics = font.metrics(MetricSize::unscaled(), LocationRef::default());
             assert_eq!(metrics.units_per_em, 960u16, "{variant:?} UPEM");
-            assert!((metrics.ascent - 1056.0).abs() < 1e-4, "{variant:?} ascent {}", metrics.ascent);
-            assert!((metrics.descent + 96.0).abs() < 1e-4, "{variant:?} descent {}", metrics.descent);
+            assert!(
+                (metrics.ascent - 1056.0).abs() < 1e-4,
+                "{variant:?} ascent {}",
+                metrics.ascent
+            );
+            assert!(
+                (metrics.descent + 96.0).abs() < 1e-4,
+                "{variant:?} descent {}",
+                metrics.descent
+            );
             let midpoint = (metrics.ascent + metrics.descent) * 0.5;
             let em_midpoint = f32::from(metrics.units_per_em) * 0.5;
             assert!(
@@ -397,15 +435,48 @@ mod tests {
 
     #[test]
     fn symmetric_icons_rasterize_centred_in_the_em_box_for_all_faces() {
-        let names = ["save", "close", "check", "folder", "rectangle", "circle", "palette", "battery_full"];
+        let names = [
+            "save",
+            "close",
+            "check",
+            "folder",
+            "rectangle",
+            "circle",
+            "palette",
+            "battery_full",
+        ];
         for variant in IconVariant::ALL {
             for name in names {
                 for (size, axes) in [
                     (24u32, IconAxes::default()),
-                    (48, IconAxes { fill: 1.0, ..IconAxes::default() }),
-                    (64, IconAxes { weight: Some(700), ..IconAxes::default() }),
-                    (48, IconAxes { opsz: Some(ICON_OPSZ_MIN), ..IconAxes::default() }),
-                    (48, IconAxes { opsz: Some(ICON_OPSZ_MAX), ..IconAxes::default() }),
+                    (
+                        48,
+                        IconAxes {
+                            fill: 1.0,
+                            ..IconAxes::default()
+                        },
+                    ),
+                    (
+                        64,
+                        IconAxes {
+                            weight: Some(700),
+                            ..IconAxes::default()
+                        },
+                    ),
+                    (
+                        48,
+                        IconAxes {
+                            opsz: Some(ICON_OPSZ_MIN),
+                            ..IconAxes::default()
+                        },
+                    ),
+                    (
+                        48,
+                        IconAxes {
+                            opsz: Some(ICON_OPSZ_MAX),
+                            ..IconAxes::default()
+                        },
+                    ),
                 ] {
                     let mask = render_axes(name, variant, axes, size);
                     let (top, bottom) = ink_rows(&mask, size)
@@ -420,5 +491,4 @@ mod tests {
             }
         }
     }
-
 }

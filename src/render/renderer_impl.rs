@@ -7,18 +7,27 @@ use super::*;
 /// instance's local-space cutout (centre relative to the fullscreen
 /// rect centre, physical px). `tint.b = 1` inverts the shader cutout
 /// into this keep-inside mask.
-fn blur_clip_cutout(clip: Option<BlurClip>, scale: f32, width: u32, height: u32) -> ([f32; 4], f32) {
+fn blur_clip_cutout(
+    clip: Option<BlurClip>,
+    scale: f32,
+    width: u32,
+    height: u32,
+) -> ([f32; 4], f32) {
     let Some(clip) = clip else {
         return ([0.0; 4], 0.0);
     };
     let cx = (clip.rect[0] + clip.rect[2] * 0.5) * scale - width as f32 * 0.5;
     let cy = (clip.rect[1] + clip.rect[3] * 0.5) * scale - height as f32 * 0.5;
     (
-        [cx, cy, clip.rect[2] * 0.5 * scale, clip.rect[3] * 0.5 * scale],
+        [
+            cx,
+            cy,
+            clip.rect[2] * 0.5 * scale,
+            clip.rect[3] * 0.5 * scale,
+        ],
         clip.radius * scale,
     )
 }
-
 
 /// Clear colour for rendering blur content into the layer: mirrors
 /// the main frame's clear transform (sRGB linearisation + premultiply
@@ -214,7 +223,11 @@ impl Renderer {
         let Some(mut fonts) = self.fonts.take() else {
             return;
         };
-        let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
         let (tx, rx) = std::sync::mpsc::channel();
         let worker_texts = texts.clone();
         let spawned = std::thread::Builder::new()
@@ -322,7 +335,9 @@ impl Renderer {
         height: u32,
     ) -> Result<RenderedImage, RenderError> {
         if width == 0 || height == 0 {
-            return Err(RenderError::new("offscreen image dimensions must be non-zero"));
+            return Err(RenderError::new(
+                "offscreen image dimensions must be non-zero",
+            ));
         }
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
         if width > limit || height > limit {
@@ -333,7 +348,11 @@ impl Renderer {
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("glint offscreen target"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -364,10 +383,14 @@ impl Renderer {
                 linear,
             )?;
             frame.rects.splice(0..0, flat.rects.drain(..));
-            frame.shape_vertices.splice(0..0, flat.shape_vertices.drain(..));
+            frame
+                .shape_vertices
+                .splice(0..0, flat.shape_vertices.drain(..));
             frame.images.splice(0..0, flat.images.drain(..));
             frame.marks.splice(0..0, flat.marks.drain(..));
-            frame.compact_marks.splice(0..0, flat.compact_marks.drain(..));
+            frame
+                .compact_marks
+                .splice(0..0, flat.compact_marks.drain(..));
             frame.glyphs.splice(0..0, flat.glyphs.drain(..));
             frame.glow_glyphs.splice(0..0, flat.glow_glyphs.drain(..));
         }
@@ -375,21 +398,33 @@ impl Renderer {
         let alpha = clear[3];
         clear[..3].iter_mut().for_each(|c| *c *= alpha);
         let use_msaa = !frame.shape_vertices.is_empty()
-            && self.gpu.adapter.get_texture_format_features(format).flags.contains(
-                wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
-                    | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
-            );
+            && self
+                .gpu
+                .adapter
+                .get_texture_format_features(format)
+                .flags
+                .contains(
+                    wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                        | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+                );
         let multisampled = use_msaa.then(|| {
-            self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("glint shape antialiasing"),
-                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 4,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            }).create_view(&Default::default())
+            self.gpu
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("glint shape antialiasing"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 4,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
         });
         self.gpu.render_frame(
             &frame,
@@ -426,13 +461,19 @@ impl Renderer {
                     rows_per_image: Some(height),
                 },
             },
-            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
         );
         self.gpu.queue.submit(Some(encoder.finish()));
         let (tx, rx) = std::sync::mpsc::channel();
-        buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
         self.gpu
             .device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -448,7 +489,11 @@ impl Renderer {
         }
         drop(mapped);
         buffer.unmap();
-        Ok(RenderedImage { width, height, rgba })
+        Ok(RenderedImage {
+            width,
+            height,
+            rgba,
+        })
     }
 
     /// Returns details for the selected GPU adapter.
@@ -480,17 +525,15 @@ impl Renderer {
         // (e.g. the live "Allo Variable") is used verbatim.
         let has_sans = self.ensure_fonts().has_sans;
         let resolved = crate::typography::resolve_sans_family(name, has_sans);
-        let effective = self
-            .find_installed_family(&resolved)
-            .unwrap_or_else(|| {
-                // Surface the miss instead of silently shaping in the
-                // platform fallback font.
-                eprintln!(
-                    "glint: configured font family {resolved:?} is not installed; \
+        let effective = self.find_installed_family(&resolved).unwrap_or_else(|| {
+            // Surface the miss instead of silently shaping in the
+            // platform fallback font.
+            eprintln!(
+                "glint: configured font family {resolved:?} is not installed; \
                      text will fall back to the platform sans"
-                );
-                resolved.clone()
-            });
+            );
+            resolved.clone()
+        });
         let fonts = self.ensure_fonts();
         if fonts.sans_family.as_deref() != Some(effective.as_str()) {
             fonts.sans_family = Some(effective);
@@ -532,8 +575,7 @@ impl Renderer {
         // platform sans (Noto Sans) at shaping time.
         for candidate in candidates.clone() {
             if candidate.to_ascii_lowercase().ends_with(" variable") {
-                candidates
-                    .push(candidate[..candidate.len() - " Variable".len()].to_owned());
+                candidates.push(candidate[..candidate.len() - " Variable".len()].to_owned());
             } else {
                 candidates.push(format!("{candidate} Variable"));
             }
@@ -830,7 +872,7 @@ impl Renderer {
             )?;
             let phys_radius = (radius * scale).max(0.0);
             if phys_radius > 0.05 {
-                                let _pass_span = self.blur_foreground_passes(
+                let _pass_span = self.blur_foreground_passes(
                     layer,
                     target.config.width,
                     target.config.height,
@@ -866,7 +908,7 @@ impl Renderer {
                 tint: [0., 0., 0., 0.],
                 cutout_rect: [0.0; 4],
                 cutout_radius: 0.0,
-                        rotation: 0.0,
+                rotation: 0.0,
             });
         }
         if let Some((_, radius, clip, frost)) = blurred {
@@ -884,12 +926,30 @@ impl Renderer {
                 tint: [
                     0.,
                     1.,
-                    if frost > 0.0 { 2.0 } else if clip.is_some() { 1.0 } else { 0.0 },
+                    if frost > 0.0 {
+                        2.0
+                    } else if clip.is_some() {
+                        1.0
+                    } else {
+                        0.0
+                    },
                     clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
                 ],
-                cutout_rect: blur_clip_cutout(clip, scale, target.config.width, target.config.height).0,
-                cutout_radius: blur_clip_cutout(clip, scale, target.config.width, target.config.height).1,
-                        rotation: 0.0,
+                cutout_rect: blur_clip_cutout(
+                    clip,
+                    scale,
+                    target.config.width,
+                    target.config.height,
+                )
+                .0,
+                cutout_radius: blur_clip_cutout(
+                    clip,
+                    scale,
+                    target.config.width,
+                    target.config.height,
+                )
+                .1,
+                rotation: 0.0,
             });
         }
         let mut clear = if linear {
@@ -1017,7 +1077,7 @@ impl Renderer {
             )?;
             let phys_radius = (radius * scale).max(0.0);
             if phys_radius > 0.05 {
-                                let _pass_span = self.blur_foreground_passes(
+                let _pass_span = self.blur_foreground_passes(
                     layer,
                     target.config.width,
                     target.config.height,
@@ -1053,7 +1113,7 @@ impl Renderer {
                 tint: [0., 0., 0., 0.],
                 cutout_rect: [0.0; 4],
                 cutout_radius: 0.0,
-                        rotation: 0.0,
+                rotation: 0.0,
             });
         }
         if let Some((_, radius, clip, frost)) = blurred {
@@ -1071,12 +1131,30 @@ impl Renderer {
                 tint: [
                     0.,
                     1.,
-                    if frost > 0.0 { 2.0 } else if clip.is_some() { 1.0 } else { 0.0 },
+                    if frost > 0.0 {
+                        2.0
+                    } else if clip.is_some() {
+                        1.0
+                    } else {
+                        0.0
+                    },
                     clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
                 ],
-                cutout_rect: blur_clip_cutout(clip, scale, target.config.width, target.config.height).0,
-                cutout_radius: blur_clip_cutout(clip, scale, target.config.width, target.config.height).1,
-                        rotation: 0.0,
+                cutout_rect: blur_clip_cutout(
+                    clip,
+                    scale,
+                    target.config.width,
+                    target.config.height,
+                )
+                .0,
+                cutout_radius: blur_clip_cutout(
+                    clip,
+                    scale,
+                    target.config.width,
+                    target.config.height,
+                )
+                .1,
+                rotation: 0.0,
             });
         }
         let mut clear = if linear {
@@ -1122,7 +1200,7 @@ impl Renderer {
                 )?;
                 let phys_radius = (radius * scale).max(0.0);
                 if phys_radius > 0.05 {
-                                        let pass_span = self.blur_foreground_passes(
+                    let pass_span = self.blur_foreground_passes(
                         layer,
                         target.config.width,
                         target.config.height,
@@ -1157,11 +1235,17 @@ impl Renderer {
                     radius: 0.,
                     monochrome: -radius,
                     tint: [
-                    0.,
-                    1.,
-                    if frost > 0.0 { 2.0 } else if clip.is_some() { 1.0 } else { 0.0 },
-                    clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
-                ],
+                        0.,
+                        1.,
+                        if frost > 0.0 {
+                            2.0
+                        } else if clip.is_some() {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
+                    ],
                     cutout_rect,
                     cutout_radius,
                     rotation: 0.0,
@@ -1203,4 +1287,3 @@ mod tests {
         assert!((radius - 42.0).abs() < 1e-4);
     }
 }
-

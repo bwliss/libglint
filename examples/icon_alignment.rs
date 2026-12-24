@@ -23,7 +23,14 @@ fn draw_pill(
     variant: IconVariant,
     theme: &ThemePalette,
 ) {
-    scene.round_rect(rect.x, rect.y, rect.w, rect.h, rect.h * 0.5, widgets::rgba(theme.secondary_container, 1.0));
+    scene.round_rect(
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
+        rect.h * 0.5,
+        widgets::rgba(theme.secondary_container, 1.0),
+    );
     let icon_size = 20.0;
     let label_size = TypeRole::LabelLarge.authored_px() * 0.95;
     let text_w = label.chars().count() as f32 * label_size * 0.56;
@@ -53,7 +60,15 @@ fn draw_pill(
 
 fn build_scene(theme: &ThemePalette) -> Scene {
     let mut scene = Scene::new(widgets::rgba(theme.surface_dim, 1.0));
-    scene.text(48.0, 34.0, "Material Symbols vertical alignment", 30.0, 600, widgets::rgba(theme.on_surface, 1.0), FontFamily::Display);
+    scene.text(
+        48.0,
+        34.0,
+        "Material Symbols vertical alignment",
+        30.0,
+        600,
+        widgets::rgba(theme.on_surface, 1.0),
+        FontFamily::Display,
+    );
     scene.text(
         48.0,
         78.0,
@@ -90,11 +105,33 @@ fn build_scene(theme: &ThemePalette) -> Scene {
 
         // Row 1: icon-only tiles on a shared horizontal centre guide.
         let row1 = Rect::new(inner.x, inner.y + 78.0, inner.w, 96.0);
-        scene.rect(row1.x, row1.cy() - 1.0, row1.w, 2.0, widgets::rgba(theme.primary, 0.18));
+        scene.rect(
+            row1.x,
+            row1.cy() - 1.0,
+            row1.w,
+            2.0,
+            widgets::rgba(theme.primary, 0.18),
+        );
         let tiles = flex_row(Rect::new(row1.x, row1.y, row1.w, row1.h), 4, 10.0);
         for (tile, icon) in tiles.iter().zip(["save", "close", "check", "draw"]) {
-            scene.round_rect(tile.x + 7.0, tile.y + 16.0, tile.w - 14.0, tile.h - 32.0, 18.0, widgets::rgba(theme.surface_container_low, 1.0));
-            scene.outlined_round_rect(tile.x + 7.0, tile.y + 16.0, tile.w - 14.0, tile.h - 32.0, 18.0, 1.0, widgets::rgba(theme.surface_container_low, 0.0), widgets::rgba(theme.outline_variant, 0.5));
+            scene.round_rect(
+                tile.x + 7.0,
+                tile.y + 16.0,
+                tile.w - 14.0,
+                tile.h - 32.0,
+                18.0,
+                widgets::rgba(theme.surface_container_low, 1.0),
+            );
+            scene.outlined_round_rect(
+                tile.x + 7.0,
+                tile.y + 16.0,
+                tile.w - 14.0,
+                tile.h - 32.0,
+                18.0,
+                1.0,
+                widgets::rgba(theme.surface_container_low, 0.0),
+                widgets::rgba(theme.outline_variant, 0.5),
+            );
             let size = 24.0;
             scene.text_icon(
                 tile.cx(),
@@ -112,8 +149,19 @@ fn build_scene(theme: &ThemePalette) -> Scene {
         // Row 2: mixed sizes each individually centred on its own guide.
         let row2 = Rect::new(inner.x, row1.bottom() + 26.0, inner.w, 78.0);
         let slots = flex_row(row2, 4, 8.0);
-        for (slot, (icon, size)) in slots.iter().zip([("folder", 18.0_f32), ("palette", 24.0), ("battery_full", 32.0), ("settings", 40.0)]) {
-            scene.rect(slot.x, slot.cy() - 0.5, slot.w, 1.0, widgets::rgba(theme.outline_variant, 0.45));
+        for (slot, (icon, size)) in slots.iter().zip([
+            ("folder", 18.0_f32),
+            ("palette", 24.0),
+            ("battery_full", 32.0),
+            ("settings", 40.0),
+        ]) {
+            scene.rect(
+                slot.x,
+                slot.cy() - 0.5,
+                slot.w,
+                1.0,
+                widgets::rgba(theme.outline_variant, 0.45),
+            );
             scene.text_icon(
                 slot.cx(),
                 icon_vcenter(slot.cy(), size),
@@ -138,15 +186,33 @@ fn build_scene(theme: &ThemePalette) -> Scene {
         }
 
         // Row 3: icon + text pills at two scales.
-        let pill_rows = column(Rect::new(inner.x, row2.bottom() + 36.0, inner.w, 132.0), &[48.0, 54.0], 14.0);
+        let pill_rows = column(
+            Rect::new(inner.x, row2.bottom() + 36.0, inner.w, 132.0),
+            &[48.0, 54.0],
+            14.0,
+        );
         draw_pill(&mut scene, pill_rows[0], "save", "Save", variant, theme);
         let mut large = pill_rows[1];
         large.h = 54.0;
-        draw_pill(&mut scene, large, "content_copy", "Copy image", variant, theme);
+        draw_pill(
+            &mut scene,
+            large,
+            "content_copy",
+            "Copy image",
+            variant,
+            theme,
+        );
 
         // Row 4: fill / weight / grade sample strip, each centred.
         let strip = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 36.0);
-        scene.round_rect(strip.x, strip.y, strip.w, strip.h, 18.0, widgets::rgba(theme.surface_container_low, 1.0));
+        scene.round_rect(
+            strip.x,
+            strip.y,
+            strip.w,
+            strip.h,
+            18.0,
+            widgets::rgba(theme.surface_container_low, 1.0),
+        );
         let icons = flex_row(strip, 3, 0.0);
         let samples = [
             ("wifi", 0.0, 400, 0.0),
@@ -185,7 +251,9 @@ fn build_scene(theme: &ThemePalette) -> Scene {
 }
 
 fn main() {
-    let out = std::env::args().nth(1).unwrap_or_else(|| "icon-alignment.png".into());
+    let out = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "icon-alignment.png".into());
     let theme = ThemePalette::default();
     let scene = build_scene(&theme);
     let mut renderer = Renderer::new_embedded().expect("hardware Vulkan renderer");

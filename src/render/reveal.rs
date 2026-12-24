@@ -1406,49 +1406,122 @@ impl Renderer {
         let tex1_layout = make_tex_layout(&self.gpu.device, "glint reveal tex1", 1);
         let tex3_layout = make_tex_layout(&self.gpu.device, "glint reveal tex3", 3);
 
-        let cover_shader = self.gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glint reveal cover"),
-            source: wgpu::ShaderSource::Wgsl(REVEAL_COVER_WGSL.into()),
-        });
-        let blur_shader = self.gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glint reveal blur"),
-            source: wgpu::ShaderSource::Wgsl(REVEAL_BLUR_WGSL.into()),
-        });
-        let kawase_shader = self.gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glint reveal kawase"),
-            source: wgpu::ShaderSource::Wgsl(REVEAL_KAWASE_WGSL.into()),
-        });
-        let wall_shader = self.gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glint reveal wall"),
-            source: wgpu::ShaderSource::Wgsl(REVEAL_WALL_WGSL.into()),
-        });
-        let layer_shader = self.gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glint reveal layer"),
-            source: wgpu::ShaderSource::Wgsl(REVEAL_LAYER_WGSL.into()),
-        });
-        let glass_shader = self.gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("glint reveal glass"),
-            source: wgpu::ShaderSource::Wgsl(REVEAL_GLASS_LAYER_WGSL.into()),
-        });
+        let cover_shader = self
+            .gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("glint reveal cover"),
+                source: wgpu::ShaderSource::Wgsl(REVEAL_COVER_WGSL.into()),
+            });
+        let blur_shader = self
+            .gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("glint reveal blur"),
+                source: wgpu::ShaderSource::Wgsl(REVEAL_BLUR_WGSL.into()),
+            });
+        let kawase_shader = self
+            .gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("glint reveal kawase"),
+                source: wgpu::ShaderSource::Wgsl(REVEAL_KAWASE_WGSL.into()),
+            });
+        let wall_shader = self
+            .gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("glint reveal wall"),
+                source: wgpu::ShaderSource::Wgsl(REVEAL_WALL_WGSL.into()),
+            });
+        let layer_shader = self
+            .gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("glint reveal layer"),
+                source: wgpu::ShaderSource::Wgsl(REVEAL_LAYER_WGSL.into()),
+            });
+        let glass_shader = self
+            .gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("glint reveal glass"),
+                source: wgpu::ShaderSource::Wgsl(REVEAL_GLASS_LAYER_WGSL.into()),
+            });
 
-        let layout_1 = self.gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glint reveal l1"),
-            bind_group_layouts: &[&uniform_layout, &tex1_layout],
-            push_constant_ranges: &[],
-        });
-        let layout_3 = self.gpu.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glint reveal l3"),
-            bind_group_layouts: &[&uniform_layout, &tex3_layout],
-            push_constant_ranges: &[],
-        });
+        let layout_1 = self
+            .gpu
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("glint reveal l1"),
+                bind_group_layouts: &[&uniform_layout, &tex1_layout],
+                push_constant_ranges: &[],
+            });
+        let layout_3 = self
+            .gpu
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("glint reveal l3"),
+                bind_group_layouts: &[&uniform_layout, &tex3_layout],
+                push_constant_ranges: &[],
+            });
 
-        let cover_pipeline = make_pipeline(&self.gpu.device, "glint reveal cover", &cover_shader, &layout_1, format, None);
-        let blur_pipeline = make_pipeline(&self.gpu.device, "glint reveal blur", &blur_shader, &layout_1, format, None);
-        let kawase_pipeline = make_pipeline(&self.gpu.device, "glint reveal kawase", &kawase_shader, &layout_1, format, None);
-        let wall_pipeline = make_pipeline(&self.gpu.device, "glint reveal wall", &wall_shader, &layout_3, format, None);
-        let layer_pipeline_opaque = make_pipeline(&self.gpu.device, "glint reveal blit", &layer_shader, &layout_1, format, None);
-        let layer_pipeline_blend = make_pipeline(&self.gpu.device, "glint reveal layer", &layer_shader, &layout_1, format, Some(premul_blend()));
-        let glass_pipeline = make_pipeline(&self.gpu.device, "glint reveal glass", &glass_shader, &layout_3, format, Some(premul_blend()));
+        let cover_pipeline = make_pipeline(
+            &self.gpu.device,
+            "glint reveal cover",
+            &cover_shader,
+            &layout_1,
+            format,
+            None,
+        );
+        let blur_pipeline = make_pipeline(
+            &self.gpu.device,
+            "glint reveal blur",
+            &blur_shader,
+            &layout_1,
+            format,
+            None,
+        );
+        let kawase_pipeline = make_pipeline(
+            &self.gpu.device,
+            "glint reveal kawase",
+            &kawase_shader,
+            &layout_1,
+            format,
+            None,
+        );
+        let wall_pipeline = make_pipeline(
+            &self.gpu.device,
+            "glint reveal wall",
+            &wall_shader,
+            &layout_3,
+            format,
+            None,
+        );
+        let layer_pipeline_opaque = make_pipeline(
+            &self.gpu.device,
+            "glint reveal blit",
+            &layer_shader,
+            &layout_1,
+            format,
+            None,
+        );
+        let layer_pipeline_blend = make_pipeline(
+            &self.gpu.device,
+            "glint reveal layer",
+            &layer_shader,
+            &layout_1,
+            format,
+            Some(premul_blend()),
+        );
+        let glass_pipeline = make_pipeline(
+            &self.gpu.device,
+            "glint reveal glass",
+            &glass_shader,
+            &layout_3,
+            format,
+            Some(premul_blend()),
+        );
 
         let tex_fmt = if format.is_srgb() {
             wgpu::TextureFormat::Rgba8UnormSrgb
@@ -1481,73 +1554,288 @@ impl Renderer {
             wall_src_size,
         );
         let wall_src_view = wall_src_tex.create_view(&Default::default());
-        let make_single_bg = |device: &wgpu::Device, sampler: &wgpu::Sampler, label, view: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &tex1_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                ],
-            })
-        };
-        let wall_src_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal wall src bg", &wall_src_view);
+        let make_single_bg =
+            |device: &wgpu::Device, sampler: &wgpu::Sampler, label, view: &wgpu::TextureView| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &tex1_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
+                    ],
+                })
+            };
+        let wall_src_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal wall src bg",
+            &wall_src_view,
+        );
 
-        let (wall_sharp, wall_sharp_view) = make_render_tex(&self.gpu.device, "glint reveal wall sharp", phys_w, phys_h, format);
-        let wall_sharp_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal wall sharp bg", &wall_sharp_view);
+        let (wall_sharp, wall_sharp_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal wall sharp",
+            phys_w,
+            phys_h,
+            format,
+        );
+        let wall_sharp_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal wall sharp bg",
+            &wall_sharp_view,
+        );
         let half_w = (phys_w / 2).max(1);
         let half_h = (phys_h / 2).max(1);
         let quarter_w = (phys_w / 4).max(1);
         let quarter_h = (phys_h / 4).max(1);
 
-        let (wall_mid_h, wall_mid_h_view) = make_render_tex(&self.gpu.device, "glint reveal wall mid h", half_w, half_h, format);
-        let (wall_mid, wall_mid_view) = make_render_tex(&self.gpu.device, "glint reveal wall mid", half_w, half_h, format);
-        let (wall_far_h, wall_far_h_view) = make_render_tex(&self.gpu.device, "glint reveal wall far h", quarter_w, quarter_h, format);
-        let (wall_far, wall_far_view) = make_render_tex(&self.gpu.device, "glint reveal wall far", quarter_w, quarter_h, format);
-        let wall_mid_h_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal wall mid h bg", &wall_mid_h_view);
-        let wall_mid_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal wall mid bg", &wall_mid_view);
-        let wall_far_h_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal wall far h bg", &wall_far_h_view);
-        let wall_far_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal wall far bg", &wall_far_view);
+        let (wall_mid_h, wall_mid_h_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal wall mid h",
+            half_w,
+            half_h,
+            format,
+        );
+        let (wall_mid, wall_mid_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal wall mid",
+            half_w,
+            half_h,
+            format,
+        );
+        let (wall_far_h, wall_far_h_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal wall far h",
+            quarter_w,
+            quarter_h,
+            format,
+        );
+        let (wall_far, wall_far_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal wall far",
+            quarter_w,
+            quarter_h,
+            format,
+        );
+        let wall_mid_h_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal wall mid h bg",
+            &wall_mid_h_view,
+        );
+        let wall_mid_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal wall mid bg",
+            &wall_mid_view,
+        );
+        let wall_far_h_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal wall far h bg",
+            &wall_far_h_view,
+        );
+        let wall_far_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal wall far bg",
+            &wall_far_view,
+        );
 
-        let (_, cover_ubg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal cover u", CoverUniform { dst_size: [phys_w as f32, phys_h as f32], src_size: [wall_w as f32, wall_h as f32] });
-        let (_, m0_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal mid0", BlurUniform { dir: [1.0, 0.0], span_px: 14.0 * scale, mirror: 1.0 });
-        let (_, m1_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal mid1", BlurUniform { dir: [0.0, 1.0], span_px: 7.0 * scale, mirror: 1.0 });
-        let (_, m2_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal mid2", BlurUniform { dir: [1.0, 0.0], span_px: 7.0 * scale, mirror: 1.0 });
-        let (_, m3_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal mid3", BlurUniform { dir: [0.0, 1.0], span_px: 7.0 * scale, mirror: 1.0 });
-        let (_, f0_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal far0", BlurUniform { dir: [1.0, 0.0], span_px: 14.0 * scale, mirror: 1.0 });
-        let (_, f1_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal far1", BlurUniform { dir: [0.0, 1.0], span_px: 9.0 * scale, mirror: 1.0 });
-        let (_, f2_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal far2", BlurUniform { dir: [1.0, 0.0], span_px: 10.0 * scale, mirror: 1.0 });
-        let (_, f3_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal far3", BlurUniform { dir: [0.0, 1.0], span_px: 10.0 * scale, mirror: 1.0 });
+        let (_, cover_ubg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal cover u",
+            CoverUniform {
+                dst_size: [phys_w as f32, phys_h as f32],
+                src_size: [wall_w as f32, wall_h as f32],
+            },
+        );
+        let (_, m0_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal mid0",
+            BlurUniform {
+                dir: [1.0, 0.0],
+                span_px: 14.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, m1_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal mid1",
+            BlurUniform {
+                dir: [0.0, 1.0],
+                span_px: 7.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, m2_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal mid2",
+            BlurUniform {
+                dir: [1.0, 0.0],
+                span_px: 7.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, m3_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal mid3",
+            BlurUniform {
+                dir: [0.0, 1.0],
+                span_px: 7.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, f0_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal far0",
+            BlurUniform {
+                dir: [1.0, 0.0],
+                span_px: 14.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, f1_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal far1",
+            BlurUniform {
+                dir: [0.0, 1.0],
+                span_px: 9.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, f2_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal far2",
+            BlurUniform {
+                dir: [1.0, 0.0],
+                span_px: 10.0 * scale,
+                mirror: 1.0,
+            },
+        );
+        let (_, f3_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal far3",
+            BlurUniform {
+                dir: [0.0, 1.0],
+                span_px: 10.0 * scale,
+                mirror: 1.0,
+            },
+        );
 
-        let mut init_enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("glint reveal wall init") });
-        run_fullscreen_pass(&mut init_enc, &cover_pipeline, &cover_ubg, &wall_src_bg, &wall_sharp_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &m0_bg, &wall_sharp_bg, &wall_mid_h_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &m1_bg, &wall_mid_h_bg, &wall_mid_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &m2_bg, &wall_mid_bg, &wall_mid_h_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &m3_bg, &wall_mid_h_bg, &wall_mid_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &f0_bg, &wall_mid_bg, &wall_far_h_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &f1_bg, &wall_far_h_bg, &wall_far_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &f2_bg, &wall_far_bg, &wall_far_h_view);
-        run_fullscreen_pass(&mut init_enc, &blur_pipeline, &f3_bg, &wall_far_h_bg, &wall_far_view);
+        let mut init_enc =
+            self.gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("glint reveal wall init"),
+                });
+        run_fullscreen_pass(
+            &mut init_enc,
+            &cover_pipeline,
+            &cover_ubg,
+            &wall_src_bg,
+            &wall_sharp_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &m0_bg,
+            &wall_sharp_bg,
+            &wall_mid_h_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &m1_bg,
+            &wall_mid_h_bg,
+            &wall_mid_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &m2_bg,
+            &wall_mid_bg,
+            &wall_mid_h_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &m3_bg,
+            &wall_mid_h_bg,
+            &wall_mid_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &f0_bg,
+            &wall_mid_bg,
+            &wall_far_h_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &f1_bg,
+            &wall_far_h_bg,
+            &wall_far_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &f2_bg,
+            &wall_far_bg,
+            &wall_far_h_view,
+        );
+        run_fullscreen_pass(
+            &mut init_enc,
+            &blur_pipeline,
+            &f3_bg,
+            &wall_far_h_bg,
+            &wall_far_view,
+        );
         self.gpu.queue.submit(Some(init_enc.finish()));
         drop((wall_mid_h, wall_far_h, wall_src_tex));
 
-        let wall_bg = self.gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("glint reveal wall triple bg"),
-            layout: &tex3_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&wall_sharp_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&wall_mid_view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&wall_far_view) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.gpu.sampler) },
-            ],
-        });
+        let wall_bg = self
+            .gpu
+            .device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("glint reveal wall triple bg"),
+                layout: &tex3_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&wall_sharp_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&wall_mid_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&wall_far_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::Sampler(&self.gpu.sampler),
+                    },
+                ],
+            });
         let (wall_uniform_buf, wall_uniform_bg) = make_uniform_buf(
             &self.gpu.device,
             &uniform_layout,
@@ -1566,12 +1854,27 @@ impl Renderer {
             },
         );
 
-        let (comp_tex, comp_view) = make_render_tex(&self.gpu.device, "glint reveal comp", phys_w, phys_h, format);
-        let comp_bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal comp bg", &comp_view);
+        let (comp_tex, comp_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal comp",
+            phys_w,
+            phys_h,
+            format,
+        );
+        let comp_bg = make_single_bg(
+            &self.gpu.device,
+            &self.gpu.sampler,
+            "glint reveal comp bg",
+            &comp_view,
+        );
         let mut comp_blit_u = zero_layer_uniform(phys_w, phys_h, scale);
         comp_blit_u.alpha = 1.0;
-        let (comp_blit_uniform_buf, comp_blit_uniform_bg) =
-            make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal comp blit u", comp_blit_u);
+        let (comp_blit_uniform_buf, comp_blit_uniform_bg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal comp blit u",
+            comp_blit_u,
+        );
 
         // Dual Kawase pyramid matching KitWM's exact pass count and downsample flag.
         let level_count = blur.passes.clamp(1, 8) as usize;
@@ -1592,15 +1895,52 @@ impl Renderer {
                 lw = (lw / 2).max(1);
                 lh = (lh / 2).max(1);
             }
-            let (tex, view) = make_render_tex(&self.gpu.device, "glint reveal kawase lvl", lw, lh, format);
-            let bg = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal kawase bg", &view);
-            let (down_ubuf, down_ubg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal kd", zero_kawase);
-            let (up_ubuf, up_ubg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal ku", zero_kawase);
+            let (tex, view) =
+                make_render_tex(&self.gpu.device, "glint reveal kawase lvl", lw, lh, format);
+            let bg = make_single_bg(
+                &self.gpu.device,
+                &self.gpu.sampler,
+                "glint reveal kawase bg",
+                &view,
+            );
+            let (down_ubuf, down_ubg) = make_uniform_buf(
+                &self.gpu.device,
+                &uniform_layout,
+                "glint reveal kd",
+                zero_kawase,
+            );
+            let (up_ubuf, up_ubg) = make_uniform_buf(
+                &self.gpu.device,
+                &uniform_layout,
+                "glint reveal ku",
+                zero_kawase,
+            );
             let _ = i;
-            kawase_levels.push(KawaseLevel { w: lw, h: lh, view, bg, _tex: tex, down_ubuf, down_ubg, up_ubuf, up_ubg });
+            kawase_levels.push(KawaseLevel {
+                w: lw,
+                h: lh,
+                view,
+                bg,
+                _tex: tex,
+                down_ubuf,
+                down_ubg,
+                up_ubuf,
+                up_ubg,
+            });
         }
-        let (kawase_out_tex, kawase_out_view) = make_render_tex(&self.gpu.device, "glint reveal kawase out", phys_w, phys_h, format);
-        let (kawase_out_ubuf, kawase_out_ubg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal ko", zero_kawase);
+        let (kawase_out_tex, kawase_out_view) = make_render_tex(
+            &self.gpu.device,
+            "glint reveal kawase out",
+            phys_w,
+            phys_h,
+            format,
+        );
+        let (kawase_out_ubuf, kawase_out_ubg) = make_uniform_buf(
+            &self.gpu.device,
+            &uniform_layout,
+            "glint reveal ko",
+            zero_kawase,
+        );
 
         let make_glass_bg = |device: &wgpu::Device,
                              sampler: &wgpu::Sampler,
@@ -1613,47 +1953,89 @@ impl Renderer {
                 label: Some(label),
                 layout,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(fg) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(mask) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(bg) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(fg),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(mask),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(bg),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::Sampler(sampler),
+                    },
                 ],
             })
         };
 
-        let mut build_scene_glass = |label: &str, spec: RevealLayerSpec<'_>| -> Result<GlassLayerGpu, RenderError> {
-            let h_phys = physical_dim(spec.height.ceil().max(1.0) as u32, target_scale);
-            let (tex, view) = make_render_tex(&self.gpu.device, label, phys_w, h_phys, format);
-            render_scene_into(self, spec.scene, &view, phys_w, h_phys, scale, format)?;
-            let (mask_tex, mask_view) = make_render_tex(&self.gpu.device, label, phys_w, h_phys, format);
-            render_scene_into(self, spec.mask, &mask_view, phys_w, h_phys, scale, format)?;
-            let bind_group_blurred = make_glass_bg(&self.gpu.device, &self.gpu.sampler, &tex3_layout, label, &view, &mask_view, &kawase_out_view);
-            let bind_group_sharp = make_glass_bg(&self.gpu.device, &self.gpu.sampler, &tex3_layout, label, &view, &mask_view, &comp_view);
-            let layer_rect_phys = [0.0, spec.y_offset * scale, phys_w as f32, spec.height * scale];
-            let mut u = zero_layer_uniform(phys_w, phys_h, scale);
-            u.layer_rect = layer_rect_phys;
-            let (uniform_buf, uniform_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, label, u);
-            Ok(GlassLayerGpu {
-                layer_rect_phys,
-                radii_phys: [0.0; 4],
-                shadow_offset_phys: [0.0; 2],
-                shadow_color: [0.0; 3],
-                shadow_opacity: 0.0,
-                shadow_blur_phys: 0.0,
-                use_rect_mask: false,
-                opaque: false,
-                bind_group_blurred,
-                bind_group_sharp,
-                uniform_buf,
-                uniform_bg,
-                _tex: tex,
-                _mask_tex: Some(mask_tex),
-            })
-        };
+        let mut build_scene_glass =
+            |label: &str, spec: RevealLayerSpec<'_>| -> Result<GlassLayerGpu, RenderError> {
+                let h_phys = physical_dim(spec.height.ceil().max(1.0) as u32, target_scale);
+                let (tex, view) = make_render_tex(&self.gpu.device, label, phys_w, h_phys, format);
+                render_scene_into(self, spec.scene, &view, phys_w, h_phys, scale, format)?;
+                let (mask_tex, mask_view) =
+                    make_render_tex(&self.gpu.device, label, phys_w, h_phys, format);
+                render_scene_into(self, spec.mask, &mask_view, phys_w, h_phys, scale, format)?;
+                let bind_group_blurred = make_glass_bg(
+                    &self.gpu.device,
+                    &self.gpu.sampler,
+                    &tex3_layout,
+                    label,
+                    &view,
+                    &mask_view,
+                    &kawase_out_view,
+                );
+                let bind_group_sharp = make_glass_bg(
+                    &self.gpu.device,
+                    &self.gpu.sampler,
+                    &tex3_layout,
+                    label,
+                    &view,
+                    &mask_view,
+                    &comp_view,
+                );
+                let layer_rect_phys = [
+                    0.0,
+                    spec.y_offset * scale,
+                    phys_w as f32,
+                    spec.height * scale,
+                ];
+                let mut u = zero_layer_uniform(phys_w, phys_h, scale);
+                u.layer_rect = layer_rect_phys;
+                let (uniform_buf, uniform_bg) =
+                    make_uniform_buf(&self.gpu.device, &uniform_layout, label, u);
+                Ok(GlassLayerGpu {
+                    layer_rect_phys,
+                    radii_phys: [0.0; 4],
+                    shadow_offset_phys: [0.0; 2],
+                    shadow_color: [0.0; 3],
+                    shadow_opacity: 0.0,
+                    shadow_blur_phys: 0.0,
+                    use_rect_mask: false,
+                    opaque: false,
+                    bind_group_blurred,
+                    bind_group_sharp,
+                    uniform_buf,
+                    uniform_bg,
+                    _tex: tex,
+                    _mask_tex: Some(mask_tex),
+                })
+            };
 
-        let widgets_gpu = widgets.map(|s| build_scene_glass("glint reveal widgets", s)).transpose()?;
-        let bar_gpu = bar.map(|s| build_scene_glass("glint reveal bar", s)).transpose()?;
-        let dock_gpu = dock.map(|s| build_scene_glass("glint reveal dock", s)).transpose()?;
+        let widgets_gpu = widgets
+            .map(|s| build_scene_glass("glint reveal widgets", s))
+            .transpose()?;
+        let bar_gpu = bar
+            .map(|s| build_scene_glass("glint reveal bar", s))
+            .transpose()?;
+        let dock_gpu = dock
+            .map(|s| build_scene_glass("glint reveal dock", s))
+            .transpose()?;
 
         let mut windows_gpu = Vec::with_capacity(windows.len());
         for win in windows {
@@ -1694,15 +2076,36 @@ impl Renderer {
             );
             let tex_view = tex.create_view(&Default::default());
             // Window mask is evaluated analytically via rounded_box_sdf when use_rect_mask = 1.
-            let bind_group_blurred = make_glass_bg(&self.gpu.device, &self.gpu.sampler, &tex3_layout, "glint reveal win bg", &tex_view, &tex_view, &kawase_out_view);
-            let bind_group_sharp = make_glass_bg(&self.gpu.device, &self.gpu.sampler, &tex3_layout, "glint reveal win sharp", &tex_view, &tex_view, &comp_view);
+            let bind_group_blurred = make_glass_bg(
+                &self.gpu.device,
+                &self.gpu.sampler,
+                &tex3_layout,
+                "glint reveal win bg",
+                &tex_view,
+                &tex_view,
+                &kawase_out_view,
+            );
+            let bind_group_sharp = make_glass_bg(
+                &self.gpu.device,
+                &self.gpu.sampler,
+                &tex3_layout,
+                "glint reveal win sharp",
+                &tex_view,
+                &tex_view,
+                &comp_view,
+            );
             let layer_rect_phys = [win.x * scale, win.y * scale, win.w * scale, win.h * scale];
             let radii_phys = win.corner_radii.map(|r| (r * scale).max(0.0));
             let mut u = zero_layer_uniform(phys_w, phys_h, scale);
             u.layer_rect = layer_rect_phys;
             u.radii = radii_phys;
             u.use_rect_mask = 1.0;
-            let (uniform_buf, uniform_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal window u", u);
+            let (uniform_buf, uniform_bg) = make_uniform_buf(
+                &self.gpu.device,
+                &uniform_layout,
+                "glint reveal window u",
+                u,
+            );
             windows_gpu.push(GlassLayerGpu {
                 layer_rect_phys,
                 radii_phys,
@@ -1723,13 +2126,29 @@ impl Renderer {
 
         let visualiser_gpu = if let Some((scene, y_offset, height)) = visualiser {
             let h_phys = physical_dim(height.ceil().max(1.0) as u32, target_scale);
-            let (tex, view) = make_render_tex(&self.gpu.device, "glint reveal visualiser", phys_w, h_phys, format);
+            let (tex, view) = make_render_tex(
+                &self.gpu.device,
+                "glint reveal visualiser",
+                phys_w,
+                h_phys,
+                format,
+            );
             render_scene_into(self, scene, &view, phys_w, h_phys, scale, format)?;
-            let bind_group = make_single_bg(&self.gpu.device, &self.gpu.sampler, "glint reveal visualiser bg", &view);
+            let bind_group = make_single_bg(
+                &self.gpu.device,
+                &self.gpu.sampler,
+                "glint reveal visualiser bg",
+                &view,
+            );
             let layer_rect_phys = [0.0, y_offset * scale, phys_w as f32, height * scale];
             let mut u = zero_layer_uniform(phys_w, phys_h, scale);
             u.layer_rect = layer_rect_phys;
-            let (uniform_buf, uniform_bg) = make_uniform_buf(&self.gpu.device, &uniform_layout, "glint reveal visualiser u", u);
+            let (uniform_buf, uniform_bg) = make_uniform_buf(
+                &self.gpu.device,
+                &uniform_layout,
+                "glint reveal visualiser u",
+                u,
+            );
             Some(PlainLayerGpu {
                 layer_rect_phys,
                 bind_group,
@@ -1795,9 +2214,15 @@ impl Renderer {
             edge_ramp_px: (frame.wall.edge_blur_ramp_px * scale).max(1.0),
             edge_dim: frame.wall.edge_dim.clamp(0.0, 1.0),
         };
-        self.gpu.queue.write_buffer(&reveal.wall_uniform_buf, 0, bytemuck::bytes_of(&wall_u));
+        self.gpu
+            .queue
+            .write_buffer(&reveal.wall_uniform_buf, 0, bytemuck::bytes_of(&wall_u));
 
-        let write_glass_u = |gpu: &Gpu, layer: &GlassLayerGpu, lf: &RevealLayerFrame, extra_sh_a: f32, extra_sh_blur: f32| {
+        let write_glass_u = |gpu: &Gpu,
+                             layer: &GlassLayerGpu,
+                             lf: &RevealLayerFrame,
+                             extra_sh_a: f32,
+                             extra_sh_blur: f32| {
             let total_sh_a = (layer.shadow_opacity + extra_sh_a).clamp(0.0, 1.0);
             let total_sh_blur = (layer.shadow_blur_phys + extra_sh_blur * scale).max(0.0);
             let u = LayerUniform {
@@ -1807,7 +2232,12 @@ impl Renderer {
                 shadow_offset: layer.shadow_offset_phys,
                 layer_rect: layer.layer_rect_phys,
                 radii: layer.radii_phys,
-                shadow_color_alpha: [layer.shadow_color[0], layer.shadow_color[1], layer.shadow_color[2], total_sh_a],
+                shadow_color_alpha: [
+                    layer.shadow_color[0],
+                    layer.shadow_color[1],
+                    layer.shadow_color[2],
+                    total_sh_a,
+                ],
                 focal_px: (lf.focal_px * scale).max(200.0),
                 z_offset_px: lf.z_offset_px * scale,
                 rot_x: lf.rot_x,
@@ -1821,18 +2251,31 @@ impl Renderer {
                 _pad1: 0.0,
                 _pad2: 0.0,
             };
-            gpu.queue.write_buffer(&layer.uniform_buf, 0, bytemuck::bytes_of(&u));
+            gpu.queue
+                .write_buffer(&layer.uniform_buf, 0, bytemuck::bytes_of(&u));
         };
         if let Some(layer) = &reveal.widgets {
             write_glass_u(&self.gpu, layer, &frame.widgets, 0.0, 0.0);
         }
         for (layer, wf) in reveal.windows.iter().zip(frame.windows.iter()) {
-            write_glass_u(&self.gpu, layer, &wf.layer, wf.shadow_alpha, wf.shadow_spread_px);
+            write_glass_u(
+                &self.gpu,
+                layer,
+                &wf.layer,
+                wf.shadow_alpha,
+                wf.shadow_spread_px,
+            );
         }
         if let Some(layer) = &reveal.visualiser {
             let mut u = zero_layer_uniform(reveal.phys_w, reveal.phys_h, scale);
-            u.anchor = [frame.visualiser.anchor[0] * scale, frame.visualiser.anchor[1] * scale];
-            u.offset = [frame.visualiser.offset[0] * scale, frame.visualiser.offset[1] * scale];
+            u.anchor = [
+                frame.visualiser.anchor[0] * scale,
+                frame.visualiser.anchor[1] * scale,
+            ];
+            u.offset = [
+                frame.visualiser.offset[0] * scale,
+                frame.visualiser.offset[1] * scale,
+            ];
             u.layer_rect = layer.layer_rect_phys;
             u.focal_px = (frame.visualiser.focal_px * scale).max(200.0);
             u.z_offset_px = frame.visualiser.z_offset_px * scale;
@@ -1840,7 +2283,9 @@ impl Renderer {
             u.rot_y = frame.visualiser.rot_y;
             u.alpha = frame.visualiser.alpha.clamp(0.0, 1.0);
             u.focus_blur = (frame.visualiser.focus_blur_px * scale).max(0.0);
-            self.gpu.queue.write_buffer(&layer.uniform_buf, 0, bytemuck::bytes_of(&u));
+            self.gpu
+                .queue
+                .write_buffer(&layer.uniform_buf, 0, bytemuck::bytes_of(&u));
         }
         if let Some(layer) = &reveal.bar {
             write_glass_u(&self.gpu, layer, &frame.bar, 0.0, 0.0);
@@ -1850,9 +2295,12 @@ impl Renderer {
         }
         reveal.write_kawase_uniforms(&self.gpu.queue, frame.blur);
 
-        let mut encoder = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("glint reveal frame"),
-        });
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("glint reveal frame"),
+            });
 
         // 1. Render motion-tiled wallpaper into comp.
         {
@@ -1892,7 +2340,10 @@ impl Renderer {
                         view: &reveal.comp_view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
                     })],
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
@@ -1900,7 +2351,15 @@ impl Renderer {
                 });
                 pass.set_pipeline(&reveal.glass_pipeline);
                 pass.set_bind_group(0, &widgets.uniform_bg, &[]);
-                pass.set_bind_group(1, if layer_blur_on { &widgets.bind_group_blurred } else { &widgets.bind_group_sharp }, &[]);
+                pass.set_bind_group(
+                    1,
+                    if layer_blur_on {
+                        &widgets.bind_group_blurred
+                    } else {
+                        &widgets.bind_group_sharp
+                    },
+                    &[],
+                );
                 pass.draw(0..6, 0..1);
             }
         }
@@ -1921,7 +2380,10 @@ impl Renderer {
                     view: &reveal.comp_view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -1929,7 +2391,15 @@ impl Renderer {
             });
             pass.set_pipeline(&reveal.glass_pipeline);
             pass.set_bind_group(0, &layer.uniform_bg, &[]);
-            pass.set_bind_group(1, if use_blur { &layer.bind_group_blurred } else { &layer.bind_group_sharp }, &[]);
+            pass.set_bind_group(
+                1,
+                if use_blur {
+                    &layer.bind_group_blurred
+                } else {
+                    &layer.bind_group_sharp
+                },
+                &[],
+            );
             pass.draw(0..6, 0..1);
         }
 
@@ -1942,7 +2412,10 @@ impl Renderer {
                         view: &reveal.comp_view,
                         depth_slice: None,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
                     })],
                     depth_stencil_attachment: None,
                     timestamp_writes: None,
@@ -1958,7 +2431,10 @@ impl Renderer {
         // 5. Re-blur comp (wallpaper + widgets + windows + visualiser) for bar and dock.
         let need_chrome_blur = layer_blur_on
             && (reveal.bar.as_ref().is_some_and(|_| frame.bar.alpha > 0.001)
-                || reveal.dock.as_ref().is_some_and(|_| frame.dock.alpha > 0.001));
+                || reveal
+                    .dock
+                    .as_ref()
+                    .is_some_and(|_| frame.dock.alpha > 0.001));
         if need_chrome_blur {
             reveal.run_kawase_blur(&mut encoder, frame.blur.passes);
         }
@@ -1971,7 +2447,10 @@ impl Renderer {
                     view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -1986,7 +2465,15 @@ impl Renderer {
                 if frame.bar.alpha > 0.001 {
                     pass.set_pipeline(&reveal.glass_pipeline);
                     pass.set_bind_group(0, &bar.uniform_bg, &[]);
-                    pass.set_bind_group(1, if layer_blur_on { &bar.bind_group_blurred } else { &bar.bind_group_sharp }, &[]);
+                    pass.set_bind_group(
+                        1,
+                        if layer_blur_on {
+                            &bar.bind_group_blurred
+                        } else {
+                            &bar.bind_group_sharp
+                        },
+                        &[],
+                    );
                     pass.draw(0..6, 0..1);
                 }
             }
@@ -1994,7 +2481,15 @@ impl Renderer {
                 if frame.dock.alpha > 0.001 {
                     pass.set_pipeline(&reveal.glass_pipeline);
                     pass.set_bind_group(0, &dock.uniform_bg, &[]);
-                    pass.set_bind_group(1, if layer_blur_on { &dock.bind_group_blurred } else { &dock.bind_group_sharp }, &[]);
+                    pass.set_bind_group(
+                        1,
+                        if layer_blur_on {
+                            &dock.bind_group_blurred
+                        } else {
+                            &dock.bind_group_sharp
+                        },
+                        &[],
+                    );
                     pass.draw(0..6, 0..1);
                 }
             }
@@ -2015,7 +2510,9 @@ impl Renderer {
             || target.config.width != reveal.phys_w
             || target.config.height != reveal.phys_h
         {
-            return Err(RenderError::new("reveal target dimensions or format changed"));
+            return Err(RenderError::new(
+                "reveal target dimensions or format changed",
+            ));
         }
         let frame_texture = match target.surface.get_current_texture() {
             Ok(frame) => frame,
@@ -2050,16 +2547,23 @@ mod tests {
         frame: &RevealFrame,
     ) -> Vec<u8> {
         let (w, h) = reveal.physical_size();
-        let tex = renderer.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("reveal test readback"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: reveal.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let tex = renderer
+            .gpu
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("reveal test readback"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: reveal.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
         let view = tex.create_view(&Default::default());
         let mut encoder = renderer.encode_desktop_reveal(&view, reveal, frame);
         let unpadded = w * 4;
@@ -2081,14 +2585,22 @@ mod tests {
                     rows_per_image: Some(h),
                 },
             },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         renderer.gpu.queue.submit(Some(encoder.finish()));
         let (tx, rx) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        renderer.gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        renderer
+            .gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
         rx.recv().unwrap().unwrap();
         let mapped = buf.slice(..).get_mapped_range();
         let mut out = Vec::with_capacity((unpadded * h) as usize);
@@ -2159,7 +2671,12 @@ mod tests {
                 None,
                 &windows,
                 None,
-                Some(RevealLayerSpec { scene: &bar_scene, mask: &bar_mask, y_offset: 0.0, height: 48.0 }),
+                Some(RevealLayerSpec {
+                    scene: &bar_scene,
+                    mask: &bar_mask,
+                    y_offset: 0.0,
+                    height: 48.0,
+                }),
                 None,
                 blur,
             )
@@ -2181,15 +2698,65 @@ mod tests {
                 edge_blur_ramp_px: 30.0,
                 edge_dim: 0.0,
             },
-            widgets: RevealLayerFrame { focal_px: 400.0, z_offset_px: 0.0, rot_x: 0.0, rot_y: 0.0, anchor: [160.0, 100.0], offset: [0.0, 0.0], alpha: 0.0, focus_blur_px: 0.0, sheen: 0.0 },
+            widgets: RevealLayerFrame {
+                focal_px: 400.0,
+                z_offset_px: 0.0,
+                rot_x: 0.0,
+                rot_y: 0.0,
+                anchor: [160.0, 100.0],
+                offset: [0.0, 0.0],
+                alpha: 0.0,
+                focus_blur_px: 0.0,
+                sheen: 0.0,
+            },
             windows: vec![RevealWindowFrame {
-                layer: RevealLayerFrame { focal_px: 400.0, z_offset_px: 0.0, rot_x: 0.0, rot_y: 0.0, anchor: [160.0, 100.0], offset: [0.0, 0.0], alpha: 1.0, focus_blur_px: 0.0, sheen: 0.0 },
+                layer: RevealLayerFrame {
+                    focal_px: 400.0,
+                    z_offset_px: 0.0,
+                    rot_x: 0.0,
+                    rot_y: 0.0,
+                    anchor: [160.0, 100.0],
+                    offset: [0.0, 0.0],
+                    alpha: 1.0,
+                    focus_blur_px: 0.0,
+                    sheen: 0.0,
+                },
                 shadow_alpha: 0.0,
                 shadow_spread_px: 0.0,
             }],
-            visualiser: RevealLayerFrame { focal_px: 400.0, z_offset_px: 0.0, rot_x: 0.0, rot_y: 0.0, anchor: [160.0, 200.0], offset: [0.0, 0.0], alpha: 0.0, focus_blur_px: 0.0, sheen: 0.0 },
-            bar: RevealLayerFrame { focal_px: 400.0, z_offset_px: 0.0, rot_x: 0.0, rot_y: 0.0, anchor: [160.0, 0.0], offset: [0.0, 0.0], alpha: 1.0, focus_blur_px: 0.0, sheen: 0.0 },
-            dock: RevealLayerFrame { focal_px: 400.0, z_offset_px: 0.0, rot_x: 0.0, rot_y: 0.0, anchor: [160.0, 200.0], offset: [0.0, 0.0], alpha: 0.0, focus_blur_px: 0.0, sheen: 0.0 },
+            visualiser: RevealLayerFrame {
+                focal_px: 400.0,
+                z_offset_px: 0.0,
+                rot_x: 0.0,
+                rot_y: 0.0,
+                anchor: [160.0, 200.0],
+                offset: [0.0, 0.0],
+                alpha: 0.0,
+                focus_blur_px: 0.0,
+                sheen: 0.0,
+            },
+            bar: RevealLayerFrame {
+                focal_px: 400.0,
+                z_offset_px: 0.0,
+                rot_x: 0.0,
+                rot_y: 0.0,
+                anchor: [160.0, 0.0],
+                offset: [0.0, 0.0],
+                alpha: 1.0,
+                focus_blur_px: 0.0,
+                sheen: 0.0,
+            },
+            dock: RevealLayerFrame {
+                focal_px: 400.0,
+                z_offset_px: 0.0,
+                rot_x: 0.0,
+                rot_y: 0.0,
+                anchor: [160.0, 200.0],
+                offset: [0.0, 0.0],
+                alpha: 0.0,
+                focus_blur_px: 0.0,
+                sheen: 0.0,
+            },
             blur,
         };
         let out = read_reveal_frame(&mut renderer, &reveal, &frame);
@@ -2204,7 +2771,10 @@ mod tests {
         let pill_var: i32 = (100..220u32)
             .map(|x| (i32::from(px(&out, x, 24)[0]) - i32::from(px(&out, x + 1, 24)[0])).abs())
             .sum();
-        assert!(pill_var * 3 < sharp_var, "expected live Dual Kawase blur inside bar pill (pill={pill_var}, sharp={sharp_var})");
+        assert!(
+            pill_var * 3 < sharp_var,
+            "expected live Dual Kawase blur inside bar pill (pill={pill_var}, sharp={sharp_var})"
+        );
 
         // Shadow extends smoothly to ~4*sigma below the window bottom (y=140+4).
         let near_sh: u32 = (110..210u32).map(|x| u32::from(px(&out, x, 148)[0])).sum();

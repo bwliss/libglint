@@ -329,7 +329,11 @@ pub fn cubic_bezier_ease(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
 /// derive a frame purely from elapsed time (analog-clock hands easing
 /// to the next second, shape turns) instead of integrating state.
 pub fn out_cubic(t: f32) -> f32 {
-    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+    let t = if t.is_finite() {
+        t.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     1.0 - (1.0 - t).powi(3)
 }
 
