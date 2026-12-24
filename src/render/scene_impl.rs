@@ -46,7 +46,7 @@ impl Scene {
 
     /// Adds foreground content with a blur radius to the scene.
     pub fn blur_foreground(&mut self, content: Scene, radius: f32) {
-        self.foreground_blur = Some((Box::new(content), radius, None));
+        self.foreground_blur = Some((Box::new(content), radius, None, 0.0));
     }
 
     /// Like [`Scene::blurred`] but the blurred composite is masked to
@@ -58,8 +58,27 @@ impl Scene {
         }
         let mut scene = Self::new([0.; 4]);
         scene.clip = self.clip;
-        scene.foreground_blur = Some((Box::new(self), radius, Some(clip)));
+        scene.foreground_blur = Some((Box::new(self), radius, Some(clip), 0.0));
         scene
+    }
+
+    /// Frosts this scene's own content behind `clip`: the scene keeps
+    /// painting sharp, and a Gaussian-blurred copy of it is composited
+    /// over the top masked to `clip` (with `clip.feather` softening
+    /// the boundary). Unlike [`Self::blurred_clipped`], which replaces
+    /// the scene with the masked composite — leaving everything
+    /// outside the clip transparent — this stays opaque everywhere:
+    /// outside the clip the sharp content shows, inside it reads as
+    /// frosted glass. Use for modal backdrops over a live window.
+    pub fn frosted_clipped(mut self, radius: f32, clip: BlurClip, alpha: f32) -> Self {
+        let strength = alpha.clamp(0.0, 1.0);
+        if radius <= 0.25 || strength <= 0.001 {
+            return self;
+        }
+        let mut content = self.clone();
+        content.foreground_blur = None;
+        self.foreground_blur = Some((Box::new(content), radius, Some(clip), strength));
+        self
     }
 
     /// Like [`Self::blurred_clipped`] but always wraps, even at radius
@@ -72,7 +91,7 @@ impl Scene {
     pub fn clipped_rounded(self, radius: f32, clip: BlurClip) -> Self {
         let mut scene = Self::new([0.; 4]);
         scene.clip = self.clip;
-        scene.foreground_blur = Some((Box::new(self), radius.max(0.0), Some(clip)));
+        scene.foreground_blur = Some((Box::new(self), radius.max(0.0), Some(clip), 0.0));
         scene
     }
 
@@ -949,6 +968,9 @@ impl Scene {
             fade_right: None,
             fade_left: None,
             rond: 0.0,
+            scale: 1.0,
+            pin_subpixel: false,
+            glyph_wave: None,
             glow: None,
         });
         self
@@ -1008,8 +1030,58 @@ impl Scene {
             fade_right: None,
             fade_left: None,
             rond: 0.0,
+            scale: 1.0,
+            pin_subpixel: false,
+            glyph_wave: None,
             glow: None,
         });
+        self
+    }
+
+    /// Sets the GPU quad scale around the run center for the most recently
+    /// added text item (default `1.0`). Prevents re-rasterization and
+    /// hinting jumps during smooth scale animations.
+    pub fn scale_last_text(&mut self, scale: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.scale = if scale.is_finite() && scale > 0.01 {
+                scale
+            } else {
+                1.0
+            };
+        }
+        self
+    }
+
+    /// Pins glyph raster subpixel bins to `Zero` for the most recently added
+    /// text item so continuous translation animations stay free of bitmap-swap
+    /// shimmer.
+    pub fn pin_last_text_subpixel(&mut self) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.pin_subpixel = true;
+        }
+        self
+    }
+
+    /// Applies a per-glyph vertical wave lift (and synced glow envelope)
+    /// directly on the shaped `cosmic_text` run of the most recently added
+    /// text item, preserving exact kerning and advance widths.
+    pub fn text_glyph_wave(&mut self, frac: f32, amp: f32, glow_weight: f32) -> &mut Self {
+        if let Some(item) = self.texts.last_mut() {
+            item.pin_subpixel = true;
+            item.glyph_wave = Some(TextGlyphWave {
+                frac: if frac.is_finite() {
+                    frac.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                amp: if amp.is_finite() { amp.max(0.0) } else { 0.0 },
+                glow_weight: if glow_weight.is_finite() {
+                    glow_weight.clamp(0.0, 4.0)
+                } else {
+                    0.0
+                },
+            });
+        }
         self
     }
 
@@ -1211,6 +1283,9 @@ impl Scene {
             fade_right: None,
             fade_left: None,
             rond: 0.0,
+            scale: 1.0,
+            pin_subpixel: false,
+            glyph_wave: None,
             glow: None,
         });
         self
@@ -1330,6 +1405,9 @@ impl Scene {
                 fade_right: text.fade_right,
                 fade_left: text.fade_left,
                 rond: text.rond,
+                scale: text.scale,
+                pin_subpixel: text.pin_subpixel,
+                glyph_wave: text.glyph_wave,
                 glow: text.glow.map(|glow| TextGlow {
                     color: with_alpha(glow.color, glow.color[3] * alpha),
                     radius: glow.radius,
@@ -1478,6 +1556,13 @@ impl Scene {
                 fade_right: text.fade_right.map(|(start, end)| (start * scale, end * scale)),
                 fade_left: text.fade_left.map(|(start, end)| (start * scale, end * scale)),
                 rond: text.rond,
+                scale: text.scale,
+                pin_subpixel: text.pin_subpixel,
+                glyph_wave: text.glyph_wave.map(|wave| TextGlyphWave {
+                    frac: wave.frac,
+                    amp: wave.amp * scale,
+                    glow_weight: wave.glow_weight,
+                }),
                 glow: text.glow.map(|glow| TextGlow {
                     color: with_alpha(glow.color, glow.color[3] * alpha),
                     radius: glow.radius * scale,

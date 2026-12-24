@@ -19,6 +19,22 @@ fn blur_clip_cutout(clip: Option<BlurClip>, scale: f32, width: u32, height: u32)
     )
 }
 
+
+/// Clear colour for rendering blur content into the layer: mirrors
+/// the main frame's clear transform (sRGB linearisation + premultiply
+/// by alpha) so a translucent scene clear frosts over its own colour
+/// instead of transparent black.
+fn blur_clear(content: &Scene, linear: bool) -> Rgba {
+    let mut clear = if linear {
+        to_linear(content.clear)
+    } else {
+        content.clear
+    };
+    let alpha = clear[3];
+    clear[..3].iter_mut().for_each(|channel| *channel *= alpha);
+    clear
+}
+
 impl Renderer {
     /// Creates the Vulkan instance, selects the best hardware GPU and builds the
     /// shared UI pipelines. Fails rather than falling back to a CPU adapter.
@@ -39,11 +55,15 @@ impl Renderer {
 
     /// Separable foreground-blur passes over `layer` (content already
     /// rendered into `raw_view`): one horizontal pass, ping-ponging
-    /// extra H/V rounds at large radii. A single 25-tap pass at a
-    /// 64px+ radius taps sparsely and truncates the kernel (visible
-    /// banding on static backdrops like the lockscreen wallpaper);
-    /// repeated rounds widen the effective kernel smoothly. Final
-    /// vertical pass runs in the composite shader, sampling `h_view`.
+    /// extra H/V rounds at larger radii. A single 25-tap pass at a
+    /// wide radius taps sparsely and truncates the kernel (visible
+    /// banding on static backdrops like the lockscreen wallpaper), so
+    /// the total span is split across rounds — each pass uses
+    /// `phys_radius / sqrt(rounds)`, keeping the effective sigma at
+    /// the caller's radius while sampling each pass's kernel densely.
+    /// Returns the per-pass span; the final vertical pass in the
+    /// composite shader must use the same span. Final vertical pass
+    /// runs in the composite shader, sampling `h_view`.
     fn blur_foreground_passes(
         &mut self,
         layer: &BlurLayer,
@@ -51,14 +71,22 @@ impl Renderer {
         height: u32,
         format: wgpu::TextureFormat,
         phys_radius: f32,
-    ) -> Result<(), RenderError> {
+    ) -> Result<f32, RenderError> {
+        let rounds = if phys_radius > 56.0 {
+            3
+        } else if phys_radius > 10.0 {
+            2
+        } else {
+            1
+        };
+        let pass_span = phys_radius / (rounds as f32).sqrt();
         let pass_frame = |dir: [f32; 4]| FrameData {
             images: vec![ImageInstance {
                 rect: [0., 0., width as f32, height as f32],
                 uv: [0., 0., 1., 1.],
                 alpha: 1.,
                 radius: 0.,
-                monochrome: -phys_radius,
+                monochrome: -pass_span,
                 tint: dir,
                 cutout_rect: [0.0; 4],
                 cutout_radius: 0.0,
@@ -77,7 +105,6 @@ impl Renderer {
             None,
             false,
         )?;
-        let rounds = 1 + usize::from(phys_radius > 28.0) + usize::from(phys_radius > 96.0);
         for _ in 1..rounds {
             // Vertical: h -> raw, then horizontal again: raw -> h.
             self.gpu.render_frame(
@@ -101,7 +128,7 @@ impl Renderer {
                 false,
             )?;
         }
-        Ok(())
+        Ok(pass_span)
     }
 
     fn with_geometry(geometry: EffectsGeometry) -> Result<Self, RenderError> {
@@ -327,7 +354,7 @@ impl Renderer {
         )?;
         // The offscreen path does not implement the Wayland foreground-blur
         // compositor pass; flatten any foreground blur content in order.
-        if let Some((content, _radius, _clip)) = &scene.foreground_blur {
+        if let Some((content, _radius, _clip, _fused)) = &scene.foreground_blur {
             let mut flat = self.gpu.prepare_frame(
                 self.fonts.as_mut(),
                 content,
@@ -752,7 +779,7 @@ impl Renderer {
                 || scene
                     .foreground_blur
                     .as_ref()
-                    .is_some_and(|(content, _, _)| !content.texts.is_empty()))
+                    .is_some_and(|(content, _, _, _)| !content.texts.is_empty()))
         {
             return Ok(RenderOutcome::Deferred);
         }
@@ -779,7 +806,7 @@ impl Renderer {
         let linear = target.config.format.is_srgb();
         let dimensions = (target.config.width, target.config.height);
         let mut blurred = None;
-        if let Some((content, radius, clip)) = &scene.foreground_blur {
+        if let Some((content, radius, clip, frost)) = &scene.foreground_blur {
             let layer = target
                 .blur
                 .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
@@ -794,7 +821,7 @@ impl Renderer {
             self.gpu.render_frame(
                 &frame,
                 &layer.raw_view,
-                [0.; 4],
+                blur_clear(content, linear),
                 target.config.format,
                 None,
                 None,
@@ -803,16 +830,16 @@ impl Renderer {
             )?;
             let phys_radius = (radius * scale).max(0.0);
             if phys_radius > 0.05 {
-                                self.blur_foreground_passes(
+                                let _pass_span = self.blur_foreground_passes(
                     layer,
                     target.config.width,
                     target.config.height,
                     target.config.format,
                     phys_radius,
                 )?;
-                blurred = Some((&layer.h_binding, phys_radius, *clip));
+                blurred = Some((&layer.h_binding, _pass_span, *clip, *frost));
             } else {
-                blurred = Some((&layer.raw_binding, 0.0, *clip));
+                blurred = Some((&layer.raw_binding, 0.0, *clip, *frost));
             }
         }
         let mut frame = self.gpu.prepare_frame(
@@ -842,7 +869,7 @@ impl Renderer {
                         rotation: 0.0,
             });
         }
-        if let Some((_, radius, clip)) = blurred {
+        if let Some((_, radius, clip, frost)) = blurred {
             frame.images.push(ImageInstance {
                 rect: [
                     0.,
@@ -851,10 +878,15 @@ impl Renderer {
                     target.config.height as f32,
                 ],
                 uv: [0., 0., 1., 1.],
-                alpha: 1.,
+                alpha: if frost > 0.0 { frost } else { 1.0 },
                 radius: 0.,
                 monochrome: -radius,
-                tint: if clip.is_some() { [0., 1., 1., 0.] } else { [0., 1., 0., 0.] },
+                tint: [
+                    0.,
+                    1.,
+                    if frost > 0.0 { 2.0 } else if clip.is_some() { 1.0 } else { 0.0 },
+                    clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
+                ],
                 cutout_rect: blur_clip_cutout(clip, scale, target.config.width, target.config.height).0,
                 cutout_radius: blur_clip_cutout(clip, scale, target.config.width, target.config.height).1,
                         rotation: 0.0,
@@ -905,7 +937,7 @@ impl Renderer {
             target.config.format,
             multisampled.map(|view| &*view),
             target.backdrop.as_ref(),
-            blurred.map(|(binding, _, _)| binding),
+            blurred.map(|(binding, _, _, _)| binding),
             false,
         )?;
         frame_texture.present();
@@ -933,7 +965,7 @@ impl Renderer {
                     || scene
                         .foreground_blur
                         .as_ref()
-                        .is_some_and(|(content, _, _)| !content.texts.is_empty())
+                        .is_some_and(|(content, _, _, _)| !content.texts.is_empty())
             })
         {
             return Ok(RenderOutcome::Deferred);
@@ -961,7 +993,7 @@ impl Renderer {
         let dimensions = (target.config.width, target.config.height);
         let mut blurred = None;
         let base = scenes[0];
-        if let Some((content, radius, clip)) = &base.foreground_blur {
+        if let Some((content, radius, clip, frost)) = &base.foreground_blur {
             let layer = target
                 .blur
                 .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
@@ -976,7 +1008,7 @@ impl Renderer {
             self.gpu.render_frame(
                 &frame,
                 &layer.raw_view,
-                [0.; 4],
+                blur_clear(content, linear),
                 target.config.format,
                 None,
                 None,
@@ -985,16 +1017,16 @@ impl Renderer {
             )?;
             let phys_radius = (radius * scale).max(0.0);
             if phys_radius > 0.05 {
-                                self.blur_foreground_passes(
+                                let _pass_span = self.blur_foreground_passes(
                     layer,
                     target.config.width,
                     target.config.height,
                     target.config.format,
                     phys_radius,
                 )?;
-                blurred = Some((&layer.h_binding, phys_radius, *clip));
+                blurred = Some((&layer.h_binding, _pass_span, *clip, *frost));
             } else {
-                blurred = Some((&layer.raw_binding, 0.0, *clip));
+                blurred = Some((&layer.raw_binding, 0.0, *clip, *frost));
             }
         }
         let mut frame = self.gpu.prepare_frame(
@@ -1024,7 +1056,7 @@ impl Renderer {
                         rotation: 0.0,
             });
         }
-        if let Some((_, radius, clip)) = blurred {
+        if let Some((_, radius, clip, frost)) = blurred {
             frame.images.push(ImageInstance {
                 rect: [
                     0.,
@@ -1033,10 +1065,15 @@ impl Renderer {
                     target.config.height as f32,
                 ],
                 uv: [0., 0., 1., 1.],
-                alpha: 1.,
+                alpha: if frost > 0.0 { frost } else { 1.0 },
                 radius: 0.,
                 monochrome: -radius,
-                tint: if clip.is_some() { [0., 1., 1., 0.] } else { [0., 1., 0., 0.] },
+                tint: [
+                    0.,
+                    1.,
+                    if frost > 0.0 { 2.0 } else if clip.is_some() { 1.0 } else { 0.0 },
+                    clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
+                ],
                 cutout_rect: blur_clip_cutout(clip, scale, target.config.width, target.config.height).0,
                 cutout_radius: blur_clip_cutout(clip, scale, target.config.width, target.config.height).1,
                         rotation: 0.0,
@@ -1056,12 +1093,12 @@ impl Renderer {
             target.config.format,
             None,
             target.backdrop.as_ref(),
-            blurred.map(|(binding, _, _)| binding),
+            blurred.map(|(binding, _, _, _)| binding),
             false,
         )?;
         for scene in &scenes[1..] {
             let mut layer_blurred = None;
-            if let Some((content, radius, clip)) = &scene.foreground_blur {
+            if let Some((content, radius, clip, frost)) = &scene.foreground_blur {
                 let layer = target
                     .blur
                     .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
@@ -1076,7 +1113,7 @@ impl Renderer {
                 self.gpu.render_frame(
                     &prep,
                     &layer.raw_view,
-                    [0.; 4],
+                    blur_clear(content, linear),
                     target.config.format,
                     None,
                     None,
@@ -1085,16 +1122,16 @@ impl Renderer {
                 )?;
                 let phys_radius = (radius * scale).max(0.0);
                 if phys_radius > 0.05 {
-                                        self.blur_foreground_passes(
+                                        let pass_span = self.blur_foreground_passes(
                         layer,
                         target.config.width,
                         target.config.height,
                         target.config.format,
                         phys_radius,
                     )?;
-                    layer_blurred = Some((&layer.h_binding, phys_radius, *clip));
+                    layer_blurred = Some((&layer.h_binding, pass_span, *clip, *frost));
                 } else {
-                    layer_blurred = Some((&layer.raw_binding, 0.0, *clip));
+                    layer_blurred = Some((&layer.raw_binding, 0.0, *clip, *frost));
                 }
             }
             let mut frame = self.gpu.prepare_frame(
@@ -1105,7 +1142,7 @@ impl Renderer {
                 dimensions,
                 linear,
             )?;
-            if let Some((_, radius, clip)) = layer_blurred {
+            if let Some((_, radius, clip, frost)) = layer_blurred {
                 let (cutout_rect, cutout_radius) =
                     blur_clip_cutout(clip, scale, target.config.width, target.config.height);
                 frame.images.push(ImageInstance {
@@ -1116,10 +1153,15 @@ impl Renderer {
                         target.config.height as f32,
                     ],
                     uv: [0., 0., 1., 1.],
-                    alpha: 1.,
+                    alpha: if frost > 0.0 { frost } else { 1.0 },
                     radius: 0.,
                     monochrome: -radius,
-                    tint: if clip.is_some() { [0., 1., 1., 0.] } else { [0., 1., 0., 0.] },
+                    tint: [
+                    0.,
+                    1.,
+                    if frost > 0.0 { 2.0 } else if clip.is_some() { 1.0 } else { 0.0 },
+                    clip.map_or(0.0, |c| (c.feather * scale).max(0.0)),
+                ],
                     cutout_rect,
                     cutout_radius,
                     rotation: 0.0,
@@ -1132,7 +1174,7 @@ impl Renderer {
                 target.config.format,
                 None,
                 None,
-                layer_blurred.map(|(binding, _, _)| binding),
+                layer_blurred.map(|(binding, _, _, _)| binding),
                 true,
             )?;
         }
@@ -1151,6 +1193,7 @@ mod tests {
         let clip = BlurClip {
             rect: [100.0, 50.0, 400.0, 240.0],
             radius: 28.0,
+            feather: 0.0,
         };
         let (cutout, radius) = blur_clip_cutout(Some(clip), 1.5, 1920, 1080);
         assert!((cutout[0] - ((100.0 + 200.0) * 1.5 - 960.0)).abs() < 1e-4);

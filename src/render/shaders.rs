@@ -125,7 +125,10 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
         let cq = abs(in.local - in.cutout_rect.xy) - (in.cutout_rect.zw - vec2<f32>(cr, cr));
         let cout = max(cq, vec2<f32>(0.0, 0.0));
         let cdist = length(cout) + min(max(cq.x, cq.y), 0.0) - cr;
-        let caa = max(fwidth(cdist), 0.5);
+        // Blur composites (monochrome < 0) carry a feather width in
+        // tint.a: widen the smoothstep so the masked frost blends
+        // into the sharp content across the clip edge.
+        let caa = max(fwidth(cdist), 0.5) + select(0.0, in.tint.a, in.monochrome < 0.0);
         let cut = smoothstep(-caa, caa, cdist);
         // tint.b = 1 inverts the cutout into a keep-inside clip (used
         // to mask foreground-blur composites to their panel shape).
@@ -139,8 +142,8 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
         // Separable 25-tap Gaussian blur along tint.xy (falls back to vertical if unset).
         let dir = select(vec2<f32>(0.0, 1.0), normalize(in.tint.xy), dot(in.tint.xy, in.tint.xy) > 0.01);
         let texel = 1.0 / vec2<f32>(textureDimensions(image_atlas));
-        let step_px = max(span / 12.0, 1.0);
-        let sigma = max(span * 0.38, 0.5);
+        let step_px = max(span * 1.2 / 12.0, 1.0);
+        let sigma = max(span * 0.42, 0.5);
         let inv_two_sigma_sq = 0.5 / (sigma * sigma);
         var color = textureSample(image_atlas, image_sampler, in.uv);
         var total = 1.0;
@@ -152,7 +155,20 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
                 + textureSample(image_atlas, image_sampler, in.uv - uv_off)) * weight;
             total += weight * 2.0;
         }
-        return color / total * cover;
+        let col = color / total;
+        // Fused frost (tint.b > 1.5): composite the blurred copy as
+        // opaque over the sharp scene — un-premultiply and pin alpha
+        // to the mask cover — so translucent source content frosts
+        // properly instead of glowing through. Fully transparent
+        // source texels keep alpha 0 and let the sharp scene show.
+        if (in.tint.b > 1.5) {
+            if (col.a > 0.0001) {
+                let a = cover * in.alpha;
+                return vec4<f32>(col.rgb / col.a * a, a);
+            }
+            return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        }
+        return col * cover;
     }
     // Atlas texels are already premultiplied RGBA8 sRGB, matching the mark
     // path's Rgba8Unorm sampling and the non-sRGB surface target.

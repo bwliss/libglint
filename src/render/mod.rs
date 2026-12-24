@@ -424,8 +424,29 @@ pub struct TextItem {
     /// Flex `ROND` axis in `0..=100`; 0 keeps the default outline. Fonts
     /// without a `ROND` axis silently drop it.
     pub rond: f32,
+    /// GPU quad scale factor around the run center (1.0 = unscaled).
+    /// Avoids re-rasterizing or hinting jumps during smooth animations.
+    pub scale: f32,
+    /// Pin glyph raster subpixel bins to `Zero` so smooth continuous
+    /// translation (e.g. lyric word lift) glides without bitmap-swap shimmer.
+    pub pin_subpixel: bool,
+    /// Optional per-glyph vertical wave lift (and synced glow) evaluated
+    /// directly on the shaped `cosmic_text` run so letter spacing never shifts.
+    pub glyph_wave: Option<TextGlyphWave>,
     /// Optional glow drawn behind the text.
     pub glow: Option<TextGlow>,
+}
+
+/// Parameters for a per-glyph vertical wave lift applied inside the renderer
+/// on a single shaped text run (preserving exact kerning and advances).
+#[derive(Clone, Copy, Debug)]
+pub struct TextGlyphWave {
+    /// Progress across the word (`0.0..=1.0`).
+    pub frac: f32,
+    /// Peak vertical lift in logical pixels (positive lifts upward).
+    pub amp: f32,
+    /// Peak glow envelope weight multiplied into [`TextGlow::intensity`].
+    pub glow_weight: f32,
 }
 
 /// A native desktop icon drawn from a cached premultiplied RGBA asset. The
@@ -555,13 +576,21 @@ pub struct BlurClip {
     pub rect: [f32; 4],
     /// Corner radius in logical pixels.
     pub radius: f32,
+    /// Feather width in logical pixels: the masked composite fades
+    /// across this band centred on the clip edge instead of cutting
+    /// off crisply. `0` keeps the hard antialiased edge.
+    pub feather: f32,
 }
 
 /// Painter's-ordered-friendly scene: rounded rectangles paint first, then
 /// Material shapes/morphs, then images, then the brand marks, then text.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
-    foreground_blur: Option<(Box<Scene>, f32, Option<BlurClip>)>,
+    /// `(content, radius, clip, frost_strength)`: when `frost_strength > 0.0`,
+    /// composites the blurred copy as frost over the scene's own sharp pixels
+    /// inside the clip (see `Scene::frosted_clipped`) scaled by that alpha
+    /// instead of replacing the scene with the (possibly translucent) blurred result.
+    foreground_blur: Option<(Box<Scene>, f32, Option<BlurClip>, f32)>,
     /// Scene background color in RGBA order.
     pub clear: Rgba,
     /// Optional clipping rectangle in logical coordinates.

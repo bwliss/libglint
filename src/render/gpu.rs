@@ -979,14 +979,33 @@ impl Gpu {
                         TextAnchor::End => item.x * scale - run.line_w,
                     };
                     let line_y = item.y * scale + run.line_y;
+                    let gs = if item.scale.is_finite() && item.scale > 0.01 {
+                        item.scale
+                    } else {
+                        1.0
+                    };
+                    let run_cx = line_x + run.line_w * 0.5;
+                    let run_cy = if item.family == FontFamily::Icons {
+                        line_y + size * 0.5
+                    } else {
+                        line_y + line_height(size) * 0.5
+                    };
+                    let map_fade_x = |v: f32| {
+                        let px = (item.x + v) * scale;
+                        if (gs - 1.0).abs() > 0.0005 {
+                            run_cx + (px - run_cx) * gs
+                        } else {
+                            px
+                        }
+                    };
                     let (fade_l, fade_r) = (
                         item.fade_left
-                            .map(|(start, end)| [(item.x + start) * scale, (item.x + end) * scale])
+                            .map(|(start, end)| [map_fade_x(start), map_fade_x(end)])
                             .unwrap_or([0.0, 0.0]),
                         item.fade_right
                             .filter(|(_, end)| run.line_w > end * scale)
                             .map_or([0.0, 0.0], |(start, end)| {
-                                [(item.x + start) * scale, (item.x + end) * scale]
+                                [map_fade_x(start), map_fade_x(end)]
                             }),
                     );
                     let fade = [fade_l[0], fade_l[1], fade_r[0], fade_r[1]];
@@ -997,9 +1016,28 @@ impl Gpu {
                     } else {
                         None
                     };
-                    for glyph in &run.glyphs {
+                    let glyph_count = run.glyphs.len().max(1) as f32;
+                    for (glyph_idx, glyph) in run.glyphs.iter().enumerate() {
                         let physical_glyph = glyph.physical((line_x, line_y), 1.0);
-                        let key = physical_glyph.cache_key;
+                        let is_scaled = (gs - 1.0).abs() > 0.0005;
+                        let mut key = physical_glyph.cache_key;
+                        // Pin subpixel bin to Zero for GPU-scaled/animated
+                        // items so the bitmap never swaps mid-flight (kills
+                        // subpixel shimmer during scale and smooth lift).
+                        if is_scaled || item.pin_subpixel {
+                            key.x_bin = cosmic_text::SubpixelBin::Zero;
+                            key.y_bin = cosmic_text::SubpixelBin::Zero;
+                        }
+                        let (wave_lift, wave_glow_env) = if let Some(wave) = item.glyph_wave {
+                            let frac = wave.frac.clamp(0.0, 1.0);
+                            let t = (frac * 1.5 - (glyph_idx as f32 / glyph_count) * 0.5)
+                                .clamp(0.0, 1.0);
+                            let eased = t * t * (3.0 - 2.0 * t);
+                            let env = (eased * std::f32::consts::PI).sin();
+                            (env * wave.amp * scale, env * wave.glow_weight)
+                        } else {
+                            (0.0, 1.0)
+                        };
                         let entry = match self.glyph_entry(fonts, key, rond) {
                             GlyphRaster::Ready(entry) => entry,
                             GlyphRaster::Skip => continue,
@@ -1012,11 +1050,43 @@ impl Gpu {
                                 continue 'text_pass;
                             }
                         };
-                        let x = (physical_glyph.x + entry.left) as f32;
-                        let y = (physical_glyph.y - entry.top) as f32;
+                        // Preserve exact subpixel float position instead of
+                        // snapping every glyph to integer i32 pixels.
+                        let x_bin = match key.x_bin {
+                            cosmic_text::SubpixelBin::Zero => 0.0,
+                            cosmic_text::SubpixelBin::One => 0.25,
+                            cosmic_text::SubpixelBin::Two => 0.5,
+                            cosmic_text::SubpixelBin::Three => 0.75,
+                        };
+                        let y_bin = match key.y_bin {
+                            cosmic_text::SubpixelBin::Zero => 0.0,
+                            cosmic_text::SubpixelBin::One => 0.25,
+                            cosmic_text::SubpixelBin::Two => 0.5,
+                            cosmic_text::SubpixelBin::Three => 0.75,
+                        };
+                        let base_x = (line_x + glyph.x) - x_bin + entry.left as f32;
+                        let base_y = (line_y + glyph.y) - y_bin - entry.top as f32;
+                        let (x, y, gw, gh) = if is_scaled {
+                            // Scale around the glyph's own vertical ink center
+                            // for single-glyph items so letters expand purely
+                            // in place with zero upward lift.
+                            let cy = if run.glyphs.len() == 1 && item.family != FontFamily::Icons {
+                                base_y + entry.h * 0.5
+                            } else {
+                                run_cy
+                            };
+                            (
+                                run_cx + (base_x - run_cx) * gs,
+                                cy + (base_y - cy) * gs - wave_lift,
+                                entry.w * gs,
+                                entry.h * gs,
+                            )
+                        } else {
+                            (base_x, base_y - wave_lift, entry.w, entry.h)
+                        };
                         if entry.color {
                             frame.color_glyphs.push(GlyphInstance {
-                                rect: [x, y, entry.w, entry.h],
+                                rect: [x, y, gw, gh],
                                 uv: entry.uv,
                                 // Colour bitmaps carry their own RGB;
                                 // only the item alpha applies.
@@ -1025,7 +1095,7 @@ impl Gpu {
                             });
                         } else {
                             frame.glyphs.push(GlyphInstance {
-                                rect: [x, y, entry.w, entry.h],
+                                rect: [x, y, gw, gh],
                                 uv: entry.uv,
                                 color,
                                 fade,
@@ -1033,21 +1103,22 @@ impl Gpu {
                             if let Some(glow) = item.glow {
                                 let glow_color = transform(glow.color);
                                 let radius = glow.radius * scale;
-                                if radius > 0.05 && glow.intensity > 0.0001 && glow_color[3] > 0.0 {
+                                let glow_intensity = glow.intensity * wave_glow_env;
+                                if radius > 0.05 && glow_intensity > 0.0001 && glow_color[3] > 0.0 {
                                     match self.glow_glyph_entry(fonts, key, radius) {
                                         GlyphRaster::Ready(glow_entry) => {
-                                            let pad_x = (glow_entry.w - entry.w) * 0.5;
-                                            let pad_y = (glow_entry.h - entry.h) * 0.5;
+                                            let pad_x = (glow_entry.w - entry.w) * 0.5 * gs;
+                                            let pad_y = (glow_entry.h - entry.h) * 0.5 * gs;
                                             frame.glow_glyphs.push(GlowGlyphInstance {
                                                 rect: [
                                                     x - pad_x,
                                                     y - pad_y,
-                                                    glow_entry.w,
-                                                    glow_entry.h,
+                                                    glow_entry.w * gs,
+                                                    glow_entry.h * gs,
                                                 ],
                                                 uv: glow_entry.uv,
                                                 color: glow_color,
-                                                params: [radius, glow.intensity, 0.0, 0.0],
+                                                params: [radius * gs, glow_intensity, 0.0, 0.0],
                                                 fade,
                                             });
                                         }
