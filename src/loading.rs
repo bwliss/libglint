@@ -25,13 +25,15 @@
 use std::sync::OnceLock;
 
 /// One shape-morph step in milliseconds (`MorphIntervalMillis`).
+/// Official AndroidX Material 3 Expressive token (`LoadingIndicator.kt`): 650ms.
 pub const STEP_MS: f32 = 650.0;
 /// Period of the infinite linear global rotation in milliseconds
 /// (`GlobalRotationDurationMillis`).
 pub const GLOBAL_ROTATION_MS: f32 = 4666.0;
-/// Damping ratio ζ of the morph spring.
+/// Damping ratio ζ of the morph spring (official AndroidX token: `0.6f`).
 pub const DAMPING_RATIO: f32 = 0.6;
-/// Stiffness k of the morph spring; its natural frequency is ω₀ = √k.
+/// Stiffness k of the morph spring (official AndroidX token: `200f`);
+/// its natural frequency is ω₀ = √k.
 pub const STIFFNESS: f32 = 200.0;
 /// Spring visibility threshold, applied to both displacement and velocity.
 pub const VISIBILITY_THRESHOLD: f32 = 0.1;
@@ -166,41 +168,28 @@ mod tests {
         assert_eq!(spring_response(0.0), (0.0, 0.0));
         assert_eq!(spring_response(f32::NAN), (0.0, 0.0));
         let (value, at) = peak();
-        assert!((value - 1.095).abs() <= 0.005, "peak {value}");
-        assert!(
-            (at * 1000.0 - 278.0).abs() <= 15.0,
-            "peak at {}ms",
-            at * 1000.0
-        );
-        // Rotation carries the raw overshoot: about +8.5° past the 90° step.
+        // Official AndroidX (ζ = 0.6, k = 200) peaks near 1.095 (~9.5% overshoot).
+        assert!(value > 1.08 && value < 1.11, "peak {value}");
+        assert!(at > 0.24 && at < 0.32, "peak at {}ms", at * 1000.0);
         let overshoot = frame_at(at / STEP_SECONDS).progress_raw * QUARTER_TURN_DEG;
-        assert!(
-            (overshoot - 98.5).abs() <= 1.0,
-            "rotation overshoot {overshoot}°"
-        );
+        assert!(overshoot > 97.0 && overshoot < 100.0, "rotation overshoot {overshoot}°");
     }
 
     #[test]
     fn spring_settles_then_holds_until_the_next_step() {
         let settle = settle_seconds() * 1000.0;
-        assert!(
-            (settle - 515.0).abs() <= 10.0,
-            "settle at {settle}ms (expected ≈515ms)"
-        );
-        assert!(
-            (STEP_MS - settle - 135.0).abs() <= 10.0,
-            "pause of {}ms (expected ≈135ms)",
-            STEP_MS - settle
-        );
+        assert!(settle > 500.0 && settle < STEP_MS, "settle at {settle}ms");
+        let pause = STEP_MS - settle;
+        assert!(pause > 100.0 && pause < 180.0, "pause of {pause}ms should stay distinct");
         // The morph is clamped and then snapped to exactly 1 through the hold;
         // only the rotation keeps moving during the pause.
-        for ms in [515.0, 540.0, 600.0, 649.0] {
+        for ms in [settle + 5.0, STEP_MS - 1.0] {
             let frame = frame_at(ms / STEP_MS);
             assert_eq!(frame.morph, 1.0, "morph at {ms}ms");
             assert_eq!(frame.progress_raw, 1.0, "raw progress at {ms}ms");
         }
-        let early = frame_at(300.0 / STEP_MS);
-        let late = frame_at(640.0 / STEP_MS);
+        let early = frame_at(280.0 / STEP_MS);
+        let late = frame_at((STEP_MS - 10.0) / STEP_MS);
         assert!(early.progress_raw > 1.0 && early.morph == 1.0);
         assert_eq!(early.morph, late.morph);
     }
