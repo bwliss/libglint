@@ -834,6 +834,30 @@ impl IconCache {
         }
     }
 
+    /// Loads a full-colour Places icon, preferring scalable artwork over
+    /// the small toolbar variants that some themes ship under the same name.
+    pub fn load_place(&mut self, names: &[&str], size: u32) -> Option<Arc<IconAsset>> {
+        for theme in self.theme_chain() {
+            for name in names.iter().copied().filter(|name| safe_icon_name(name)) {
+                for ext in ["svg", "png"] {
+                    let filename = format!("{name}.{ext}");
+                    let candidates: Vec<_> = self
+                        .search_paths
+                        .iter()
+                        .map(|root| root.join(&theme).join("places/scalable").join(&filename))
+                        .filter(|path| path.is_file())
+                        .collect();
+                    for path in candidates {
+                        if let Some(asset) = path.to_str().and_then(|path| self.load(path, size)) {
+                            return Some(asset);
+                        }
+                    }
+                }
+            }
+        }
+        names.iter().find_map(|name| self.load(name, size))
+    }
+
     /// Resolves and rasterizes `name` at `size` (clamped to `8..=512`),
     /// returning a cached `Arc` when available. Invalid/traversal names,
     /// unreadable files, oversized files and malformed images return `None`
@@ -1566,9 +1590,28 @@ fn decode_asset(bytes: &[u8], format: IconFormat, size: u32) -> Option<Vec<u8>> 
 
 fn rasterize_icon_svg(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
     let mut options = resvg::usvg::Options::default();
-    // Icons may embed data: images, but never let an SVG pull in arbitrary
-    // filesystem paths through <image href="...">.
+    // MacTahoe embeds PNG artwork in its full Trash SVG. Allow a
+    // small raster budget, with no external or recursively embedded SVGs.
+    let remaining = std::sync::Mutex::new(u64::from(MAX_PNG_PIXELS));
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    options.image_href_resolver.resolve_data = Box::new(move |mime, data, _| {
+        if mime != "image/png" {
+            return None;
+        }
+        let (format, width, height) = probe_raster(&data).ok()?;
+        if format != image::ImageFormat::Png
+            || width == 0
+            || height == 0
+            || width > MAX_PNG_DIMENSION
+            || height > MAX_PNG_DIMENSION
+        {
+            return None;
+        }
+        let pixels = u64::from(width) * u64::from(height);
+        let mut available = remaining.lock().ok()?;
+        *available = available.checked_sub(pixels)?;
+        Some(resvg::usvg::ImageKind::PNG(data))
+    });
     let tree = resvg::usvg::Tree::from_data(bytes, &options).ok()?;
     let tree_size = tree.size();
     let width = tree_size.width();
@@ -1948,6 +1991,26 @@ Type=Fixed
             asset.pixels[i + 2],
             asset.pixels[i + 3],
         ]
+    }
+
+    #[test]
+    fn places_prefers_the_scalable_picture_over_a_small_variant() {
+        let fixture = fixture();
+        fixture.tree.write(
+            "icons/Preferred/apps/48x48/user-trash.png",
+            &solid_png(4, 4, [128, 128, 128, 255]),
+        );
+        fixture.tree.write(
+            "icons/Preferred/places/scalable/user-trash.svg",
+            &solid_svg("#4060c0"),
+        );
+        let mut cache =
+            IconCache::with_search_paths(vec!["Preferred".into()], fixture.search_paths);
+        let asset = cache
+            .load_place(&["user-trash", "trash-empty"], 48)
+            .unwrap();
+        assert!(asset.key.path.ends_with("places/scalable/user-trash.svg"));
+        assert_eq!(pixel(&asset, 24, 24), [64, 96, 192, 255]);
     }
 
     #[test]
