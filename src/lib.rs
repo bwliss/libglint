@@ -55,6 +55,7 @@ pub mod effects;
 pub mod context_menu;
 pub mod dropdown;
 pub mod menu;
+pub mod modal;
 pub mod a11y;
 pub mod auth_field;
 pub mod views;

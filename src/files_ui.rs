@@ -1237,7 +1237,7 @@ pub fn paint_file_dialog(
         &DialogStyle {
             radius: rad(26.0),
             glass_alpha: 0.98 * modal_t.clamp(0.1, 1.0),
-            elevation: Elevation::High,
+            elevation: Elevation::Low,
             outline_width: 1.0,
             outline_alpha: 0.45 * modal_t,
         },
