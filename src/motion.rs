@@ -324,6 +324,250 @@ pub fn cubic_bezier_ease(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
     cy((lo + hi) * 0.5).clamp(0.0, 1.0)
 }
 
+/// CSS cubic-bezier easing with fixed endpoints `(0, 0)` and `(1, 1)`.
+/// `x1`/`x2` are the time controls (conventionally in `[0, 1]`);
+/// `y1`/`y2` may leave `[0, 1]` for overshoot/anticipation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CubicBezier {
+    /// First control point x.
+    pub x1: f32,
+    /// First control point y.
+    pub y1: f32,
+    /// Second control point x.
+    pub x2: f32,
+    /// Second control point y.
+    pub y2: f32,
+}
+
+impl CubicBezier {
+    /// Builds from `(x1, y1, x2, y2)`.
+    #[must_use]
+    pub const fn new(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
+        Self { x1, y1, x2, y2 }
+    }
+
+    /// Parametric point at `t` (the curve itself, not `y(x)`).
+    #[must_use]
+    pub fn point(self, t: f32) -> (f32, f32) {
+        let (x1, y1, x2, y2) = (self.x1, self.y1, self.x2, self.y2);
+        let cubic = |c1: f32, c2: f32| {
+            let u = 1.0 - t;
+            3.0 * u * u * t * c1 + 3.0 * u * t * t * c2 + t * t * t
+        };
+        (cubic(x1, x2), cubic(y1, y2))
+    }
+
+    /// Eased output at input progress `x`, unclamped: overshooting
+    /// curves (`y2 = 1.12`) rise above 1 mid-flight and return to
+    /// exactly 1 at `x = 1`; callers that cannot represent overshoot
+    /// (alpha) clamp themselves. Non-finite curve input falls back
+    /// to linear. Input is clamped to `[0, 1]`.
+    #[must_use]
+    pub fn ease(self, x: f32) -> f32 {
+        if !(self.x1.is_finite()
+            && self.y1.is_finite()
+            && self.x2.is_finite()
+            && self.y2.is_finite())
+        {
+            return if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
+        }
+        if !(x > 0.0) {
+            return 0.0;
+        }
+        if x >= 1.0 {
+            return 1.0;
+        }
+        let (x1, x2) = (f64::from(self.x1), f64::from(self.x2));
+        let cubic = |t: f64, c1: f64, c2: f64| {
+            let mt = 1.0 - t;
+            3.0 * mt * mt * t * c1 + 3.0 * mt * t * t * c2 + t * t * t
+        };
+        let deriv = |t: f64| {
+            let mt = 1.0 - t;
+            3.0 * mt * mt * x1 + 6.0 * mt * t * (x2 - x1) + 3.0 * t * t * (1.0 - x2)
+        };
+        let target = f64::from(x);
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        let mut t = target;
+        for _ in 0..32 {
+            let err = cubic(t, x1, x2) - target;
+            if err.abs() < 1e-7 {
+                break;
+            }
+            if err < 0.0 {
+                lo = t;
+            } else {
+                hi = t;
+            }
+            let d = deriv(t);
+            let candidate = if d.abs() > 1e-9 { t - err / d } else { (lo + hi) * 0.5 };
+            t = if candidate > lo && candidate < hi {
+                candidate
+            } else {
+                (lo + hi) * 0.5
+            };
+        }
+        cubic(t, f64::from(self.y1), f64::from(self.y2)) as f32
+    }
+
+    /// Eased output clamped to `[0, 1]` (alpha-safe form of
+    /// [`CubicBezier::ease`]).
+    #[must_use]
+    pub fn ease_clamped(self, x: f32) -> f32 {
+        self.ease(x).clamp(0.0, 1.0)
+    }
+}
+
+/// Physical spring parameters (Hyprland `spring:` curve; KitWM's
+/// `anim_tree::SpringParams`): `mass * x'' + damping * x' + stiffness
+/// * (x - goal) = 0`. Unlike [`SpringSpec`] (M3 tokens: damping *ratio*
+/// at unit mass), `damping` here is the coefficient `c`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpringParams {
+    /// Spring constant `k`.
+    pub stiffness: f32,
+    /// Damping coefficient `c`.
+    pub damping: f32,
+    /// Mass `m`.
+    pub mass: f32,
+}
+
+impl SpringParams {
+    /// Builds from `(stiffness, damping, mass)`.
+    #[must_use]
+    pub const fn new(stiffness: f32, damping: f32, mass: f32) -> Self {
+        Self {
+            stiffness,
+            damping,
+            mass,
+        }
+    }
+
+    /// Converts an M3 token [`SpringSpec`] (damping ratio ζ, stiffness
+    /// k at unit mass) to physical parameters with `mass = 1`,
+    /// `c = 2 * ζ * sqrt(k)`.
+    #[must_use]
+    pub fn from_m3(spec: SpringSpec) -> Self {
+        let k = if spec.stiffness.is_finite() {
+            spec.stiffness.max(1e-4)
+        } else {
+            1.0
+        };
+        let z = if spec.damping.is_finite() {
+            spec.damping.max(0.0)
+        } else {
+            1.0
+        };
+        Self {
+            stiffness: k,
+            damping: 2.0 * z * k.sqrt(),
+            mass: 1.0,
+        }
+    }
+
+    /// Sanitized `(omega0, zeta)` for the closed-form step response.
+    fn omega_zeta(self) -> (f64, f64) {
+        let mass = sanitized_positive(f64::from(self.mass), 1.0);
+        let stiffness = sanitized_positive(f64::from(self.stiffness), 1.0);
+        let damping = if self.damping.is_finite() {
+            f64::from(self.damping).max(0.0)
+        } else {
+            0.0
+        };
+        let omega = (stiffness / mass).sqrt();
+        let zeta = damping / (2.0 * (stiffness * mass).sqrt());
+        (omega, zeta)
+    }
+
+    /// Natural frequency `sqrt(k / m)` in rad/s.
+    #[must_use]
+    pub fn omega0(self) -> f32 {
+        self.omega_zeta().0 as f32
+    }
+
+    /// Damping ratio `c / (2 * sqrt(k * m))`: below 1 overshoots.
+    #[must_use]
+    pub fn zeta(self) -> f32 {
+        self.omega_zeta().1 as f32
+    }
+
+    /// Unit step response at `t_secs`: 0 at rest, 1 settled,
+    /// overshoot above 1 when underdamped. Snaps to exactly 1 once
+    /// displacement and velocity are both tiny.
+    #[must_use]
+    pub fn unit_step(self, t_secs: f32) -> f32 {
+        if t_secs.is_nan() || t_secs <= 0.0 {
+            return 0.0;
+        }
+        if !t_secs.is_finite() {
+            return 1.0;
+        }
+        let (omega, zeta) = self.omega_zeta();
+        let alpha = zeta * omega;
+        let t = f64::from(t_secs);
+        let d0 = -1.0f64;
+        let (d, v) = if zeta < 1.0 - 1e-6 {
+            let wd = omega * (1.0 - zeta * zeta).sqrt();
+            let decay = (-alpha * t).exp();
+            let coeff = alpha * d0 / wd;
+            let (sin, cos) = (wd * t).sin_cos();
+            (
+                decay * (d0 * cos + coeff * sin),
+                decay * (0.0 * cos - (d0 * wd + alpha * coeff) * sin),
+            )
+        } else if zeta > 1.0 + 1e-6 {
+            let beta = omega * (zeta * zeta - 1.0).sqrt();
+            let r1 = -alpha + beta;
+            let r2 = -alpha - beta;
+            let a = (0.0 - r2 * d0) / (r1 - r2);
+            let b = d0 - a;
+            let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
+            (a * e1 + b * e2, a * r1 * e1 + b * r2 * e2)
+        } else {
+            let decay = (-omega * t).exp();
+            let slope = omega * d0;
+            (decay * (d0 + slope * t), decay * (-omega * slope * t))
+        };
+        if d.abs() <= 1e-3 && v.abs() <= 1e-2 {
+            1.0
+        } else {
+            (1.0 + d) as f32
+        }
+    }
+
+    /// Value of a spring moving `from` → `to` (zero initial velocity)
+    /// at `t_secs`.
+    #[must_use]
+    pub fn sample(self, from: f32, to: f32, t_secs: f32) -> f32 {
+        to + (from - to) * (1.0 - self.unit_step(t_secs))
+    }
+
+    /// Analytic settle estimate: time for the decay envelope
+    /// `exp(-zeta*omega*t)` to reach 0.1%, capped at 10s.
+    #[must_use]
+    pub fn settle_secs(self) -> f32 {
+        let (omega, zeta) = self.omega_zeta();
+        let alpha = zeta * omega;
+        if !alpha.is_finite() || alpha <= 0.0 {
+            return 10.0;
+        }
+        let secs = (1000.0f64).ln() / alpha;
+        if !secs.is_finite() || secs <= 0.0 {
+            0.0
+        } else {
+            secs.min(10.0) as f32
+        }
+    }
+}
+
+fn sanitized_positive(value: f64, fallback: f64) -> f64 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        fallback
+    }
+}
+
 /// Cubic ease-out: fast attack, gentle settle (`1 - (1-t)^3`).
 /// Stateless counterpart to driving a [`Spring`] — for painters that
 /// derive a frame purely from elapsed time (analog-clock hands easing
@@ -660,6 +904,69 @@ mod tests {
         assert!(s.displacement(2.0).abs() < 1e-3);
         let crit = spec(MotionScheme::Expressive, SlowEffects);
         assert!(crit.displacement(0.2) > 0.0 && crit.displacement(0.2) < 1.0);
+    }
+
+    #[test]
+    fn cubic_bezier_ease_overshoots_and_clamps() {
+        let c = CubicBezier::new(0.05, 0.9, 0.1, 1.12);
+        assert_eq!(c.ease(0.0), 0.0);
+        assert_eq!(c.ease(1.0), 1.0);
+        let peak = (0..=100)
+            .map(|i| c.ease(i as f32 / 100.0))
+            .fold(f32::MIN, f32::max);
+        assert!(peak > 1.01 && peak < 1.2, "overshoot peak {peak}");
+        assert_eq!(c.ease_clamped(0.5).clamp(0.0, 1.0), c.ease_clamped(0.5));
+        assert!(c.ease_clamped(0.5) <= 1.0);
+        // Parametric endpoints.
+        assert_eq!(c.point(0.0), (0.0, 0.0));
+        assert_eq!(c.point(1.0), (1.0, 1.0));
+        // ease() inverts point(): y(x(t)) == y(t).
+        for i in 1..20 {
+            let t = i as f32 / 20.0;
+            let (x, y) = c.point(t);
+            assert!((c.ease(x) - y).abs() < 0.002, "t={t} x={x} y={y}");
+        }
+        // Hostile input falls back to linear.
+        let bad = CubicBezier::new(f32::NAN, 0.0, 0.0, 1.0);
+        assert_eq!(bad.ease(0.3), 0.3);
+    }
+
+    #[test]
+    fn spring_params_step_matches_m3_spec_and_settles() {
+        // M3 Expressive FastSpatial converted to physical params must
+        // reproduce the SpringSpec displacement curve at unit mass.
+        let m3 = spec(MotionScheme::Expressive, FastSpatial);
+        let physical = SpringParams::from_m3(m3);
+        assert_eq!(physical.mass, 1.0);
+        assert_eq!(physical.stiffness, m3.stiffness);
+        assert!((physical.zeta() - m3.damping).abs() < 1e-4);
+        for i in 0..=50 {
+            let t = i as f32 * 0.02;
+            let expected = 1.0 - m3.displacement(t);
+            let got = physical.unit_step(t);
+            assert!(
+                (got - expected).abs() < 0.01,
+                "t={t}: physical {got} vs m3 {expected}"
+            );
+        }
+        // Hyprland spring_reflow: underdamped, settles in ~0.5s.
+        let reflow = SpringParams::new(190.0, 21.0, 1.0);
+        assert!(reflow.zeta() > 0.7 && reflow.zeta() < 0.85, "{}", reflow.zeta());
+        let peak = (0..=200)
+            .map(|i| reflow.unit_step(i as f32 * 0.005))
+            .fold(f32::MIN, f32::max);
+        assert!(peak > 1.01 && peak < 1.06, "reflow overshoot {peak}");
+        assert!(reflow.settle_secs() > 0.3 && reflow.settle_secs() < 1.5);
+        assert_eq!(reflow.unit_step(5.0), 1.0);
+        assert_eq!(reflow.sample(10.0, 40.0, 0.0), 10.0);
+        assert_eq!(reflow.sample(10.0, 40.0, 5.0), 40.0);
+        // Critically damped: no overshoot.
+        let crit = SpringParams::new(100.0, 20.0, 1.0);
+        assert!((crit.zeta() - 1.0).abs() < 1e-6);
+        let peak = (0..=200)
+            .map(|i| crit.unit_step(i as f32 * 0.01))
+            .fold(f32::MIN, f32::max);
+        assert!(peak <= 1.0 + 1e-6, "crit overshot to {peak}");
     }
 
     #[test]

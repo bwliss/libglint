@@ -295,10 +295,12 @@ mod tests {
         assert_eq!(status, code::OK);
         assert_eq!(out.unwrap(), radii(50.0, 50.0, 50.0, 50.0));
 
-        // A single oversized corner also obeys the half-min-side cap.
+        // A single oversized corner scales by the adjacent-pair rule
+        // only (no half-min-side cap): top and left pairs are 200 on a
+        // 100px side, so the corner halves to 100.
         let (status, out) = fit_radii(100.0, 100.0, radii(200.0, 0.0, 0.0, 0.0));
         assert_eq!(status, code::OK);
-        assert_eq!(out.unwrap(), radii(50.0, 0.0, 0.0, 0.0));
+        assert_eq!(out.unwrap(), radii(100.0, 0.0, 0.0, 0.0));
 
         // Fractional dimensions preserve the same exact ratio.
         let (status, out) = fit_radii(10.5, 5.25, radii(4.0, 4.0, 4.0, 4.0));
@@ -318,10 +320,10 @@ mod tests {
         assert_eq!(out.bottom_right, expected.bottom_right);
         assert_eq!(out.bottom_left, expected.bottom_left);
         // Right side: TL+TR=100 <= 100, BL+BR=50 <= 100, left=60 <= 60,
-        // right=90 > 60, so all radii scale by 60/90 = 2/3, then each corner
-        // is capped at min(100, 60)/2 = 30.
-        assert_eq!(out.top_left, 30.0);
-        assert_eq!(out.top_right, 30.0);
+        // right=90 > 60, so all radii scale by 60/90 = 2/3 (no further
+        // per-corner cap: a corner may exceed half the smaller side).
+        assert!((out.top_left - 100.0 / 3.0).abs() < 1e-4);
+        assert!((out.top_right - 100.0 / 3.0).abs() < 1e-4);
         assert!((out.bottom_right - 80.0 / 3.0).abs() < 1e-4);
         assert!((out.bottom_left - 20.0 / 3.0).abs() < 1e-4);
 

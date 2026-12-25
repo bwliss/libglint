@@ -77,6 +77,7 @@ pub mod mask;
 pub mod menu;
 pub mod modal;
 pub mod motion;
+pub mod motion_editors;
 pub mod navigation;
 pub mod render;
 pub mod scroll;

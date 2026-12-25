@@ -13,13 +13,13 @@
 //! `[f32; 4]` in `[top-left, top-right, bottom-right, bottom-left]`
 //! order, matching the shader uniforms consumers already use.
 //!
-//! Two radii-fitting policies exist side by side on purpose:
-//! [`clamped_radii`] / [`rounded_sdf`] clamp each corner independently
-//! to half the smaller side (the policy CPU titlebar rasterizers were
-//! built on), while [`crate::style::CornerRadius::fitted`] applies the
-//! CSS adjacent-sum rule. They agree except when unequal adjacent
-//! radii share a side longer than that side; consumers must pick the
-//! one their existing output was tuned with, not mix them.
+//! Radii fitting is uniformly the CSS adjacent-sum rule
+//! ([`crate::style::CornerRadius::fitted`], [`clamped_radii`],
+//! [`fit_radii`]): adjacent pairs are scaled into their shared side,
+//! with no per-corner cap at half the smaller side. Mixing policies
+//! made border/shadow arcs disagree with the titlebar raster's arc
+//! whenever a radius exceeded half the bar height (a 22px radius on
+//! a 35px bar), producing a double outline at the top corners.
 
 /// Horizontal span of the `sdf <= c` region of a rounded rect at row
 /// `y` (pixel-centre coordinates). `radii` are `[tl, tr, br, bl]`
@@ -87,17 +87,46 @@ pub fn span_pixel_window(origin: i32, lo: f32, hi: f32, margin: i32) -> (i32, i3
     (start, end)
 }
 
+/// CSS adjacent-sum scale factor for radii `[tl, tr, br, bl]` on a
+/// `width` by `height` rect: the largest `f <= 1` keeping every
+/// adjacent pair within its shared side. Non-finite radii or sides
+/// yield 1 (callers that need hostile-input rejection use
+/// [`clamped_radii`]).
+fn css_fit_scale(width: f32, height: f32, radii: [f32; 4]) -> f32 {
+    let mut scale = 1.0f32;
+    for (sum, side) in [
+        (radii[0] + radii[1], width),
+        (radii[3] + radii[2], width),
+        (radii[0] + radii[3], height),
+        (radii[1] + radii[2], height),
+    ] {
+        if sum > side && sum > 0.0 && side >= 0.0 {
+            scale = scale.min(side / sum);
+        }
+    }
+    if scale.is_finite() {
+        scale
+    } else {
+        1.0
+    }
+}
+
 /// Rounded-rect signed distance with per-corner radii `[tl, tr, br, bl]`.
-/// Each radius is clamped per-pixel to half the smaller side, so
-/// callers may pass raw configuration values. The sqrt is only needed
-/// in the corner squares; elsewhere the distance reduces to one axis
-/// (same value, no libm call). Non-positive sizes have no interior and
-/// return positive infinity.
+/// Radii are CSS-fitted internally (adjacent sums scaled to their
+/// sides), so callers may pass raw configuration values: a 22px radius
+/// on a 35px-tall bar with a 4px junction radius stays 22px. The sqrt
+/// is only needed in the corner squares; elsewhere the distance
+/// reduces to one axis (same value, no libm call). Non-positive sizes
+/// have no interior and return positive infinity.
 #[must_use]
 pub fn rounded_sdf(x: f32, y: f32, width: f32, height: f32, radii: [f32; 4]) -> f32 {
     if width <= 0.0 || height <= 0.0 {
         return f32::INFINITY;
     }
+    let radii = {
+        let f = css_fit_scale(width, height, radii);
+        radii.map(|r| (r * f).max(0.0))
+    };
     let cx = width * 0.5;
     let cy = height * 0.5;
     let r = if x < cx {
@@ -110,9 +139,7 @@ pub fn rounded_sdf(x: f32, y: f32, width: f32, height: f32, radii: [f32; 4]) -> 
         radii[1]
     } else {
         radii[2]
-    }
-    .min(width * 0.5)
-    .min(height * 0.5);
+    };
     let qx = (x - cx).abs() - (cx - r);
     let qy = (y - cy).abs() - (cy - r);
     if qx <= 0.0 && qy <= 0.0 {
@@ -126,9 +153,11 @@ pub fn rounded_sdf(x: f32, y: f32, width: f32, height: f32, radii: [f32; 4]) -> 
     }
 }
 
-/// Radii clamped the way [`rounded_sdf`] clamps them, or `None` when
-/// the geometry is hostile (non-finite, negative, or huge) and callers
-/// must fall back to per-pixel evaluation.
+/// Radii fitted the way [`rounded_sdf`] fits them (CSS adjacent-sum
+/// scaling), or `None` when the geometry is hostile (non-finite,
+/// negative, or huge) and callers must fall back to per-pixel
+/// evaluation. A single corner may exceed half the smaller side as
+/// long as every adjacent pair fits its side.
 #[must_use]
 pub fn clamped_radii(width: f32, height: f32, radii: [f32; 4]) -> Option<[f32; 4]> {
     if !width.is_finite()
@@ -145,29 +174,30 @@ pub fn clamped_radii(width: f32, height: f32, radii: [f32; 4]) -> Option<[f32; 4
         if !r.is_finite() || r < 0.0 || r > 1.0e6 {
             return None;
         }
-        *dst = r.min(width * 0.5).min(height * 0.5);
+        *dst = r;
     }
-    Some(out)
+    let f = css_fit_scale(width, height, out);
+    Some(out.map(|r| r * f))
 }
 
-/// Fits radii to a rect the way [`rounded_sdf`] clamps them, but
-/// infallibly: non-finite or negative radii become 0, each radius is
-/// clamped to half the smaller dimension, and a non-finite or
-/// non-positive rect zeroes every corner.
+/// Fits radii to a rect the way [`rounded_sdf`] fits them (CSS
+/// adjacent-sum scaling), but infallibly: non-finite or negative
+/// radii become 0, and a non-finite or non-positive rect zeroes every
+/// corner.
 #[must_use]
 pub fn fit_radii(radii: [f32; 4], width: f32, height: f32) -> [f32; 4] {
-    let max_r = if width.is_finite() && height.is_finite() {
-        width.min(height).max(0.0) * 0.5
-    } else {
-        0.0
-    };
-    radii.map(|r| {
+    if !(width.is_finite() && height.is_finite()) || width <= 0.0 || height <= 0.0 {
+        return [0.0; 4];
+    }
+    let clean = radii.map(|r| {
         if r.is_finite() && r > 0.0 {
-            r.min(max_r)
+            r
         } else {
             0.0
         }
-    })
+    });
+    let f = css_fit_scale(width, height, clean);
+    clean.map(|r| r * f)
 }
 
 /// Anti-aliased fill coverage from signed distance: `clamp(0.5 - sdf)`
@@ -1026,16 +1056,28 @@ mod tests {
     }
 
     #[test]
-    fn sdf_clamps_each_radius_to_half_the_smaller_side() {
-        // 200px radius on a 100x40 bar clamps to 20 per corner.
+    fn sdf_css_fits_radii_to_adjacent_sums() {
+        // 200px radius on a 100x40 bar: CSS pairs scale by
+        // min(100/400, 40/400) = 0.1, giving 20 per corner.
         let d = rounded_sdf(0.0, 0.0, 100.0, 40.0, [200.0; 4]);
         let expected = (800.0f32).sqrt() - 20.0;
         assert!((d - expected).abs() < 0.001, "{d} vs {expected}");
         assert_eq!(clamped_radii(100.0, 40.0, [200.0; 4]), Some([20.0; 4]));
+        // Hostile entries sanitize to 0 before fitting: [200, 0, 0, 5]
+        // scales by min(100/200, 40/205) = 40/205.
+        let fitted = fit_radii([200.0, -1.0, f32::NAN, 5.0], 100.0, 40.0);
+        let f = 40.0 / 205.0;
+        assert!((fitted[0] - 200.0 * f).abs() < 0.001, "{fitted:?}");
+        assert_eq!(fitted[1], 0.0);
+        assert_eq!(fitted[2], 0.0);
+        assert!((fitted[3] - 5.0 * f).abs() < 0.001, "{fitted:?}");
+        // A lone 22px radius on a 35px bar (4px junction) is NOT capped
+        // to half the height: adjacent sums 26 <= 35 fit untouched.
         assert_eq!(
-            fit_radii([200.0, -1.0, f32::NAN, 5.0], 100.0, 40.0),
-            [20.0, 0.0, 0.0, 5.0]
+            clamped_radii(220.0, 35.0, [22.0, 22.0, 4.0, 4.0]),
+            Some([22.0, 22.0, 4.0, 4.0])
         );
+        assert_eq!(fit_radii([22.0, 22.0, 4.0, 4.0], 220.0, 35.0), [22.0, 22.0, 4.0, 4.0]);
     }
 
     #[test]

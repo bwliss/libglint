@@ -86,13 +86,13 @@ impl CornerRadius {
         }
         r = r.scaled(scale);
 
-        // A single corner can still exceed half of the smaller side after the
-        // pairwise fit (e.g. 200px radius on a 100x100 surface).
-        let limit = width.min(height) / 2.0;
-        r.top_left = r.top_left.min(limit);
-        r.top_right = r.top_right.min(limit);
-        r.bottom_right = r.bottom_right.min(limit);
-        r.bottom_left = r.bottom_left.min(limit);
+        // No per-corner cap beyond the pairwise CSS rule: a single
+        // radius may exceed half the smaller side (e.g. 22px on a
+        // 35px-tall bar with a 4px junction radius) as long as every
+        // adjacent pair fits its shared side. Capping each corner at
+        // half the smaller side made the titlebar raster (which used
+        // the pairwise rule) disagree with border/shadow consumers,
+        // producing a double outline at the top corners.
         r
     }
 

@@ -11,10 +11,21 @@ float glint_rounded_distance(vec2 point, vec2 size, vec4 corner_radius)
     vec2 half_size = size * 0.5;
     vec2 rel = point - half_size;
 
+    // CSS adjacent-sum fit, mirroring CornerRadius::fitted on the CPU:
+    // scale all corners by the smallest side/sum ratio below 1. No
+    // per-corner cap at half the smaller side — that cap disagreed
+    // with the titlebar raster for radii above half the bar height.
+    vec4 cr = max(corner_radius, vec4(0.0));
+    float fit = 1.0;
+    fit = min(fit, size.x / max(cr.x + cr.y, 1e-5));
+    fit = min(fit, size.x / max(cr.z + cr.w, 1e-5));
+    fit = min(fit, size.y / max(cr.x + cr.w, 1e-5));
+    fit = min(fit, size.y / max(cr.y + cr.z, 1e-5));
+    cr *= fit;
+
     float radius = rel.x < 0.0
-        ? (rel.y < 0.0 ? corner_radius.x : corner_radius.w)
-        : (rel.y < 0.0 ? corner_radius.y : corner_radius.z);
-    radius = clamp(radius, 0.0, min(half_size.x, half_size.y));
+        ? (rel.y < 0.0 ? cr.x : cr.w)
+        : (rel.y < 0.0 ? cr.y : cr.z);
 
     vec2 q = abs(rel) - (half_size - vec2(radius));
     float outside = length(max(q, vec2(0.0)));
