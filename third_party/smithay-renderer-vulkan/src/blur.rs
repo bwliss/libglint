@@ -311,11 +311,22 @@ impl NativeBlur {
         options: BlurOptions,
     ) -> Result<PreparedBlur, NativeError> {
         self.prepare(renderer, source, options)?;
+        let noise_intensity = if options.noise.is_finite() {
+            options.noise.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         Ok(PreparedBlur {
             source: source.clone(),
             textures: self.textures.clone(),
             offset: options.offset as f32,
             downsample: options.downsample,
+            noise: [
+                noise_intensity,
+                if options.noise_mono { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ],
         })
     }
 
@@ -347,11 +358,22 @@ impl NativeBlur {
             frame.scene_buffer_format(),
             |size| frame.create_buffer(Fourcc::Abgr8888, size),
         )?;
+        let noise_intensity = if options.noise.is_finite() {
+            options.noise.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         Ok(PreparedBlur {
             source: source.clone(),
             textures: self.textures.clone(),
             offset: options.offset as f32,
             downsample: options.downsample,
+            noise: [
+                noise_intensity,
+                if options.noise_mono { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ],
         })
     }
 }
@@ -362,6 +384,7 @@ pub struct PreparedBlur {
     textures: Vec<VulkanTexture>,
     offset: f32,
     downsample: bool,
+    noise: [f32; 4],
 }
 
 impl PreparedBlur {
@@ -386,7 +409,7 @@ impl PreparedBlur {
 
     pub fn render(self, frame: &mut NativeFrame<'_>) -> Result<VulkanTexture, NativeError> {
         let last = self.render_intermediates(frame)?;
-        frame.blur_pass(last, &self.textures[0], self.offset, true)?;
+        frame.blur_pass_noise(last, &self.textures[0], self.offset, true, self.noise)?;
         Ok(self.textures[0].clone())
     }
 
@@ -426,7 +449,15 @@ impl PreparedBlur {
             } else {
                 &self.textures[target - 1]
             };
-            frame.blur_pass_region(source, &self.textures[target], self.offset, up, region)?;
+            let pass_noise = if target == 0 { self.noise } else { [0.0; 4] };
+            frame.blur_pass_region_noise(
+                source,
+                &self.textures[target],
+                self.offset,
+                up,
+                region,
+                pass_noise,
+            )?;
         }
         Ok(self.textures[0].clone())
     }

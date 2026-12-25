@@ -3311,22 +3311,42 @@ impl NativeFrame<'_> {
         offset: f32,
         up: bool,
     ) -> Result<(), NativeError> {
-        self.blur_pass_region(
+        self.blur_pass_region_noise(
             source,
             target,
             offset,
             up,
             Rectangle::from_size(target.size()),
+            [0.0; 4],
         )
     }
 
-    pub(super) fn blur_pass_region(
+    pub(super) fn blur_pass_noise(
+        &mut self,
+        source: &VulkanTexture,
+        target: &VulkanTexture,
+        offset: f32,
+        up: bool,
+        noise: [f32; 4],
+    ) -> Result<(), NativeError> {
+        self.blur_pass_region_noise(
+            source,
+            target,
+            offset,
+            up,
+            Rectangle::from_size(target.size()),
+            noise,
+        )
+    }
+
+    pub(super) fn blur_pass_region_noise(
         &mut self,
         source: &VulkanTexture,
         target: &VulkanTexture,
         offset: f32,
         up: bool,
         region: Rectangle<i32, Buffer>,
+        noise: [f32; 4],
     ) -> Result<(), NativeError> {
         let Some(region) = region.intersection(Rectangle::from_size(target.size())) else {
             return Ok(());
@@ -3345,7 +3365,7 @@ impl NativeFrame<'_> {
                     u8::from(up) as f32,
                     u8::from(source.y_inverted) as f32,
                 ],
-                noise: [0.0; 4],
+                noise,
             },
             Some(vk::Rect2D {
                 offset: vk::Offset2D {
