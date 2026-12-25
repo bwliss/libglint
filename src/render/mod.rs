@@ -1512,7 +1512,7 @@ impl SurfaceTarget {
         }
         let logical_w = logical_w.max(1);
         let logical_h = logical_h.max(1);
-        let scale = if scale.is_finite() && scale >= 1.0 {
+        let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
             1.0

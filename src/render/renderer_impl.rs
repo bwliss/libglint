@@ -693,7 +693,7 @@ impl Renderer {
             wgpu::PresentMode::Fifo
         };
 
-        let scale = if scale.is_finite() && scale >= 1.0 {
+        let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
             1.0

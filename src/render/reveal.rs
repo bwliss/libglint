@@ -1399,7 +1399,11 @@ impl Renderer {
     ) -> Result<DesktopReveal, RenderError> {
         let phys_w = phys_w.max(1);
         let phys_h = phys_h.max(1);
-        let scale = target_scale.max(1.0) as f32;
+        let scale = if target_scale.is_finite() && target_scale > 0.0 {
+            target_scale as f32
+        } else {
+            1.0
+        };
         let limit = self.gpu.device.limits().max_texture_dimension_2d;
         if wall_w == 0
             || wall_h == 0
