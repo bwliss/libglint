@@ -132,26 +132,13 @@ pub struct TextFieldSpec<'a> {
     pub caret_visible: bool,
 }
 
-/// Legacy-single-line advance estimate tuned to Google Sans Flex at UI sizes.
-///
-/// Kept identical to the shell's long-standing estimate so migrated fields do
-/// not shift their caret or selection positions.
+/// Measured advance width tuned to the shell's UI face (`Google Sans Flex`),
+/// shared by caret placement, selection highlights, and pointer hit testing.
 pub fn advance_width(text: &str, size: f32) -> f32 {
-    let mut width = 0.0;
-    for ch in text.chars() {
-        let factor = match ch {
-            ' ' => 0.28,
-            'i' | 'l' | 'I' | '!' | '.' | ',' | ':' | ';' | '|' | '\'' => 0.28,
-            'm' | 'w' | 'M' | 'W' => 0.82,
-            'f' | 't' | 'r' | 'j' => 0.36,
-            '°' => 0.36,
-            c if c.is_ascii_digit() => 0.62,
-            c if c.is_uppercase() => 0.67,
-            _ => 0.54,
-        };
-        width += factor;
+    if text.is_empty() || size <= 0.0 {
+        return 0.0;
     }
-    (width * size).max(0.0)
+    crate::desktop_widgets::text_width(text, size, 450).max(0.0)
 }
 
 /// Truncates `text` with an ellipsis so its estimated width fits `max_w`.

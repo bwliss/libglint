@@ -865,7 +865,7 @@ impl ComboBox {
             return;
         }
         let card = crate::widgets::menu_scaled_rect(layout.card, anchor, enter_scale);
-        let glass = glass_alpha.clamp(0.0, 1.0);
+        let glass = glass_alpha.clamp(0.95, 1.0);
         crate::widgets::shadow(
             scene,
             card,
@@ -905,7 +905,7 @@ impl ComboBox {
                 f32::from(theme.surface_container_low[0]) / 255.0,
                 f32::from(theme.surface_container_low[1]) / 255.0,
                 f32::from(theme.surface_container_low[2]) / 255.0,
-                glass * alpha,
+                glass.max(0.97) * alpha,
             ],
             border: [
                 f32::from(theme.primary[0]) / 255.0,

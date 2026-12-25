@@ -486,6 +486,13 @@ impl Scene {
         }
     }
 
+    /// Overrides the UV crop rectangle `[u0, v0, u1, v1]` of the last image.
+    pub fn crop_last_image(&mut self, crop: [f32; 4]) {
+        if let Some(image) = self.images.last_mut() {
+            image.crop = Some(crop);
+        }
+    }
+
     /// Centre-crops the most recently pushed image to its box aspect
     /// (`PreserveAspectCrop`): the sampled asset sub-rect matches the
     /// box's aspect, so the image fills the box without stretching.

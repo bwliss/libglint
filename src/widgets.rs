@@ -1093,6 +1093,25 @@ pub fn tooltip(
     let radius = (style.radius * scale).min(h * 0.5).max(0.0);
     // Background: palette colour nearest Lucid's anchor brown (never
     // the hardcoded tone); outline: very thin black at 15%.
+    let bg = theme.tooltip_anchor_color();
+    let luma = |c: [u8; 3]| (0.299 * c[0] as f32 + 0.587 * c[1] as f32 + 0.114 * c[2] as f32) / 255.0;
+    let bg_luma = luma(bg);
+    // In light themes `tooltip_anchor_color()` can pick a dark/mid role close
+    // to `on_surface_variant`, making detail text (e.g. "1 window") disappear.
+    let label_rgb = if (bg_luma - luma(theme.on_surface)).abs() >= 0.35 {
+        theme.on_surface
+    } else if bg_luma < 0.5 {
+        [245, 243, 240]
+    } else {
+        [24, 24, 28]
+    };
+    let detail_rgb = if (bg_luma - luma(theme.on_surface_variant)).abs() >= 0.28 {
+        theme.on_surface_variant
+    } else if bg_luma < 0.5 {
+        [212, 208, 204]
+    } else {
+        [68, 68, 76]
+    };
     scene.outlined_round_rect(
         rect.x,
         rect.y,
@@ -1100,7 +1119,7 @@ pub fn tooltip(
         rect.h,
         radius,
         1.0,
-        rgba(theme.tooltip_anchor_color(), alpha),
+        rgba(bg, alpha),
         rgba([0, 0, 0], style.border_alpha.min(1.0).max(0.0) * alpha),
     );
     scene.text_anchored(
@@ -1109,7 +1128,7 @@ pub fn tooltip(
         fitted_label,
         label_size,
         520,
-        rgba(theme.on_surface, alpha),
+        rgba(label_rgb, alpha),
         FontFamily::Sans,
         TextAnchor::Center,
     );
@@ -1120,7 +1139,7 @@ pub fn tooltip(
             detail_text,
             detail_size,
             420,
-            rgba(theme.on_surface_variant, alpha),
+            rgba(detail_rgb, alpha),
             FontFamily::Sans,
             TextAnchor::Center,
         );
