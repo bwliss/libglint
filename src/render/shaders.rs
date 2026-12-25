@@ -137,7 +137,15 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
     if (in.monochrome < 0.0) {
         let span = -in.monochrome;
         if (span <= 0.05) {
-            return textureSample(image_atlas, image_sampler, in.uv) * cover;
+            let col = textureSample(image_atlas, image_sampler, in.uv);
+            if (in.tint.b > 1.5) {
+                if (col.a > 0.0001) {
+                    let a = cover * in.alpha;
+                    return vec4<f32>(col.rgb / col.a * a, a);
+                }
+                return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+            }
+            return col * cover;
         }
         // Separable 25-tap Gaussian blur along tint.xy (falls back to vertical if unset).
         let dir = select(vec2<f32>(0.0, 1.0), normalize(in.tint.xy), dot(in.tint.xy, in.tint.xy) > 0.01);
@@ -179,10 +187,21 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
     let atlas_px = vec2<f32>(textureDimensions(image_atlas));
     let footprint = max(fwidth(in.uv.x) * atlas_px.x, fwidth(in.uv.y) * atlas_px.y);
     var texel = textureSample(image_atlas, image_sampler, in.uv);
-    if (footprint > 1.25) {
-        let k = clamp(footprint * 0.5, 1.0, 3.0);
-        let du = dpdx(in.uv) * (0.25 * k);
-        let dv = dpdy(in.uv) * (0.25 * k);
+    if (footprint > 2.5) {
+        let ddx = dpdx(in.uv);
+        let ddy = dpdy(in.uv);
+        var acc = vec4<f32>(0.0);
+        for (var j = 0; j < 4; j++) {
+            let fy = (f32(j) - 1.5) * 0.25;
+            for (var i = 0; i < 4; i++) {
+                let fx = (f32(i) - 1.5) * 0.25;
+                acc += textureSample(image_atlas, image_sampler, in.uv + ddx * fx + ddy * fy);
+            }
+        }
+        texel = acc * (1.0 / 16.0);
+    } else if (footprint > 1.25) {
+        let du = dpdx(in.uv) * 0.25;
+        let dv = dpdy(in.uv) * 0.25;
         texel = (textureSample(image_atlas, image_sampler, in.uv + du + dv)
             + textureSample(image_atlas, image_sampler, in.uv + du - dv)
             + textureSample(image_atlas, image_sampler, in.uv - du + dv)
@@ -197,6 +216,296 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
     let shaded_tint = in.tint.rgb * gray;
     let rgb = mix(original, shaded_tint, in.tint.a);
     return vec4<f32>(rgb * in.alpha * cover, a);
+}
+"#;
+
+pub(super) const CARD3D_WGSL: &str = r#"
+struct Viewport {
+    size: vec2<f32>,
+    _pad: vec2<f32>,
+};
+@group(0) @binding(0) var<uniform> viewport: Viewport;
+@group(1) @binding(0) var image_atlas: texture_2d<f32>;
+@group(1) @binding(1) var image_sampler: sampler;
+
+struct Card3dInstance {
+    @location(0) bounds: vec4<f32>,
+    @location(1) center_focal: vec4<f32>,
+    @location(2) cam_radius_border: vec4<f32>,
+    @location(3) right_halfw: vec4<f32>,
+    @location(4) down_halfh: vec4<f32>,
+    @location(5) normal_alpha: vec4<f32>,
+    @location(6) uv: vec4<f32>,
+    @location(7) fx: vec4<f32>,
+    @location(8) fx2: vec4<f32>,
+    @location(9) border_color: vec4<f32>,
+    @location(10) rim_shadowy: vec4<f32>,
+    @location(11) overlay: vec4<f32>,
+};
+
+struct Card3dOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) center_focal: vec4<f32>,
+    @location(1) @interpolate(flat) cam_radius_border: vec4<f32>,
+    @location(2) @interpolate(flat) right_halfw: vec4<f32>,
+    @location(3) @interpolate(flat) down_halfh: vec4<f32>,
+    @location(4) @interpolate(flat) normal_alpha: vec4<f32>,
+    @location(5) @interpolate(flat) uv: vec4<f32>,
+    @location(6) @interpolate(flat) fx: vec4<f32>,
+    @location(7) @interpolate(flat) fx2: vec4<f32>,
+    @location(8) @interpolate(flat) border_color: vec4<f32>,
+    @location(9) @interpolate(flat) rim_shadowy: vec4<f32>,
+    @location(10) @interpolate(flat) overlay: vec4<f32>,
+    @location(11) @interpolate(flat) bounds: vec4<f32>,
+};
+
+@vertex
+fn vs_card3d(@builtin(vertex_index) vi: u32, inst: Card3dInstance) -> Card3dOut {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
+    );
+    let c = corners[vi];
+    let p = inst.bounds.xy + c * inst.bounds.zw;
+    var out: Card3dOut;
+    out.pos = vec4<f32>(
+        p.x / viewport.size.x * 2.0 - 1.0,
+        1.0 - p.y / viewport.size.y * 2.0,
+        0.0,
+        1.0,
+    );
+    out.center_focal = inst.center_focal;
+    out.cam_radius_border = inst.cam_radius_border;
+    out.right_halfw = inst.right_halfw;
+    out.down_halfh = inst.down_halfh;
+    out.normal_alpha = inst.normal_alpha;
+    out.uv = inst.uv;
+    out.fx = inst.fx;
+    out.fx2 = inst.fx2;
+    out.border_color = inst.border_color;
+    out.rim_shadowy = inst.rim_shadowy;
+    out.overlay = inst.overlay;
+    out.bounds = inst.bounds;
+    return out;
+}
+
+fn card3d_sdf(local: vec2<f32>, half_size: vec2<f32>, radius: f32) -> f32 {
+    let r = min(radius, min(half_size.x, half_size.y));
+    let q = abs(local) - (half_size - vec2<f32>(r, r));
+    return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fn sample_card_blur(
+    uv_center: vec2<f32>,
+    uv_min: vec2<f32>,
+    uv_max: vec2<f32>,
+    blur_px: f32,
+    du: vec2<f32>,
+    dv: vec2<f32>,
+) -> vec4<f32> {
+    if (blur_px <= 0.15) {
+        let atlas_px = vec2<f32>(textureDimensions(image_atlas));
+        let footprint = max(length(du * atlas_px), length(dv * atlas_px));
+        if (footprint > 2.25) {
+            var acc = vec4<f32>(0.0);
+            for (var j = 0; j < 4; j++) {
+                let fy = (f32(j) - 1.5) * 0.25;
+                for (var i = 0; i < 4; i++) {
+                    let fx = (f32(i) - 1.5) * 0.25;
+                    let suv = clamp(uv_center + du * fx + dv * fy, uv_min, uv_max);
+                    acc += textureSampleLevel(image_atlas, image_sampler, suv, 0.0);
+                }
+            }
+            return acc * (1.0 / 16.0);
+        }
+        if (footprint > 1.25) {
+            let o1 = du * 0.25;
+            let o2 = dv * 0.25;
+            return (textureSampleLevel(image_atlas, image_sampler, clamp(uv_center + o1 + o2, uv_min, uv_max), 0.0)
+                + textureSampleLevel(image_atlas, image_sampler, clamp(uv_center + o1 - o2, uv_min, uv_max), 0.0)
+                + textureSampleLevel(image_atlas, image_sampler, clamp(uv_center - o1 + o2, uv_min, uv_max), 0.0)
+                + textureSampleLevel(image_atlas, image_sampler, clamp(uv_center - o1 - o2, uv_min, uv_max), 0.0)) * 0.25;
+        }
+        return textureSampleLevel(image_atlas, image_sampler, uv_center, 0.0);
+    }
+
+    let uv_span = max(uv_max - uv_min, vec2<f32>(0.0001));
+    let du_len = max(length(du), 0.00001);
+    let dv_len = max(length(dv), 0.00001);
+    let rx_uv = normalize(du) * (blur_px * du_len);
+    let ry_uv = normalize(dv) * (blur_px * dv_len);
+    let max_step = uv_span * 0.16;
+    let step_x = clamp(rx_uv, -max_step, max_step);
+    let step_y = clamp(ry_uv, -max_step, max_step);
+
+    // 29-tap Gaussian-weighted 3-ring disc eliminates diagonal moiré/ringing
+    // on blurred flanking cards without needing extra offscreen blur targets.
+    var acc = textureSampleLevel(image_atlas, image_sampler, uv_center, 0.0) * 1.35;
+    var weight_sum = 1.35;
+
+    let inner_r = 0.34;
+    let inner_w = 1.05;
+    for (var i = 0; i < 6; i++) {
+        let ang = f32(i) * 1.04719755 + 0.21;
+        let off = step_x * (cos(ang) * inner_r) + step_y * (sin(ang) * inner_r);
+        acc += textureSampleLevel(image_atlas, image_sampler, clamp(uv_center + off, uv_min, uv_max), 0.0) * inner_w;
+        weight_sum += inner_w;
+    }
+
+    let mid_r = 0.67;
+    let mid_w = 0.72;
+    for (var i = 0; i < 10; i++) {
+        let ang = f32(i) * 0.62831853 + 0.53;
+        let off = step_x * (cos(ang) * mid_r) + step_y * (sin(ang) * mid_r);
+        acc += textureSampleLevel(image_atlas, image_sampler, clamp(uv_center + off, uv_min, uv_max), 0.0) * mid_w;
+        weight_sum += mid_w;
+    }
+
+    let outer_w = 0.42;
+    for (var i = 0; i < 12; i++) {
+        let ang = f32(i) * 0.52359878 + 0.14;
+        let off = step_x * cos(ang) + step_y * sin(ang);
+        acc += textureSampleLevel(image_atlas, image_sampler, clamp(uv_center + off, uv_min, uv_max), 0.0) * outer_w;
+        weight_sum += outer_w;
+    }
+
+    return acc / weight_sum;
+}
+
+@fragment
+fn fs_card3d(in: Card3dOut) -> @location(0) vec4<f32> {
+    let center = in.center_focal.xyz;
+    let focal = max(in.center_focal.w, 1.0);
+    let cam_xy = in.cam_radius_border.xy;
+    let radius = in.cam_radius_border.z;
+    let border_w = in.cam_radius_border.w;
+    let right = in.right_halfw.xyz;
+    let half_size = vec2<f32>(max(in.right_halfw.w, 0.5), max(in.down_halfh.w, 0.5));
+    let down = in.down_halfh.xyz;
+    let normal = in.normal_alpha.xyz;
+    let card_alpha = in.normal_alpha.w;
+
+    let origin = vec3<f32>(cam_xy, -focal);
+    let ray = vec3<f32>(in.pos.x - cam_xy.x, in.pos.y - cam_xy.y, focal);
+    let denom = dot(ray, normal);
+    let valid_denom = abs(denom) > 0.0001;
+    let safe_denom = select(-0.0001, denom, valid_denom);
+    let t = dot(center - origin, normal) / safe_denom;
+    let hit = origin + ray * t;
+    let rel = hit - center;
+    let local = vec2<f32>(dot(rel, right), dot(rel, down));
+
+    let dist = card3d_sdf(local, half_size, radius);
+    let aa = max(fwidth(dist), 0.65);
+
+    let uv_norm = local / (half_size * 2.0) + vec2<f32>(0.5, 0.5);
+    let uv_raw = mix(in.uv.xy, in.uv.zw, uv_norm);
+    let uv_clamped = clamp(uv_raw, in.uv.xy, in.uv.zw);
+    let du = dpdx(uv_raw);
+    let dv = dpdy(uv_raw);
+
+    // Shadow plane behind and slightly below the card.
+    let shadow_alpha = in.fx2.z;
+    let shadow_blur = max(in.fx2.w, 0.0);
+    let shadow_off_y = in.rim_shadowy.w;
+    let sh_center = center + vec3<f32>(0.0, shadow_off_y, 16.0);
+    let sh_t = dot(sh_center - origin, normal) / safe_denom;
+    let sh_rel = (origin + ray * sh_t) - sh_center;
+    let sh_local = vec2<f32>(dot(sh_rel, right), dot(sh_rel, down));
+    let sh_dist = card3d_sdf(sh_local, half_size, radius);
+
+    if (!valid_denom || t <= 0.0) {
+        discard;
+    }
+
+    var sh_cov = 0.0;
+    if (shadow_alpha > 0.001 && shadow_blur > 0.01 && sh_t > 0.0) {
+        sh_cov = (1.0 - smoothstep(-shadow_blur * 0.25, shadow_blur * 1.15, sh_dist)) * shadow_alpha * card_alpha;
+    }
+    var out_rgb = vec3<f32>(0.0, 0.0, 0.0);
+    var out_a = sh_cov;
+
+    // Card interior mask.
+    let face_cov = 1.0 - smoothstep(-aa, aa, dist);
+    if (face_cov > 0.001) {
+        let texel = sample_card_blur(uv_clamped, in.uv.xy, in.uv.zw, in.fx.x, du, dv);
+        let base_a = max(texel.a, 0.0001);
+        var rgb = texel.rgb / base_a;
+
+        // Directional gradient dim: 0 at edge facing hero center, 1 at far edge.
+        let lu = clamp(local.x / half_size.x, -1.0, 1.0);
+        let lv = clamp(local.y / half_size.y, -1.0, 1.0);
+        let grad_dir = in.fx.w;
+        var g = 0.0;
+        if (grad_dir < -1.5) {
+            g = clamp((1.0 - lv) * 0.5, 0.0, 1.0);
+        } else if (grad_dir > 1.5) {
+            g = clamp((1.0 + lv) * 0.5, 0.0, 1.0);
+        } else if (grad_dir < -0.5) {
+            g = clamp((1.0 - lu) * 0.5, 0.0, 1.0);
+        } else if (grad_dir > 0.5) {
+            g = clamp((1.0 + lu) * 0.5, 0.0, 1.0);
+        }
+        let g_smooth = g * g * (3.0 - 2.0 * g);
+
+        // Mild atmospheric desaturation toward far edge.
+        let luma = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+        let desat_amt = clamp(in.fx2.x * (0.28 + 0.72 * g_smooth), 0.0, 0.85);
+        rgb = mix(rgb, vec3<f32>(luma), desat_amt);
+
+        // Smooth directional darken + subtle cinematic edge vignette.
+        let vig = smoothstep(0.55, 1.45, length(vec2<f32>(lu, lv * 0.92)));
+        let dim = clamp(mix(in.fx.y, in.fx.z, g_smooth) + vig * 0.12 * clamp(abs(grad_dir), 0.25, 1.0), 0.0, 0.92);
+        rgb *= (1.0 - dim);
+
+        // Subtle glass catchlight and directional rim glow facing hero center.
+        let sheen = in.fx2.y;
+        if (sheen > 0.001) {
+            let rim_band = 1.0 - smoothstep(0.0, 2.8, abs(dist + 0.8));
+            let near_weight = mix(0.18, 1.0, 1.0 - g_smooth);
+            let top_catch = clamp(1.0 - (lv + 1.0) * 0.5, 0.0, 1.0);
+            let glass = (1.0 - g_smooth) * (0.25 + 0.75 * top_catch) * sheen * 0.11;
+            rgb += in.rim_shadowy.rgb * (glass + rim_band * near_weight * sheen * 0.36);
+        }
+
+        // Optional hover/press overlay inside card perspective.
+        let ov_a = in.overlay.a;
+        if (ov_a > 0.001) {
+            rgb = mix(rgb, in.overlay.rgb, ov_a);
+        }
+
+        let src_a = clamp(texel.a * face_cov * card_alpha, 0.0, 1.0);
+        let src_premul = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * src_a;
+        out_rgb = src_premul + out_rgb * (1.0 - src_a);
+        out_a = src_a + out_a * (1.0 - src_a);
+    }
+
+    // Analytical perspective-correct border ring.
+    if (border_w > 0.01 && in.border_color.a > 0.001) {
+        let half_bw = border_w * 0.5;
+        let ring = 1.0 - smoothstep(half_bw - aa * 0.65, half_bw + aa * 0.65, abs(dist + half_bw * 0.35));
+        let ba = clamp(ring * in.border_color.a * card_alpha, 0.0, 1.0);
+        let b_premul = in.border_color.rgb * ba;
+        out_rgb = b_premul + out_rgb * (1.0 - ba);
+        out_a = ba + out_a * (1.0 - ba);
+    }
+
+    // Smooth alpha fade right at the clipped outer edge for vertical flanking
+    // wings so cards melt seamlessly into the translucent backdrop.
+    let grad_dir_fade = in.fx.w;
+    if (abs(grad_dir_fade) > 1.5) {
+        let fade_span = max(min(in.bounds.w * 0.65, 140.0), 32.0);
+        let top_fade = smoothstep(0.0, fade_span, in.pos.y - in.bounds.y);
+        let bot_fade = smoothstep(0.0, fade_span, (in.bounds.y + in.bounds.w) - in.pos.y);
+        let edge_fade = select(top_fade, bot_fade, grad_dir_fade > 1.5);
+        out_rgb *= edge_fade;
+        out_a *= edge_fade;
+    }
+
+    if (out_a <= 0.0005) {
+        discard;
+    }
+    return vec4<f32>(out_rgb, out_a);
 }
 "#;
 

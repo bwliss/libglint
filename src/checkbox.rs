@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Unknown
+// SPDX-License-Identifier: Apache-2.0
 //! Native Material 3 Expressive checkbox widget with organic outlined-to-fill
 //! shape morphing, press squash-and-bounce, ripple halo, and GPU SDF
 //! stroke-drawn checkmark.

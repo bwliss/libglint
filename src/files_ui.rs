@@ -720,72 +720,94 @@ pub fn paint_sidebar(
         }
         y += heading_h;
         if section.revealed {
-            if section.rows.is_empty() {
-                let hint_rect = Rect::new(pill_x, y, pill_w, dp(26.0));
-                if hint_rect.y >= clip_top && hint_rect.bottom() <= clip_bottom {
-                    let size = style.body_small;
-                    let shown = fit_text(
-                        section.empty_text,
-                        size.0,
-                        size.1,
-                        (hint_rect.w - dp(24.0)).max(1.0),
-                    );
-                    scene.text(
-                        hint_rect.x + dp(18.0),
-                        text_vcenter(hint_rect.y + dp(13.0), size.0),
-                        shown,
-                        size.0,
-                        size.1,
-                        with_a(style.dim(), 0.6),
-                        FontFamily::Sans,
-                    );
-                }
-            } else {
-                let mut row_y = y;
-                for row in section.rows {
-                    let rect = Rect::new(pill_x, row_y, pill_w, row_h);
-                    if rect.y >= clip_top - 0.01 && rect.bottom() <= clip_bottom + 0.01 {
-                        layout.rows.push((row.id, rect));
-                        let radius = row_h * 0.5;
-                        if row.drop_target {
-                            scene.outlined_round_rect(
-                                rect.x,
-                                rect.y + dp(1.0),
-                                rect.w,
-                                rect.h - dp(2.0),
-                                radius,
-                                dp(2.0),
-                                with_a(style.accent(), 0.16),
-                                style.accent(),
-                            );
-                        }
-                        let fg = mix(style.dim(), style.on_accent_container(), row.lit);
-                        let mut nav_style = nav_style_base;
-                        nav_style.row_h = row_h;
-                        nav_style.radius = radius;
-                        nav_style.icon_size = dp(22.0);
-                        nav_style.font_size = style.title_small.0;
-                        nav_style.weight = style.title_small.1 as f32;
-                        nav_style.selected_weight = style.title_small.1 as f32;
-                        nav_style.selected_fill = [0.0; 4];
-                        nav_style.selected_ink = fg;
-                        nav_style.idle_ink = fg;
-                        nav_style.state_tint = style.ink();
-                        nav_style.icon_inset = dp(14.0);
-                        nav_style.icon_gap = dp(14.0);
-                        let item = NavItem {
-                            label: row.label,
-                            icon: row.icon,
-                            badge: None,
-                            selected: false,
-                            filled: true,
-                        };
-                        let hover_t = row.hover.clamp(0.0, 1.0);
-                        paint_nav_item_progress(
-                            scene, rect, &item, 1.0, hover_t, row.press, &nav_style,
+            let open_t = section.open_t.clamp(0.0, 1.0);
+            let body_top = y;
+            let body_bottom = (y + section.body_h).min(clip_bottom);
+            let visible_top = body_top.max(clip_top);
+            let slide_y = (1.0 - open_t) * -dp(8.0);
+            if body_bottom > visible_top && open_t > 0.01 {
+                if section.rows.is_empty() {
+                    let hint_rect = Rect::new(pill_x, y + slide_y, pill_w, dp(26.0));
+                    if hint_rect.y >= visible_top - 0.5 && hint_rect.bottom() <= body_bottom + 0.5 {
+                        let size = style.body_small;
+                        let shown = fit_text(
+                            section.empty_text,
+                            size.0,
+                            size.1,
+                            (hint_rect.w - dp(24.0)).max(1.0),
+                        );
+                        scene.text(
+                            hint_rect.x + dp(18.0),
+                            text_vcenter(hint_rect.y + dp(13.0), size.0),
+                            shown,
+                            size.0,
+                            size.1,
+                            with_a(style.dim(), 0.6 * open_t),
+                            FontFamily::Sans,
                         );
                     }
-                    row_y += row_h;
+                } else {
+                    let mut row_y = y + slide_y;
+                    for row in section.rows {
+                        let rect = Rect::new(pill_x, row_y, pill_w, row_h);
+                        let vis_y = rect.y.max(visible_top);
+                        let vis_b = rect.bottom().min(body_bottom);
+                        if vis_b > vis_y {
+                            let clip_frac = ((vis_b - vis_y) / row_h.max(1.0)).clamp(0.0, 1.0);
+                            let row_alpha = open_t * clip_frac;
+                            if open_t > 0.35 && vis_b - vis_y >= row_h * 0.4 {
+                                layout.rows.push((row.id, rect));
+                            }
+                            let radius = row_h * 0.5;
+                            if row.drop_target && vis_b - vis_y >= row_h * 0.5 {
+                                scene.outlined_round_rect(
+                                    rect.x,
+                                    vis_y + dp(1.0),
+                                    rect.w,
+                                    (vis_b - vis_y - dp(2.0)).max(1.0),
+                                    radius.min((vis_b - vis_y) * 0.5),
+                                    dp(2.0),
+                                    with_a(style.accent(), 0.16 * row_alpha),
+                                    with_a(style.accent(), row_alpha),
+                                );
+                            }
+                            let fg = with_a(
+                                mix(style.dim(), style.on_accent_container(), row.lit),
+                                row_alpha,
+                            );
+                            let mut nav_style = nav_style_base;
+                            nav_style.row_h = row_h;
+                            nav_style.radius = radius;
+                            nav_style.icon_size = dp(22.0);
+                            nav_style.font_size = style.title_small.0;
+                            nav_style.weight = style.title_small.1 as f32;
+                            nav_style.selected_weight = style.title_small.1 as f32;
+                            nav_style.selected_fill = [0.0; 4];
+                            nav_style.selected_ink = fg;
+                            nav_style.idle_ink = fg;
+                            nav_style.state_tint = with_a(style.ink(), row_alpha);
+                            nav_style.icon_inset = dp(14.0);
+                            nav_style.icon_gap = dp(14.0);
+                            let item = NavItem {
+                                label: row.label,
+                                icon: row.icon,
+                                badge: None,
+                                selected: false,
+                                filled: true,
+                            };
+                            let hover_t = row.hover.clamp(0.0, 1.0) * row_alpha;
+                            paint_nav_item_progress(
+                                scene,
+                                rect,
+                                &item,
+                                1.0,
+                                hover_t,
+                                row.press * row_alpha,
+                                &nav_style,
+                            );
+                        }
+                        row_y += row_h;
+                    }
                 }
             }
         }
@@ -938,6 +960,31 @@ pub struct FileViewLayout {
     pub row_h: f32,
     /// Scrollbar metrics.
     pub scrollbar: Option<ScrollbarMetrics>,
+}
+
+fn scroll_edge_fade(
+    y: f32,
+    view_top: f32,
+    view_bottom: f32,
+    scroll_y: f32,
+    max_scroll: f32,
+    fade_span: f32,
+) -> f32 {
+    let smooth = |v: f32| {
+        let t = v.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let top_fade = if scroll_y > 0.5 {
+        smooth((y - view_top) / fade_span)
+    } else {
+        1.0
+    };
+    let bot_fade = if max_scroll - scroll_y > 0.5 {
+        smooth((view_bottom - y) / fade_span)
+    } else {
+        1.0
+    };
+    top_fade.min(bot_fade)
 }
 
 /// Paints the file list (column headers + rows) and returns its layout.
@@ -1097,6 +1144,11 @@ pub fn paint_file_list(
     let max_scroll = (content_h - view_h).max(0.0);
     layout.max_scroll = max_scroll;
     let scroll_y = input.scroll_y.clamp(0.0, max_scroll);
+    let view_bottom = view_top + view_h;
+    let fade_span = (row_h * 1.15).min(view_h * 0.28).max(16.0);
+    let fade_at = |y: f32| {
+        scroll_edge_fade(y, view_top, view_bottom, scroll_y, max_scroll, fade_span)
+    };
     for (slot, item) in input.items.iter().enumerate() {
         let row = Rect::new(
             pane.x + dp(10.0) + input.push_x,
@@ -1104,10 +1156,16 @@ pub fn paint_file_list(
             (pane.w - dp(20.0)).max(0.0),
             row_h,
         );
-        if row.y < view_top - 0.01 || row.bottom() > view_top + view_h + 0.01 {
+        if row.bottom() <= view_top + 0.5 || row.y >= view_bottom - 0.5 {
             continue;
         }
-        layout.items.push((item.id, row));
+        let edge_fade = fade_at(row.cy());
+        if edge_fade <= 0.01 {
+            continue;
+        }
+        if edge_fade > 0.15 {
+            layout.items.push((item.id, row));
+        }
         let plate = Rect::new(
             row.x + dp(2.0),
             row.y + dp(1.0),
@@ -1124,45 +1182,77 @@ pub fn paint_file_list(
         ];
         let plate_h = plate.h * (0.97 + 0.03 * item.sel_t);
         let plate_y = plate.cy() - plate_h * 0.5;
-        if item.sel_t > 0.01 {
-            scene.round_rect_radii(
-                plate.x,
-                plate_y,
-                plate.w,
-                plate_h,
-                radii,
-                with_a(
-                    style.accent_container(),
-                    0.96 * item.sel_t * input.view_fade,
-                ),
+        let vis_y = plate_y.max(view_top);
+        let vis_b = (plate_y + plate_h).min(view_bottom);
+        let vis_h = (vis_b - vis_y).max(0.0);
+        let top_a = fade_at(vis_y);
+        let mid_a = fade_at(vis_y + vis_h * 0.5);
+        let bot_a = fade_at(vis_b);
+        let use_grad = top_a < 0.999 || mid_a < 0.999 || bot_a < 0.999;
+        if item.sel_t > 0.01 && vis_h > 0.5 {
+            let sel_col = with_a(
+                style.accent_container(),
+                0.96 * item.sel_t * input.view_fade,
             );
+            if use_grad {
+                let vis_radii = radii.map(|r| r.min(vis_h * 0.5));
+                scene.vertical_fade_rect(
+                    plate.x,
+                    vis_y,
+                    plate.w,
+                    vis_h,
+                    vis_radii,
+                    sel_col,
+                    top_a,
+                    mid_a,
+                    bot_a,
+                );
+            } else {
+                scene.round_rect_radii(plate.x, plate_y, plate.w, plate_h, radii, sel_col);
+            }
         }
-        if item.drop_target {
+        if item.drop_target && vis_h > 1.0 {
             scene.outlined_round_rect_radii(
                 plate.x,
-                plate_y,
+                vis_y,
                 plate.w,
-                plate_h,
+                vis_h,
                 radii,
                 dp(2.0),
-                with_a(style.accent(), 0.16),
-                style.accent(),
+                with_a(style.accent(), 0.16 * edge_fade),
+                with_a(style.accent(), edge_fade),
             );
         }
         let hover_t = item.hover.clamp(0.0, 1.0);
         let press_t = item.press.clamp(0.0, 1.0);
         let hover_a = 0.07 * hover_t * (1.0 - item.sel_t.clamp(0.0, 1.0)) * input.view_fade;
         let press_a = 0.12 * press_t * input.view_fade;
-        if hover_a.max(press_a) > 0.0005 {
+        if hover_a.max(press_a) > 0.0005 && vis_h > 0.5 {
             let tint = if press_a >= hover_a {
                 style.accent()
             } else {
                 style.ink()
             };
             let a = hover_a.max(press_a);
-            scene.round_rect_radii(plate.x, plate_y, plate.w, plate_h, radii, with_a(tint, a));
+            if use_grad {
+                let vis_radii = radii.map(|r| r.min(vis_h * 0.5));
+                scene.vertical_fade_rect(
+                    plate.x,
+                    vis_y,
+                    plate.w,
+                    vis_h,
+                    vis_radii,
+                    with_a(tint, a),
+                    top_a,
+                    mid_a,
+                    bot_a,
+                );
+            } else {
+                scene.round_rect_radii(plate.x, plate_y, plate.w, plate_h, radii, with_a(tint, a));
+            }
         }
         let content_alpha = input.view_fade
+            * edge_fade
             * if item.cut { 0.5 } else { 1.0 }
             * if item.hidden { 0.64 } else { 1.0 };
         let selected_color = mix(style.ink(), style.on_accent_container(), item.sel_t);
@@ -1174,7 +1264,7 @@ pub fn paint_file_list(
         let glyph_x = inner_x + dp(18.0) + input.push_x;
         let list_icon_size =
             crate::navigation::hover_grown_icon_size(dp(21.0), item.hover, item.press);
-        if let Some(asset) = item.preview_path.and_then(|path| thumbnails.request(path)) {
+        if let Some(asset) = item.preview_path.and_then(|path| thumbnails.request_small(path)) {
             crate::thumbnails::paint_preview(
                 scene,
                 asset,
@@ -1344,6 +1434,11 @@ pub fn paint_file_grid(
     layout.cell_w = cell_w;
     layout.cell_h = cell_h;
     let scroll_y = input.scroll_y.clamp(0.0, max_scroll);
+    let view_bottom = view.bottom();
+    let fade_span = (cell_h * 0.65).min(view.h * 0.25).max(24.0);
+    let fade_at = |y: f32| {
+        scroll_edge_fade(y, view.y, view_bottom, scroll_y, max_scroll, fade_span)
+    };
     for (slot, item) in input.items.iter().enumerate() {
         let col = slot % cols;
         let row = slot / cols;
@@ -1353,60 +1448,91 @@ pub fn paint_file_grid(
             cell_w,
             cell_h,
         );
-        if cell.y < view.y - 0.01 || cell.bottom() > view.y + view.h + 0.01 {
+        if cell.bottom() <= view.y + 0.5 || cell.y >= view_bottom - 0.5 {
             continue;
         }
-        layout.items.push((item.id, cell));
+        let edge_fade = fade_at(cell.cy());
+        if edge_fade <= 0.01 {
+            continue;
+        }
+        if edge_fade > 0.15 {
+            layout.items.push((item.id, cell));
+        }
         let card = Rect::new(
             cell.x + dp(4.0),
             cell.y + dp(3.0),
             (cell.w - dp(8.0)).max(0.0),
             (cell.h - dp(6.0)).max(0.0),
         );
-        scene.round_rect(
-            card.x,
-            card.y,
-            card.w,
-            card.h,
-            style.rad(18.0),
-            with_a(
+        let vis_y = card.y.max(view.y);
+        let vis_b = card.bottom().min(view_bottom);
+        let vis_h = (vis_b - vis_y).max(0.0);
+        let top_a = fade_at(vis_y);
+        let mid_a = fade_at(vis_y + vis_h * 0.5);
+        let bot_a = fade_at(vis_b);
+        let use_grad = top_a < 0.999 || mid_a < 0.999 || bot_a < 0.999;
+        let card_r = style.rad(18.0).min(vis_h * 0.5);
+        if item.sel_t > 0.005 && vis_h > 0.5 {
+            let sel_col = with_a(
                 style.accent_container(),
                 0.95 * item.sel_t * input.view_fade,
-            ),
-        );
-        if item.drop_target {
+            );
+            if use_grad {
+                scene.vertical_fade_rect(
+                    card.x, vis_y, card.w, vis_h, [card_r; 4], sel_col, top_a, mid_a, bot_a,
+                );
+            } else {
+                scene.round_rect(card.x, card.y, card.w, card.h, style.rad(18.0), sel_col);
+            }
+        }
+        if item.drop_target && vis_h > 1.0 {
             scene.outlined_round_rect(
                 card.x,
-                card.y,
+                vis_y,
                 card.w,
-                card.h,
-                style.rad(18.0),
+                vis_h,
+                card_r,
                 dp(2.0),
-                with_a(style.accent(), 0.18),
-                style.accent(),
+                with_a(style.accent(), 0.18 * edge_fade),
+                with_a(style.accent(), edge_fade),
             );
         }
         let hover_t = item.hover.clamp(0.0, 1.0);
         let press_t = item.press.clamp(0.0, 1.0);
         let hover_a = 0.08 * hover_t * (1.0 - item.sel_t.clamp(0.0, 1.0)) * input.view_fade;
         let press_a = 0.12 * press_t * input.view_fade;
-        if hover_a.max(press_a) > 0.0005 {
+        if hover_a.max(press_a) > 0.0005 && vis_h > 0.5 {
             let tint = if press_a >= hover_a {
                 style.accent()
             } else {
                 style.ink()
             };
             let a = hover_a.max(press_a);
-            scene.round_rect(
-                card.x,
-                card.y,
-                card.w,
-                card.h,
-                style.rad(18.0),
-                with_a(tint, a),
-            );
+            if use_grad {
+                scene.vertical_fade_rect(
+                    card.x,
+                    vis_y,
+                    card.w,
+                    vis_h,
+                    [card_r; 4],
+                    with_a(tint, a),
+                    top_a,
+                    mid_a,
+                    bot_a,
+                );
+            } else {
+                scene.round_rect(
+                    card.x,
+                    card.y,
+                    card.w,
+                    card.h,
+                    style.rad(18.0),
+                    with_a(tint, a),
+                );
+            }
         }
         let content_alpha = input.view_fade
+            * edge_fade
             * if item.cut { 0.5 } else { 1.0 }
             * if item.hidden { 0.64 } else { 1.0 };
         let glyph_box = crate::navigation::quantize_icon_size(

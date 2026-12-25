@@ -73,71 +73,67 @@ impl Renderer {
     /// Returns the per-pass span; the final vertical pass in the
     /// composite shader must use the same span. Final vertical pass
     /// runs in the composite shader, sampling `h_view`.
-    fn blur_foreground_passes(
-        &mut self,
-        layer: &BlurLayer,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-        phys_radius: f32,
-    ) -> Result<f32, RenderError> {
-        let rounds = if phys_radius > 56.0 {
-            3
-        } else if phys_radius > 10.0 {
-            2
-        } else {
+    /// Downsample factor for foreground blur intermediates. Cuts both fill
+    /// rate and blur-texture VRAM by 4x (half-res) or 16x (quarter-res) while
+    /// keeping the composite clip edge at native resolution.
+    fn blur_downsample(dimensions: (u32, u32), phys_radius: f32) -> u32 {
+        if dimensions.0 < 32 || dimensions.1 < 32 || phys_radius <= 12.0 {
             1
-        };
-        let pass_span = phys_radius / (rounds as f32).sqrt();
-        let pass_frame = |dir: [f32; 4]| FrameData {
-            images: vec![ImageInstance {
-                rect: [0., 0., width as f32, height as f32],
-                uv: [0., 0., 1., 1.],
-                alpha: 1.,
-                radius: 0.,
-                monochrome: -pass_span,
-                tint: dir,
-                cutout_rect: [0.0; 4],
-                cutout_radius: 0.0,
-                rotation: 0.0,
-            }],
-            ..FrameData::default()
-        };
-        // Horizontal: raw -> h.
-        self.gpu.render_frame(
-            &pass_frame([1., 0., 0., 0.]),
-            &layer.h_view,
-            [0.; 4],
+        } else if phys_radius > 48.0 {
+            4
+        } else {
+            2
+        }
+    }
+
+    fn prepare_blur_layer<'a>(
+        blur_slot: &'a mut Option<BlurLayer>,
+        gpu: &mut Gpu,
+        fonts: Option<&mut Fonts>,
+        geometry: &EffectsGeometry,
+        content: &Scene,
+        radius: f32,
+        scale: f32,
+        dimensions: (u32, u32),
+        format: wgpu::TextureFormat,
+        linear: bool,
+    ) -> Result<(&'a wgpu::BindGroup, f32), RenderError> {
+        let phys_radius = (radius * scale).max(0.0);
+        let div = Self::blur_downsample(dimensions, phys_radius);
+        let blur_dims = ((dimensions.0 / div).max(1), (dimensions.1 / div).max(1));
+        let blur_scale = scale / div as f32;
+        let needs_alloc = blur_slot
+            .as_ref()
+            .is_none_or(|l| l.width != blur_dims.0 || l.height != blur_dims.1 || l.format != format);
+        if needs_alloc {
+            *blur_slot = Some(gpu.blur_layer(blur_dims, format));
+        }
+        let layer = blur_slot.as_ref().expect("blur layer initialized");
+        let frame = gpu.prepare_frame(fonts, content, geometry, blur_scale, blur_dims, linear)?;
+        gpu.render_frame(
+            &frame,
+            &layer.raw_view,
+            blur_clear(content, linear),
             format,
             None,
-            Some(&layer.raw_binding),
+            None,
             None,
             false,
         )?;
-        for _ in 1..rounds {
-            // Vertical: h -> raw, then horizontal again: raw -> h.
-            self.gpu.render_frame(
-                &pass_frame([0., 1., 0., 0.]),
-                &layer.raw_view,
-                [0.; 4],
-                format,
-                None,
-                Some(&layer.h_binding),
-                None,
-                false,
-            )?;
-            self.gpu.render_frame(
-                &pass_frame([1., 0., 0., 0.]),
-                &layer.h_view,
-                [0.; 4],
-                format,
-                None,
-                Some(&layer.raw_binding),
-                None,
-                false,
-            )?;
+        let scaled_radius = phys_radius / div as f32;
+        if scaled_radius > 0.05 {
+            let rounds = if scaled_radius > 40.0 {
+                3
+            } else if scaled_radius > 14.0 {
+                2
+            } else {
+                1
+            };
+            gpu.blur_passes_batched(layer, scaled_radius, rounds)?;
         }
-        Ok(pass_span)
+        // Final blurred result resides in `raw_view` after paired H/V passes.
+        // Composite uses monochrome = -0.01 for the single bilinear tap fast path.
+        Ok((&layer.raw_binding, 0.01))
     }
 
     fn with_geometry(geometry: EffectsGeometry) -> Result<Self, RenderError> {
@@ -387,6 +383,7 @@ impl Renderer {
                 .shape_vertices
                 .splice(0..0, flat.shape_vertices.drain(..));
             frame.images.splice(0..0, flat.images.drain(..));
+            frame.card3ds.splice(0..0, flat.card3ds.drain(..));
             frame.marks.splice(0..0, flat.marks.drain(..));
             frame
                 .compact_marks
@@ -849,40 +846,19 @@ impl Renderer {
         let dimensions = (target.config.width, target.config.height);
         let mut blurred = None;
         if let Some((content, radius, clip, frost)) = &scene.foreground_blur {
-            let layer = target
-                .blur
-                .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
-            let frame = self.gpu.prepare_frame(
+            let (binding, composite_span) = Self::prepare_blur_layer(
+                &mut target.blur,
+                &mut self.gpu,
                 self.fonts.as_mut(),
-                content,
                 &self.geometry,
+                content,
+                *radius,
                 scale,
                 dimensions,
+                target.config.format,
                 linear,
             )?;
-            self.gpu.render_frame(
-                &frame,
-                &layer.raw_view,
-                blur_clear(content, linear),
-                target.config.format,
-                None,
-                None,
-                None,
-                false,
-            )?;
-            let phys_radius = (radius * scale).max(0.0);
-            if phys_radius > 0.05 {
-                let _pass_span = self.blur_foreground_passes(
-                    layer,
-                    target.config.width,
-                    target.config.height,
-                    target.config.format,
-                    phys_radius,
-                )?;
-                blurred = Some((&layer.h_binding, _pass_span, *clip, *frost));
-            } else {
-                blurred = Some((&layer.raw_binding, 0.0, *clip, *frost));
-            }
+            blurred = Some((binding, composite_span, *clip, *frost));
         }
         let mut frame = self.gpu.prepare_frame(
             self.fonts.as_mut(),
@@ -1054,40 +1030,19 @@ impl Renderer {
         let mut blurred = None;
         let base = scenes[0];
         if let Some((content, radius, clip, frost)) = &base.foreground_blur {
-            let layer = target
-                .blur
-                .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
-            let frame = self.gpu.prepare_frame(
+            let (binding, composite_span) = Self::prepare_blur_layer(
+                &mut target.blur,
+                &mut self.gpu,
                 self.fonts.as_mut(),
-                content,
                 &self.geometry,
+                content,
+                *radius,
                 scale,
                 dimensions,
+                target.config.format,
                 linear,
             )?;
-            self.gpu.render_frame(
-                &frame,
-                &layer.raw_view,
-                blur_clear(content, linear),
-                target.config.format,
-                None,
-                None,
-                None,
-                false,
-            )?;
-            let phys_radius = (radius * scale).max(0.0);
-            if phys_radius > 0.05 {
-                let _pass_span = self.blur_foreground_passes(
-                    layer,
-                    target.config.width,
-                    target.config.height,
-                    target.config.format,
-                    phys_radius,
-                )?;
-                blurred = Some((&layer.h_binding, _pass_span, *clip, *frost));
-            } else {
-                blurred = Some((&layer.raw_binding, 0.0, *clip, *frost));
-            }
+            blurred = Some((binding, composite_span, *clip, *frost));
         }
         let mut frame = self.gpu.prepare_frame(
             self.fonts.as_mut(),
@@ -1177,40 +1132,19 @@ impl Renderer {
         for scene in &scenes[1..] {
             let mut layer_blurred = None;
             if let Some((content, radius, clip, frost)) = &scene.foreground_blur {
-                let layer = target
-                    .blur
-                    .get_or_insert_with(|| self.gpu.blur_layer(dimensions, target.config.format));
-                let prep = self.gpu.prepare_frame(
+                let (binding, composite_span) = Self::prepare_blur_layer(
+                    &mut target.blur,
+                    &mut self.gpu,
                     self.fonts.as_mut(),
-                    content,
                     &self.geometry,
+                    content,
+                    *radius,
                     scale,
                     dimensions,
+                    target.config.format,
                     linear,
                 )?;
-                self.gpu.render_frame(
-                    &prep,
-                    &layer.raw_view,
-                    blur_clear(content, linear),
-                    target.config.format,
-                    None,
-                    None,
-                    None,
-                    false,
-                )?;
-                let phys_radius = (radius * scale).max(0.0);
-                if phys_radius > 0.05 {
-                    let pass_span = self.blur_foreground_passes(
-                        layer,
-                        target.config.width,
-                        target.config.height,
-                        target.config.format,
-                        phys_radius,
-                    )?;
-                    layer_blurred = Some((&layer.h_binding, pass_span, *clip, *frost));
-                } else {
-                    layer_blurred = Some((&layer.raw_binding, 0.0, *clip, *frost));
-                }
+                layer_blurred = Some((binding, composite_span, *clip, *frost));
             }
             let mut frame = self.gpu.prepare_frame(
                 self.fonts.as_mut(),

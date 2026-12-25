@@ -13,7 +13,7 @@ use crate::loader::{Error as LoaderError, Library};
 use crate::CornerRadius;
 
 /// Default installed shared-library path.
-pub const DEFAULT_LIBRARY: &str = "/usr/local/lib/libglint.so";
+pub const DEFAULT_LIBRARY: &str = "/usr/local/lib/bwliss/libglint.so";
 /// Environment variable naming an explicit absolute shared library path.
 pub const LIBRARY_ENV: &str = "BWLISS_GLINT_LIBRARY";
 

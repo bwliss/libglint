@@ -16,7 +16,7 @@ const MAX_RETAINED_OUTPUT_BYTES: u64 = 256 * 1024 * 1024;
 /// every window/layer, and successive calls in a single present often carry
 /// different capture sizes; without spares each size change reallocated the
 /// full chain (and dropped the pooled outputs with it).
-const MAX_SPARE_CHAINS: usize = 4;
+const MAX_SPARE_CHAINS: usize = 12;
 
 /// Evict the oldest cache entries until the new allocation fits. Driver padding
 /// counts toward the byte budget; an oversized output remains usable but is not

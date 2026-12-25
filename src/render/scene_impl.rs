@@ -22,6 +22,15 @@ impl Scene {
         for image in &mut self.images {
             image.y = height - image.y - image.h;
         }
+        for card in &mut self.card3ds {
+            card.center[1] = height - card.center[1];
+            card.camera[1] = height - card.camera[1];
+            card.rot_x = -card.rot_x;
+            card.shadow_offset_y = -card.shadow_offset_y;
+            if let Some(clip) = &mut card.clip {
+                clip[1] = height - clip[1] - clip[3];
+            }
+        }
         for mark in &mut self.marks {
             mark.y = height - mark.y - mark.size;
         }
@@ -110,6 +119,7 @@ impl Scene {
             rects: Vec::new(),
             shapes: Vec::new(),
             images: Vec::new(),
+            card3ds: Vec::new(),
             marks: Vec::new(),
             compact_marks: Vec::new(),
             texts: Vec::new(),
@@ -411,6 +421,20 @@ impl Scene {
             border: Some((border_width, border_color)),
             rotation: 0.0,
         })
+    }
+
+    /// Adds a perspective-projected 3D card drawn in exact painter order.
+    pub fn card3d(&mut self, item: Card3dItem) -> &mut Self {
+        if item.alpha.is_finite()
+            && item.alpha > 0.0
+            && item.size[0].is_finite()
+            && item.size[1].is_finite()
+            && item.size[0] > 0.5
+            && item.size[1] > 0.5
+        {
+            self.card3ds.push(item);
+        }
+        self
     }
 
     /// Draws a cached native icon into `(x, y, w, h)` with `alpha` in `0..=1`.
@@ -1371,6 +1395,22 @@ impl Scene {
                 });
             }
         }
+        for card in &other.card3ds {
+            let a = (card.alpha * alpha).clamp(0.0, 1.0);
+            if a > 0.0 {
+                let mut moved = card.clone();
+                moved.center[0] += offset.0;
+                moved.center[1] += offset.1;
+                moved.camera[0] += offset.0;
+                moved.camera[1] += offset.1;
+                moved.alpha = a;
+                if let Some(clip) = &mut moved.clip {
+                    clip[0] += offset.0;
+                    clip[1] += offset.1;
+                }
+                self.card3ds.push(moved);
+            }
+        }
         for mark in &other.marks {
             let a = mark.alpha * alpha;
             if a > 0.0 {
@@ -1523,6 +1563,26 @@ impl Scene {
                         [cx * scale, cy * scale, hw * scale, hh * scale, r * scale]
                     }),
                 });
+            }
+        }
+        for card in &other.card3ds {
+            let a = (card.alpha * alpha).clamp(0.0, 1.0);
+            if a > 0.0 {
+                let mut scaled = card.clone();
+                scaled.center = [tx(card.center[0]), ty(card.center[1]), card.center[2] * scale];
+                scaled.size = [card.size[0] * scale, card.size[1] * scale];
+                scaled.camera = [tx(card.camera[0]), ty(card.camera[1])];
+                scaled.focal *= scale;
+                scaled.radius *= scale;
+                scaled.blur *= scale;
+                scaled.shadow_blur *= scale;
+                scaled.shadow_offset_y *= scale;
+                scaled.border_width *= scale;
+                scaled.alpha = a;
+                scaled.clip = card
+                    .clip
+                    .map(|[cx, cy, cw, ch]| [tx(cx), ty(cy), cw * scale, ch * scale]);
+                self.card3ds.push(scaled);
             }
         }
         for mark in &other.marks {

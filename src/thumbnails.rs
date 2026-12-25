@@ -8,6 +8,7 @@ use std::sync::{mpsc, Arc};
 use std::time::SystemTime;
 
 const EDGE: u32 = 160;
+const LIST_EDGE: u32 = 48;
 const CACHE_ENTRIES: usize = 192;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -17,7 +18,13 @@ struct Source {
     len: u64,
 }
 
-type Preview = (Source, Option<Arc<IconAsset>>);
+#[derive(Clone)]
+struct CachedPreview {
+    grid: Arc<IconAsset>,
+    list: Arc<IconAsset>,
+}
+
+type Preview = (Source, Option<CachedPreview>);
 
 /// An in-memory LRU and at most one background decoder.
 #[derive(Default)]
@@ -49,6 +56,16 @@ impl Thumbnails {
     /// Returns a pre-generated preview or schedules one bounded job.
     /// Failures are cached against the source revision too.
     pub fn request(&mut self, path: &Path) -> Option<Arc<IconAsset>> {
+        self.request_inner(path, false)
+    }
+
+    /// Returns a smaller area-averaged preview sized for compact list rows
+    /// (avoids aliasing when downsampling a 160px thumbnail without mipmaps).
+    pub fn request_small(&mut self, path: &Path) -> Option<Arc<IconAsset>> {
+        self.request_inner(path, true)
+    }
+
+    fn request_inner(&mut self, path: &Path, small: bool) -> Option<Arc<IconAsset>> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         if !matches!(
             ext.as_str(),
@@ -79,7 +96,10 @@ impl Thumbnails {
         };
         if let Some(index) = self.entries.iter().position(|(key, _)| key == &source) {
             let entry = self.entries.remove(index)?;
-            let asset = entry.1.clone();
+            let asset = entry
+                .1
+                .as_ref()
+                .map(|cached| if small { &cached.list } else { &cached.grid }.clone());
             self.entries.push_back(entry);
             return asset;
         }
@@ -89,7 +109,7 @@ impl Thumbnails {
             if std::thread::Builder::new()
                 .name("image-thumbnail".into())
                 .spawn(move || {
-                    let asset = generate(&job.path).map(Arc::new);
+                    let asset = generate(&job.path);
                     let _ = tx.send((job, asset));
                 })
                 .is_ok()
@@ -101,9 +121,33 @@ impl Thumbnails {
     }
 }
 
-fn generate(path: &Path) -> Option<IconAsset> {
+fn generate(path: &Path) -> Option<CachedPreview> {
     let bytes = read_bounded_file(path, MAX_BACKDROP_INPUT_BYTES)?;
-    decode_backdrop_asset(&bytes, EDGE).ok()
+    let grid = Arc::new(decode_backdrop_asset(&bytes, EDGE).ok()?);
+    let max_dim = grid.width.max(grid.height);
+    let list = if max_dim > LIST_EDGE {
+        let scale = LIST_EDGE as f32 / max_dim as f32;
+        let dst_w = ((grid.width as f32 * scale).round() as u32).max(1);
+        let dst_h = ((grid.height as f32 * scale).round() as u32).max(1);
+        match crate::icons::resize_premul_rgba(&grid.pixels, grid.width, grid.height, dst_w, dst_h)
+        {
+            Ok(pixels) => Arc::new(IconAsset {
+                key: crate::icons::IconKey {
+                    path: grid.key.path.clone(),
+                    size: LIST_EDGE,
+                    mtime_ns: grid.key.mtime_ns,
+                    hash: grid.key.hash ^ 0x51a7_c0de_f00d_babe,
+                },
+                width: dst_w,
+                height: dst_h,
+                pixels: Arc::from(pixels),
+            }),
+            Err(_) => grid.clone(),
+        }
+    } else {
+        grid.clone()
+    };
+    Some(CachedPreview { grid, list })
 }
 
 /// Reads a regular file without blocking on pipes or growing past the limit.

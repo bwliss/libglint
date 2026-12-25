@@ -8,6 +8,7 @@ struct Pipelines {
     rect: wgpu::RenderPipeline,
     shape: wgpu::RenderPipeline,
     image: wgpu::RenderPipeline,
+    card3d: wgpu::RenderPipeline,
     mark: wgpu::RenderPipeline,
     text: wgpu::RenderPipeline,
     glow_text: wgpu::RenderPipeline,
@@ -28,6 +29,7 @@ pub(super) struct Gpu {
     rect_shader: wgpu::ShaderModule,
     shape_shader: wgpu::ShaderModule,
     image_shader: wgpu::ShaderModule,
+    card3d_shader: wgpu::ShaderModule,
     mark_shader: wgpu::ShaderModule,
     text_shader: wgpu::ShaderModule,
     glow_shader: wgpu::ShaderModule,
@@ -41,6 +43,8 @@ pub(super) struct Gpu {
     shape_capacity: usize,
     image_buffer: wgpu::Buffer,
     image_capacity: usize,
+    card3d_buffer: wgpu::Buffer,
+    card3d_capacity: usize,
     mark_buffer: wgpu::Buffer,
     mark_capacity: usize,
     glyph_buffer: wgpu::Buffer,
@@ -270,6 +274,10 @@ impl Gpu {
         let image_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bwliss images"),
             source: wgpu::ShaderSource::Wgsl(IMAGE_WGSL.into()),
+        });
+        let card3d_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bwliss card3d"),
+            source: wgpu::ShaderSource::Wgsl(CARD3D_WGSL.into()),
         });
 
         let rect_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -506,6 +514,13 @@ impl Gpu {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let card3d_capacity = 8;
+        let card3d_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bwliss card3d instances"),
+            size: (card3d_capacity * CARD3D_INSTANCE_BYTES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let mark_capacity = 8;
         let mark_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bwliss mark instances"),
@@ -545,6 +560,7 @@ impl Gpu {
                     &rect_shader,
                     &shape_shader,
                     &image_shader,
+                    &card3d_shader,
                     &mark_shader,
                     &text_shader,
                     &glow_shader,
@@ -564,6 +580,7 @@ impl Gpu {
             rect_shader,
             shape_shader,
             image_shader,
+            card3d_shader,
             mark_shader,
             text_shader,
             glow_shader,
@@ -576,6 +593,8 @@ impl Gpu {
             shape_capacity,
             image_buffer,
             image_capacity,
+            card3d_buffer,
+            card3d_capacity,
             mark_buffer,
             mark_capacity,
             glyph_buffer,
@@ -620,6 +639,7 @@ impl Gpu {
             &self.rect_shader,
             &self.shape_shader,
             &self.image_shader,
+            &self.card3d_shader,
             &self.mark_shader,
             &self.text_shader,
             &self.glow_shader,
@@ -713,6 +733,20 @@ impl Gpu {
         self.image_capacity = capacity;
     }
 
+    fn ensure_card3d_capacity(&mut self, needed: usize) {
+        if needed <= self.card3d_capacity {
+            return;
+        }
+        let capacity = needed.next_power_of_two().max(self.card3d_capacity * 2);
+        self.card3d_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bwliss card3d instances"),
+            size: (capacity * CARD3D_INSTANCE_BYTES) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.card3d_capacity = capacity;
+    }
+
     fn ensure_glyph_capacity(&mut self, needed: usize) {
         if needed <= self.glyph_capacity {
             return;
@@ -786,7 +820,7 @@ impl Gpu {
 
         frame.shape_vertices = build_shape_vertices(&scene.shapes, scale, linear);
 
-        self.prepare_images(scene, scale, &mut frame);
+        self.prepare_images_and_cards(scene, scale, linear, &mut frame);
 
         for mark in &scene.marks {
             let size = mark.size * scale;
@@ -1149,159 +1183,297 @@ impl Gpu {
     /// and the current frame's images are repacked from scratch; if a single
     /// frame's images still do not fit, the overflowing items are skipped
     /// rather than looping forever.
-    fn prepare_images(&mut self, scene: &Scene, scale: f32, frame: &mut FrameData) {
-        if scene.images.is_empty() {
+    fn prepare_images_and_cards(
+        &mut self,
+        scene: &Scene,
+        scale: f32,
+        linear: bool,
+        frame: &mut FrameData,
+    ) {
+        if scene.images.is_empty() && scene.card3ds.is_empty() {
             return;
         }
         let mut reset_attempted = false;
-        'image_pass: loop {
-            frame.images.clear();
-            for item in &scene.images {
-                if !item.alpha.is_finite()
-                    || item.alpha <= 0.0
-                    || item.w <= 0.0
-                    || item.h <= 0.0
-                    || !item.x.is_finite()
-                    || !item.y.is_finite()
-                    || !item.w.is_finite()
-                    || !item.h.is_finite()
-                {
-                    continue;
+        loop {
+            if !self.prepare_images_pass(scene, scale, frame) {
+                if reset_attempted {
+                    break;
                 }
-                // Variants must fit the atlas alloc (which adds 1px
-                // padding), so oversize sources downscale into the
-                // bucket instead of being dropped.
-                let bucket = image_variant_bucket(item.w, item.h, scale, item.crop)
-                    .min(IMAGE_ATLAS_SIZE - 2);
-                let key = (item.asset.key.clone(), bucket);
-                let atlas_entry = if let Some(entry) = self.image_cache.get(&key).copied() {
-                    entry
-                } else {
-                    let asset = &item.asset;
-                    if asset.width == 0 || asset.height == 0 {
-                        continue;
-                    }
-                    let needed = (asset.width as usize)
-                        .saturating_mul(asset.height as usize)
-                        .saturating_mul(4);
-                    if asset.pixels.len() < needed {
-                        continue;
-                    }
-                    let source_max = asset.width.max(asset.height);
-                    let (width, height, pixels) = if source_max > bucket {
-                        let ratio = bucket as f32 / source_max as f32;
-                        let width = ((asset.width as f32 * ratio).round() as u32).max(1);
-                        let height = ((asset.height as f32 * ratio).round() as u32).max(1);
-                        let Some(image) = image::RgbaImage::from_raw(
-                            asset.width,
-                            asset.height,
-                            asset.pixels[..needed].to_vec(),
-                        ) else {
-                            continue;
-                        };
-                        let mut pixels = image::imageops::resize(
-                            &image,
-                            width,
-                            height,
-                            image::imageops::FilterType::Lanczos3,
-                        )
-                        .into_raw();
-                        for pixel in pixels.chunks_exact_mut(4) {
-                            for channel in 0..3 {
-                                pixel[channel] = pixel[channel].min(pixel[3]);
-                            }
-                        }
-                        (width, height, std::borrow::Cow::Owned(pixels))
-                    } else {
-                        (
-                            asset.width,
-                            asset.height,
-                            std::borrow::Cow::Borrowed(&asset.pixels[..needed]),
-                        )
-                    };
-                    let Some((ax, ay)) = self.image_atlas_alloc.alloc(width, height) else {
-                        if reset_attempted {
-                            continue;
-                        }
-                        reset_attempted = true;
-                        self.reset_image_atlas();
-                        continue 'image_pass;
-                    };
-                    self.queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &self.image_atlas_texture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d { x: ax, y: ay, z: 0 },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        &pixels,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(width * 4),
-                            rows_per_image: Some(height),
-                        },
-                        wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                    let atlas = IMAGE_ATLAS_SIZE as f32;
-                    let entry = AtlasImage {
-                        uv: [
-                            ax as f32 / atlas,
-                            ay as f32 / atlas,
-                            (ax + width) as f32 / atlas,
-                            (ay + height) as f32 / atlas,
-                        ],
-                        _w: width,
-                        _h: height,
-                    };
-                    self.image_cache.insert(key, entry);
-                    entry
-                };
-                let uv = match item.crop {
-                    Some([u0, v0, u1, v1]) => {
-                        let [eu0, ev0, eu1, ev1] = atlas_entry.uv;
-                        let clamp01 = |v: f32| v.clamp(0.0, 1.0);
-                        [
-                            eu0 + (eu1 - eu0) * clamp01(u0),
-                            ev0 + (ev1 - ev0) * clamp01(v0),
-                            eu0 + (eu1 - eu0) * clamp01(u1),
-                            ev0 + (ev1 - ev0) * clamp01(v1),
-                        ]
-                    }
-                    None => atlas_entry.uv,
-                };
-                let (cutout_rect, cutout_radius) = match item.cutout {
-                    Some([cx, cy, hw, hh, r]) => {
-                        ([cx * scale, cy * scale, hw * scale, hh * scale], r * scale)
-                    }
-                    None => ([0.0; 4], 0.0),
-                };
-                frame.images.push(ImageInstance {
-                    rect: [
-                        item.x * scale,
-                        item.y * scale,
-                        item.w * scale,
-                        item.h * scale,
-                    ],
-                    uv,
-                    alpha: item.alpha.clamp(0.0, 1.0),
-                    radius: item.radius.clamp(0.0, item.w.min(item.h) * 0.5) * scale,
-                    monochrome: if item.monochrome { 1.0 } else { 0.0 },
-                    tint: item.tint,
-                    cutout_rect,
-                    cutout_radius,
-                    rotation: item.rotation,
-                });
+                reset_attempted = true;
+                self.reset_image_atlas();
+                continue;
+            }
+            if !self.prepare_card3ds_pass(scene, scale, linear, frame) {
+                if reset_attempted {
+                    break;
+                }
+                reset_attempted = true;
+                self.reset_image_atlas();
+                continue;
             }
             break;
         }
     }
 
+    fn upload_image_to_atlas(
+        &mut self,
+        asset: &IconAsset,
+        bucket: u32,
+    ) -> Option<Option<AtlasImage>> {
+        let key = (asset.key.clone(), bucket);
+        if let Some(entry) = self.image_cache.get(&key).copied() {
+            return Some(Some(entry));
+        }
+        if asset.width == 0 || asset.height == 0 {
+            return Some(None);
+        }
+        let needed = (asset.width as usize)
+            .saturating_mul(asset.height as usize)
+            .saturating_mul(4);
+        if asset.pixels.len() < needed {
+            return Some(None);
+        }
+        let source_max = asset.width.max(asset.height);
+        // Upload thumbnails up to 768px directly (0 CPU resize stall during bulk
+        // scroll; GPU bilinear/box filtering handles minification). Only resize
+        // oversized originals, using fast Triangle filtering instead of Lanczos3.
+        let (width, height, pixels) = if source_max > bucket && source_max > 768 {
+            let ratio = bucket as f32 / source_max as f32;
+            let width = ((asset.width as f32 * ratio).round() as u32).max(1);
+            let height = ((asset.height as f32 * ratio).round() as u32).max(1);
+            let Some(image) = image::RgbaImage::from_raw(
+                asset.width,
+                asset.height,
+                asset.pixels[..needed].to_vec(),
+            ) else {
+                return Some(None);
+            };
+            let pixels = image::imageops::resize(
+                &image,
+                width,
+                height,
+                image::imageops::FilterType::Triangle,
+            )
+            .into_raw();
+            (width, height, std::borrow::Cow::Owned(pixels))
+        } else {
+            (
+                asset.width,
+                asset.height,
+                std::borrow::Cow::Borrowed(&asset.pixels[..needed]),
+            )
+        };
+        // Wrap the uploaded image in a 1px transparent gutter on all four
+        // sides so bilinear sampling / fractional dock icon scales can never
+        // pick up stale pixels when the atlas resets without a 16 MiB clear.
+        let pw = width.saturating_add(2);
+        let ph = height.saturating_add(2);
+        let Some((ax, ay)) = self.image_atlas_alloc.alloc(pw, ph) else {
+            return None;
+        };
+        let row_bytes = (width as usize) * 4;
+        let pad_row_bytes = (pw as usize) * 4;
+        let mut padded = vec![0u8; pad_row_bytes * (ph as usize)];
+        for row in 0..(height as usize) {
+            let src_start = row * row_bytes;
+            let dst_start = (row + 1) * pad_row_bytes + 4;
+            padded[dst_start..dst_start + row_bytes]
+                .copy_from_slice(&pixels[src_start..src_start + row_bytes]);
+        }
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.image_atlas_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x: ax, y: ay, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &padded,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(pw * 4),
+                rows_per_image: Some(ph),
+            },
+            wgpu::Extent3d {
+                width: pw,
+                height: ph,
+                depth_or_array_layers: 1,
+            },
+        );
+        let atlas = IMAGE_ATLAS_SIZE as f32;
+        let ix = (ax + 1) as f32;
+        let iy = (ay + 1) as f32;
+        let entry = AtlasImage {
+            uv: [
+                (ix + 0.5) / atlas,
+                (iy + 0.5) / atlas,
+                (ix + width as f32 - 0.5) / atlas,
+                (iy + height as f32 - 0.5) / atlas,
+            ],
+            _w: width,
+            _h: height,
+        };
+        self.image_cache.insert(key, entry);
+        Some(Some(entry))
+    }
+
+    fn prepare_images_pass(&mut self, scene: &Scene, scale: f32, frame: &mut FrameData) -> bool {
+        frame.images.clear();
+        for item in &scene.images {
+            if !item.alpha.is_finite()
+                || item.alpha <= 0.0
+                || item.w <= 0.0
+                || item.h <= 0.0
+                || !item.x.is_finite()
+                || !item.y.is_finite()
+                || !item.w.is_finite()
+                || !item.h.is_finite()
+            {
+                continue;
+            }
+            let bucket = image_variant_bucket(item.w, item.h, scale, item.crop)
+                .min(IMAGE_ATLAS_SIZE - 2);
+            let atlas_entry = match self.upload_image_to_atlas(&item.asset, bucket) {
+                Some(Some(entry)) => entry,
+                Some(None) => continue,
+                None => return false,
+            };
+            let uv = match item.crop {
+                Some([u0, v0, u1, v1]) => {
+                    let [eu0, ev0, eu1, ev1] = atlas_entry.uv;
+                    let clamp01 = |v: f32| v.clamp(0.0, 1.0);
+                    [
+                        eu0 + (eu1 - eu0) * clamp01(u0),
+                        ev0 + (ev1 - ev0) * clamp01(v0),
+                        eu0 + (eu1 - eu0) * clamp01(u1),
+                        ev0 + (ev1 - ev0) * clamp01(v1),
+                    ]
+                }
+                None => atlas_entry.uv,
+            };
+            let (cutout_rect, cutout_radius) = match item.cutout {
+                Some([cx, cy, hw, hh, r]) => {
+                    ([cx * scale, cy * scale, hw * scale, hh * scale], r * scale)
+                }
+                None => ([0.0; 4], 0.0),
+            };
+            frame.images.push(ImageInstance {
+                rect: [
+                    item.x * scale,
+                    item.y * scale,
+                    item.w * scale,
+                    item.h * scale,
+                ],
+                uv,
+                alpha: item.alpha.clamp(0.0, 1.0),
+                radius: item.radius.clamp(0.0, item.w.min(item.h) * 0.5) * scale,
+                monochrome: if item.monochrome { 1.0 } else { 0.0 },
+                tint: item.tint,
+                cutout_rect,
+                cutout_radius,
+                rotation: item.rotation,
+            });
+        }
+        true
+    }
+
+    fn prepare_card3ds_pass(
+        &mut self,
+        scene: &Scene,
+        scale: f32,
+        linear: bool,
+        frame: &mut FrameData,
+    ) -> bool {
+        frame.card3ds.clear();
+        let transform = |color: Rgba| if linear { to_linear(color) } else { color };
+        let transform_rgb = |rgb: [f32; 3]| {
+            if linear {
+                [
+                    linear_channel(rgb[0]),
+                    linear_channel(rgb[1]),
+                    linear_channel(rgb[2]),
+                ]
+            } else {
+                rgb
+            }
+        };
+        for item in &scene.card3ds {
+            let Some(bounds) = item.projected_bounds() else {
+                continue;
+            };
+            let bucket = if item.asset.width.max(item.asset.height) <= 768 {
+                0
+            } else {
+                image_variant_bucket(item.size[0], item.size[1], scale, item.crop)
+                    .min(IMAGE_ATLAS_SIZE - 2)
+            };
+            let atlas_entry = match self.upload_image_to_atlas(&item.asset, bucket) {
+                Some(Some(entry)) => entry,
+                Some(None) => continue,
+                None => return false,
+            };
+            let uv = match item.crop {
+                Some([u0, v0, u1, v1]) => {
+                    let [eu0, ev0, eu1, ev1] = atlas_entry.uv;
+                    let clamp01 = |v: f32| v.clamp(0.0, 1.0);
+                    [
+                        eu0 + (eu1 - eu0) * clamp01(u0),
+                        ev0 + (ev1 - ev0) * clamp01(v0),
+                        eu0 + (eu1 - eu0) * clamp01(u1),
+                        ev0 + (ev1 - ev0) * clamp01(v1),
+                    ]
+                }
+                None => atlas_entry.uv,
+            };
+            let (right, down, normal) = item.basis();
+            let hw = item.size[0] * 0.5 * scale;
+            let hh = item.size[1] * 0.5 * scale;
+            let rim = transform_rgb(item.rim_color);
+            frame.card3ds.push(Card3dInstance {
+                bounds: [
+                    bounds[0] * scale,
+                    bounds[1] * scale,
+                    bounds[2] * scale,
+                    bounds[3] * scale,
+                ],
+                center_focal: [
+                    item.center[0] * scale,
+                    item.center[1] * scale,
+                    item.center[2] * scale,
+                    item.focal.max(1.0) * scale,
+                ],
+                cam_radius_border: [
+                    item.camera[0] * scale,
+                    item.camera[1] * scale,
+                    item.radius.max(0.0) * scale,
+                    item.border_width.max(0.0) * scale,
+                ],
+                right_halfw: [right[0], right[1], right[2], hw],
+                down_halfh: [down[0], down[1], down[2], hh],
+                normal_alpha: [normal[0], normal[1], normal[2], item.alpha.clamp(0.0, 1.0)],
+                uv,
+                fx: [
+                    item.blur.max(0.0) * scale,
+                    item.dim_near.clamp(0.0, 1.0),
+                    item.dim_far.clamp(0.0, 1.0),
+                    item.grad_dir,
+                ],
+                fx2: [
+                    item.desat.clamp(0.0, 1.0),
+                    item.sheen.clamp(0.0, 1.0),
+                    item.shadow_alpha.clamp(0.0, 1.0),
+                    item.shadow_blur.max(0.0) * scale,
+                ],
+                border_color: transform(item.border_color),
+                rim_shadowy: [rim[0], rim[1], rim[2], item.shadow_offset_y * scale],
+                overlay: transform(item.overlay),
+            });
+        }
+        true
+    }
+
     fn reset_image_atlas(&mut self) {
-        clear_rgba_atlas(&self.queue, &self.image_atlas_texture, IMAGE_ATLAS_SIZE);
+        // Every entry is padded and sampled strictly within its own UV rect, so
+        // skip reallocating/uploading a 16 MiB zero buffer on atlas wrap.
         self.image_atlas_alloc = AtlasAlloc::new(IMAGE_ATLAS_SIZE);
         self.image_cache.clear();
     }
@@ -1795,11 +1967,108 @@ impl Gpu {
             "bwliss transition blur h binding",
         );
         BlurLayer {
+            width,
+            height,
+            format,
             raw_view,
             raw_binding,
             h_view,
             h_binding,
         }
+    }
+
+    /// Runs all separable H/V Gaussian blur passes inside a single command
+    /// encoder and queue submission, leaving the finished blurred image in
+    /// `layer.raw_view` so the composite draw needs only a single bilinear tap.
+    pub(super) fn blur_passes_batched(
+        &mut self,
+        layer: &BlurLayer,
+        phys_radius: f32,
+        rounds: usize,
+    ) -> Result<(), RenderError> {
+        let rounds = rounds.max(1);
+        let pass_span = phys_radius / (rounds as f32).sqrt();
+        let w = layer.width as f32;
+        let h = layer.height as f32;
+        let make_inst = |dx: f32, dy: f32| ImageInstance {
+            rect: [0., 0., w, h],
+            uv: [0., 0., 1., 1.],
+            alpha: 1.,
+            radius: 0.,
+            monochrome: -pass_span,
+            tint: [dx, dy, 0., 0.],
+            cutout_rect: [0.0; 4],
+            cutout_radius: 0.0,
+            rotation: 0.0,
+        };
+        let mut instances = Vec::with_capacity(rounds * 2);
+        for _ in 0..rounds {
+            instances.push(make_inst(1., 0.));
+            instances.push(make_inst(0., 1.));
+        }
+        self.ensure_pipelines(layer.format, 1);
+        self.ensure_image_capacity(instances.len());
+        self.queue
+            .write_buffer(&self.image_buffer, 0, bytemuck::cast_slice(&instances));
+        let pipelines = self
+            .pipelines
+            .get(&(layer.format, 1))
+            .ok_or_else(|| RenderError::new("missing blur pipelines for format"))?;
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bwliss blur batch"),
+            });
+        for round in 0..rounds {
+            let h_idx = (round * 2) as u32;
+            let v_idx = h_idx + 1;
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("bwliss blur h"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &layer.h_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&pipelines.image);
+                pass.set_bind_group(0, &self.viewport_bind_group, &[]);
+                pass.set_bind_group(1, &layer.raw_binding, &[]);
+                pass.set_vertex_buffer(0, self.image_buffer.slice(..));
+                pass.draw(0..6, h_idx..h_idx + 1);
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("bwliss blur v"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &layer.raw_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&pipelines.image);
+                pass.set_bind_group(0, &self.viewport_bind_group, &[]);
+                pass.set_bind_group(1, &layer.h_binding, &[]);
+                pass.set_vertex_buffer(0, self.image_buffer.slice(..));
+                pass.draw(0..6, v_idx..v_idx + 1);
+            }
+        }
+        self.queue.submit(Some(encoder.finish()));
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1834,6 +2103,14 @@ impl Gpu {
             self.ensure_image_capacity(frame.images.len());
             self.queue
                 .write_buffer(&self.image_buffer, 0, bytemuck::cast_slice(&frame.images));
+        }
+        if !frame.card3ds.is_empty() {
+            self.ensure_card3d_capacity(frame.card3ds.len());
+            self.queue.write_buffer(
+                &self.card3d_buffer,
+                0,
+                bytemuck::cast_slice(&frame.card3ds),
+            );
         }
         if !frame.marks.is_empty() {
             self.ensure_mark_capacity(frame.marks.len());
@@ -1941,6 +2218,12 @@ impl Gpu {
                 pass.set_bind_group(1, &self.image_atlas_bind_group, &[]);
                 pass.set_vertex_buffer(0, self.image_buffer.slice(..));
                 pass.draw(0..6, 0..image_count);
+            }
+            if !frame.card3ds.is_empty() {
+                pass.set_pipeline(&pipelines.card3d);
+                pass.set_bind_group(1, &self.image_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.card3d_buffer.slice(..));
+                pass.draw(0..6, 0..frame.card3ds.len() as u32);
             }
             if !frame.marks.is_empty() {
                 pass.set_pipeline(&pipelines.mark);
@@ -2166,6 +2449,7 @@ fn create_pipelines(
     rect_shader: &wgpu::ShaderModule,
     shape_shader: &wgpu::ShaderModule,
     image_shader: &wgpu::ShaderModule,
+    card3d_shader: &wgpu::ShaderModule,
     mark_shader: &wgpu::ShaderModule,
     text_shader: &wgpu::ShaderModule,
     glow_shader: &wgpu::ShaderModule,
@@ -2601,10 +2885,59 @@ fn create_pipelines(
         cache: None,
     });
 
+    let card3d_attrs: [wgpu::VertexAttribute; 12] = [
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 3 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 64, shader_location: 4 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 80, shader_location: 5 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 96, shader_location: 6 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 112, shader_location: 7 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 128, shader_location: 8 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 144, shader_location: 9 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 160, shader_location: 10 },
+        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 176, shader_location: 11 },
+    ];
+    let card3d = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("bwliss card3d pipeline"),
+        layout: Some(text_layout),
+        vertex: wgpu::VertexState {
+            module: card3d_shader,
+            entry_point: Some("vs_card3d"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: CARD3D_INSTANCE_BYTES as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &card3d_attrs,
+            }],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: None,
+        multisample,
+        fragment: Some(wgpu::FragmentState {
+            module: card3d_shader,
+            entry_point: Some("fs_card3d"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: std::slice::from_ref(&target),
+        }),
+        multiview: None,
+        cache: None,
+    });
+
     Pipelines {
         rect,
         shape,
         image,
+        card3d,
         mark,
         text,
         glow_text,

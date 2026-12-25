@@ -1582,6 +1582,52 @@ fn rotated_image_shader_and_scene_transforms_preserve_angle() {
 }
 
 #[test]
+fn card3d_shader_validates_and_basis_faces_center() {
+    let module = wgpu::naga::front::wgsl::parse_str(super::shaders::CARD3D_WGSL).unwrap();
+    wgpu::naga::valid::Validator::new(
+        wgpu::naga::valid::ValidationFlags::all(),
+        wgpu::naga::valid::Capabilities::all(),
+    )
+    .validate(&module)
+    .unwrap();
+    let asset = Arc::new(IconAsset::from_premultiplied_rgba(2, 2, vec![255; 16]).unwrap());
+    let left_card = Card3dItem {
+        center: [200.0, 300.0, 20.0],
+        size: [200.0, 112.0],
+        camera: [500.0, 300.0],
+        focal: 900.0,
+        rot_x: 0.0,
+        rot_y: 0.45,
+        radius: 12.0,
+        asset,
+        crop: None,
+        alpha: 1.0,
+        blur: 4.0,
+        dim_near: 0.08,
+        dim_far: 0.55,
+        grad_dir: -1.0,
+        desat: 0.35,
+        sheen: 0.8,
+        shadow_alpha: 0.5,
+        shadow_blur: 16.0,
+        shadow_offset_y: 8.0,
+        border_width: 2.0,
+        border_color: [1.0, 1.0, 1.0, 0.5],
+        rim_color: [1.0, 1.0, 1.0],
+        overlay: [0.0; 4],
+        clip: Some([120.0, 200.0, 760.0, 220.0]),
+    };
+    let (r, d, n) = left_card.basis();
+    assert!((r[0] * d[0] + r[1] * d[1] + r[2] * d[2]).abs() < 1e-5);
+    assert!((r[0] * n[0] + r[1] * n[1] + r[2] * n[2]).abs() < 1e-5);
+    assert!((d[0] * n[0] + d[1] * n[1] + d[2] * n[2]).abs() < 1e-5);
+    assert!(n[0] > 0.0 && n[2] < 0.0, "left card must face center (+X) and viewer (-Z)");
+    let bounds = left_card.projected_bounds().expect("visible card bounds");
+    assert!(bounds[0] >= 120.0 && bounds[0] + bounds[2] <= 880.0);
+    assert!(bounds[1] >= 200.0 && bounds[1] + bounds[3] <= 420.0);
+}
+
+#[test]
 fn rond_axis_changes_glyph_raster_and_drops_on_static_fonts() {
     let mut scene = Scene::new([0.0; 4]);
     scene.text(

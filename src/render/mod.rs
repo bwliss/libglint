@@ -473,6 +473,133 @@ pub struct TextGlyphWave {
     pub glow_weight: f32,
 }
 
+/// A perspective-projected 3D card drawn via exact ray-plane intersection in
+/// `CARD3D_WGSL` (zero slicing, true perspective UVs, analytical rounded SDF,
+/// isotropic blur, directional gradient dim, drop shadow, rim glow, and border).
+#[derive(Clone, Debug)]
+pub struct Card3dItem {
+    /// Card center `[x, y, z]` in logical pixels (`+z` recedes into the screen).
+    pub center: [f32; 3],
+    /// Card logical size `[width, height]`.
+    pub size: [f32; 2],
+    /// Perspective camera vanishing point `[x, y]` in logical pixels.
+    pub camera: [f32; 2],
+    /// Camera distance from the `z = 0` plane in logical pixels.
+    pub focal: f32,
+    /// Rotation around the X axis in radians (positive = top tilts toward viewer).
+    pub rot_x: f32,
+    /// Rotation around the Y axis in radians (positive = left tilts toward viewer, normal faces `+X`).
+    pub rot_y: f32,
+    /// Corner radius in logical pixels.
+    pub radius: f32,
+    /// Source raster image.
+    pub asset: Arc<IconAsset>,
+    /// Optional normalized UV crop `[u0, v0, u1, v1]` inside the asset.
+    pub crop: Option<[f32; 4]>,
+    /// Overall card opacity (`0.0..=1.0`).
+    pub alpha: f32,
+    /// Isotropic Gaussian disc blur radius in logical pixels (`0.0` = sharp).
+    pub blur: f32,
+    /// Dim factor at the edge facing the center (`0.0..=1.0`).
+    pub dim_near: f32,
+    /// Dim factor at the far outer edge (`0.0..=1.0`).
+    pub dim_far: f32,
+    /// Directional gradient orientation: `0` none, `-1` left card (near `+X`),
+    /// `1` right card (near `-X`), `-2` top card (near `+Y`), `2` bottom card (near `-Y`).
+    pub grad_dir: f32,
+    /// Atmospheric desaturation toward the far edge (`0.0..=1.0`).
+    pub desat: f32,
+    /// Specular glass sheen and inner light-spill rim strength (`0.0..=1.0`).
+    pub sheen: f32,
+    /// Soft drop shadow opacity (`0.0..=1.0`).
+    pub shadow_alpha: f32,
+    /// Soft drop shadow blur width in logical pixels.
+    pub shadow_blur: f32,
+    /// Vertical offset of the drop shadow in logical pixels.
+    pub shadow_offset_y: f32,
+    /// Analytical border width in logical pixels (`0.0` = none).
+    pub border_width: f32,
+    /// Analytical border color (RGBA).
+    pub border_color: Rgba,
+    /// Directional rim glow color (RGB; alpha unused).
+    pub rim_color: [f32; 3],
+    /// Optional hover/press tint overlay composited over the card face.
+    pub overlay: Rgba,
+    /// Optional logical-pixel viewport clip `[x, y, w, h]`.
+    pub clip: Option<[f32; 4]>,
+}
+
+impl Card3dItem {
+    /// Returns the orthonormal 3D card basis `(right, down, normal)` where
+    /// unrotated cards face `-Z` toward the viewer.
+    pub fn basis(&self) -> ([f32; 3], [f32; 3], [f32; 3]) {
+        let (sx, cx) = self.rot_x.sin_cos();
+        let (sy, cy) = self.rot_y.sin_cos();
+        let right = [cy, 0.0, sy];
+        let down = [-sy * sx, cx, cy * sx];
+        let normal = [sy * cx, sx, -cy * cx];
+        (right, down, normal)
+    }
+
+    /// Computes the screen-space AABB `[x, y, w, h]` containing the projected
+    /// card, border, and soft drop shadow, intersected with `self.clip`.
+    pub fn projected_bounds(&self) -> Option<[f32; 4]> {
+        let focal = self.focal.max(1.0);
+        let [cx, cy, cz] = self.center;
+        let [cam_x, cam_y] = self.camera;
+        let hw = self.size[0] * 0.5;
+        let hh = self.size[1] * 0.5;
+        if hw <= 0.0 || hh <= 0.0 {
+            return None;
+        }
+        let (right, down, _) = self.basis();
+        let pad = self.border_width.max(0.0) + self.shadow_blur.max(0.0) * 2.4 + 4.0;
+        let sh_y = self.shadow_offset_y;
+        let sh_z = if self.shadow_alpha > 0.001 { 16.0 } else { 0.0 };
+        let mut x0 = f32::INFINITY;
+        let mut y0 = f32::INFINITY;
+        let mut x1 = f32::NEG_INFINITY;
+        let mut y1 = f32::NEG_INFINITY;
+        for sx_sign in [-1.0f32, 1.0] {
+            for sy_sign in [-1.0f32, 1.0] {
+                let lx = sx_sign * (hw + pad);
+                let ly = sy_sign * (hh + pad);
+                let px = cx + right[0] * lx + down[0] * ly;
+                let py = cy + right[1] * lx + down[1] * ly;
+                let pz = cz + right[2] * lx + down[2] * ly;
+                let d = (focal + pz).max(1.0);
+                let sx = cam_x + (px - cam_x) * focal / d;
+                let sy = cam_y + (py - cam_y) * focal / d;
+                x0 = x0.min(sx);
+                y0 = y0.min(sy);
+                x1 = x1.max(sx);
+                y1 = y1.max(sy);
+                if sh_z > 0.0 || sh_y.abs() > 0.01 {
+                    let sd = (focal + pz + sh_z).max(1.0);
+                    let ssx = cam_x + (px - cam_x) * focal / sd;
+                    let ssy = cam_y + (py + sh_y - cam_y) * focal / sd;
+                    x0 = x0.min(ssx);
+                    y0 = y0.min(ssy);
+                    x1 = x1.max(ssx);
+                    y1 = y1.max(ssy);
+                }
+            }
+        }
+        if let Some([cx0, cy0, cw, ch]) = self.clip {
+            x0 = x0.max(cx0);
+            y0 = y0.max(cy0);
+            x1 = x1.min(cx0 + cw);
+            y1 = y1.min(cy0 + ch);
+        }
+        if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
+            return None;
+        }
+        let w = x1 - x0;
+        let h = y1 - y0;
+        (w > 0.5 && h > 0.5).then_some([x0, y0, w, h])
+    }
+}
+
 /// A native desktop icon drawn from a cached premultiplied RGBA asset. The
 /// scene rectangle is the target box; the asset's pixels are sampled directly.
 #[derive(Clone, Debug)]
@@ -625,6 +752,8 @@ pub struct Scene {
     pub shapes: Vec<ShapeItem>,
     /// Image items in draw order.
     pub images: Vec<ImageItem>,
+    /// Perspective 3D card items in painter draw order (drawn after `images`, before `marks`/`texts`).
+    pub card3ds: Vec<Card3dItem>,
     /// Mark items in draw order.
     pub marks: Vec<MarkItem>,
     /// Compact mark items in draw order.
@@ -1369,16 +1498,26 @@ fn pick_adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'static>>,
 ) -> Result<wgpu::Adapter, RenderError> {
+    let preferred_pci = atomical::SharedStateReader::open_default()
+        .map(|reader| reader.read())
+        .filter(|snap| snap.is_compositor_alive() && snap.gpu_vendor != 0 && snap.gpu_device != 0)
+        .map(|snap| (snap.gpu_vendor, snap.gpu_device));
     let mut best: Option<(u8, wgpu::Adapter)> = None;
     for adapter in instance.enumerate_adapters(wgpu::Backends::VULKAN) {
         let info = adapter.get_info();
-        let Some(rank) = hardware_rank(&info) else {
+        let Some(mut rank) = hardware_rank(&info) else {
             continue;
         };
         if let Some(surface) = surface {
             if !adapter.is_surface_supported(surface) {
                 continue;
             }
+        }
+        // Match the compositor's active GPU so hybrid laptops avoid cross-GPU PRIME copies.
+        if preferred_pci == Some((info.vendor, info.device)) {
+            rank = 0;
+        } else if preferred_pci.is_some() {
+            rank = rank.saturating_add(10);
         }
         if best.as_ref().is_none_or(|(best_rank, _)| rank < *best_rank) {
             best = Some((rank, adapter));
@@ -1491,6 +1630,9 @@ pub struct SurfaceTarget {
 }
 
 struct BlurLayer {
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
     raw_view: wgpu::TextureView,
     raw_binding: wgpu::BindGroup,
     h_view: wgpu::TextureView,
@@ -1593,6 +1735,25 @@ struct ImageInstance {
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
+struct Card3dInstance {
+    bounds: [f32; 4],
+    center_focal: [f32; 4],
+    cam_radius_border: [f32; 4],
+    right_halfw: [f32; 4],
+    down_halfh: [f32; 4],
+    normal_alpha: [f32; 4],
+    uv: [f32; 4],
+    fx: [f32; 4],
+    fx2: [f32; 4],
+    border_color: [f32; 4],
+    rim_shadowy: [f32; 4],
+    overlay: [f32; 4],
+}
+
+const CARD3D_INSTANCE_BYTES: usize = std::mem::size_of::<Card3dInstance>();
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
 struct MarkInstance {
     rect: [f32; 4],
     color: [f32; 4],
@@ -1616,6 +1777,7 @@ struct FrameData {
     rects: Vec<RectInstance>,
     shape_vertices: Vec<ShapeVertex>,
     images: Vec<ImageInstance>,
+    card3ds: Vec<Card3dInstance>,
     marks: Vec<MarkInstance>,
     compact_marks: Vec<MarkInstance>,
     glyphs: Vec<GlyphInstance>,

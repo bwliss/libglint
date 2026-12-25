@@ -653,7 +653,7 @@ fn fit_raster_dimensions(width: u32, height: u32, max_dim: u32) -> (u32, u32) {
     (dst_w.max(1), dst_h.max(1))
 }
 
-fn resize_premul_rgba(
+pub(crate) fn resize_premul_rgba(
     source: &[u8],
     src_w: u32,
     src_h: u32,
@@ -681,6 +681,50 @@ fn resize_premul_rgba(
     let scale_y = src_h_f / dst_h as f32;
     let max_x = (src_w - 1) as f32;
     let max_y = (src_h - 1) as f32;
+
+    // Use exact area-averaging when downscaling so shrinking photos or album
+    // art past 2x never aliases or stipples from skipped source pixels.
+    if scale_x > 1.0 || scale_y > 1.0 {
+        for dy in 0..dst_h {
+            let sy0 = dy as f32 * scale_y;
+            let sy1 = ((dy + 1) as f32 * scale_y).min(src_h_f);
+            let iy0 = sy0.floor() as u32;
+            let iy1 = sy1.ceil().min(src_h_f) as u32;
+            for dx in 0..dst_w {
+                let sx0 = dx as f32 * scale_x;
+                let sx1 = ((dx + 1) as f32 * scale_x).min(src_w_f);
+                let ix0 = sx0.floor() as u32;
+                let ix1 = sx1.ceil().min(src_w_f) as u32;
+                let mut acc = [0.0_f32; 4];
+                let mut weight_sum = 0.0_f32;
+                for sy in iy0..iy1 {
+                    let wy = (sy1.min((sy + 1) as f32) - sy0.max(sy as f32)).max(0.0);
+                    let row = sy as usize * src_w as usize;
+                    for sx in ix0..ix1 {
+                        let wx = (sx1.min((sx + 1) as f32) - sx0.max(sx as f32)).max(0.0);
+                        let w = wx * wy;
+                        if w <= 0.0 {
+                            continue;
+                        }
+                        let idx = (row + sx as usize) * 4;
+                        acc[0] += f32::from(source[idx]) * w;
+                        acc[1] += f32::from(source[idx + 1]) * w;
+                        acc[2] += f32::from(source[idx + 2]) * w;
+                        acc[3] += f32::from(source[idx + 3]) * w;
+                        weight_sum += w;
+                    }
+                }
+                let inv = if weight_sum > 0.0 { 1.0 / weight_sum } else { 0.0 };
+                let alpha = (acc[3] * inv).round().clamp(0.0, 255.0) as u8;
+                let r = ((acc[0] * inv).round().clamp(0.0, 255.0) as u8).min(alpha);
+                let g = ((acc[1] * inv).round().clamp(0.0, 255.0) as u8).min(alpha);
+                let b = ((acc[2] * inv).round().clamp(0.0, 255.0) as u8).min(alpha);
+                let out_index = ((dy as usize) * dst_w as usize + dx as usize) * 4;
+                output[out_index..out_index + 4].copy_from_slice(&[r, g, b, alpha]);
+            }
+        }
+        return Ok(output);
+    }
 
     let sample = |x: i32, y: i32, channel: usize| -> f32 {
         let x = x.clamp(0, src_w as i32 - 1) as usize;
@@ -1586,6 +1630,32 @@ fn decode_asset(bytes: &[u8], format: IconFormat, size: u32) -> Option<Vec<u8>> 
         IconFormat::Svg => rasterize_icon_svg(bytes, size),
         IconFormat::Png => decode_png_icon(bytes, size),
     }
+}
+
+/// Rasterizes an SVG byte slice into a square premultiplied RGBA `IconAsset`.
+pub fn decode_svg_asset(bytes: &[u8], size: u32) -> Option<IconAsset> {
+    let pixels = rasterize_icon_svg(bytes, size)?;
+    let hash = fnv1a_64(bytes);
+    Some(IconAsset {
+        key: IconKey {
+            path: PathBuf::from(format!("embedded:svg:{hash:016x}")),
+            size,
+            mtime_ns: 0,
+            hash,
+        },
+        width: size,
+        height: size,
+        pixels: Arc::from(pixels),
+    })
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
 }
 
 fn rasterize_icon_svg(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
