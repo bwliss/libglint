@@ -700,7 +700,7 @@ fn fs_rect(in: RectOut) -> @location(0) vec4<f32> {
         let smooth_t = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
         let ratio = mix(clamp(mask.x, 0.0, 1.0), 1.0, smooth_t);
         let ign = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
-        let a = clamp(in.color.a * ratio + (ign - 0.5) / 255.0, 0.0, 1.0);
+        let a = clamp(in.color.a * ratio + (ign - 0.5) * (2.0 / 255.0), 0.0, 1.0);
         if (a <= 0.0001) {
             discard;
         }
@@ -749,7 +749,9 @@ fn fs_rect(in: RectOut) -> @location(0) vec4<f32> {
         // corners), plateauing at the fill alpha inside the silhouette.
         let sigma = max(mask.x, 0.0001);
         let cov = clamp(0.5 * (1.0 - glint_erf(d / (sigma * 1.4142135623730951))), 0.0, 1.0);
-        let a = in.color.a * cov;
+        let ign = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let dither = select(0.0, (ign - 0.5) * (2.0 / 255.0), cov > 0.001);
+        let a = clamp(in.color.a * cov + dither, 0.0, 1.0);
         if (a <= 0.0001) {
             discard;
         }
@@ -761,7 +763,9 @@ fn fs_rect(in: RectOut) -> @location(0) vec4<f32> {
         let falloff = t * t * (3.0 - 2.0 * t);
         let aa = max(fwidth(d), 0.0001);
         let outer = clamp(0.5 - d / aa, 0.0, 1.0);
-        let a = in.color.a * outer * falloff;
+        let ign = fract(52.9829189 * fract(dot(in.pos.xy, vec2<f32>(0.06711056, 0.00583715))));
+        let dither = select(0.0, (ign - 0.5) * (2.0 / 255.0), outer * falloff > 0.001);
+        let a = clamp(in.color.a * outer * falloff + dither, 0.0, 1.0);
         if (a <= 0.0001) {
             discard;
         }
