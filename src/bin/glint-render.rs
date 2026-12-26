@@ -1164,7 +1164,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("glint-render: {err}");
+            atomical::log_error!("glint-render: {err}");
             ExitCode::FAILURE
         }
     }

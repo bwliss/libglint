@@ -104,18 +104,11 @@ impl Thumbnails {
             return asset;
         }
         if self.pending.is_none() {
-            let (tx, rx) = mpsc::sync_channel(1);
             let job = source;
-            if std::thread::Builder::new()
-                .name("image-thumbnail".into())
-                .spawn(move || {
-                    let asset = generate(&job.path);
-                    let _ = tx.send((job, asset));
-                })
-                .is_ok()
-            {
-                self.pending = Some(rx);
-            }
+            self.pending = Some(atomical::global_pool().submit_result(move || {
+                let asset = generate(&job.path);
+                (job, asset)
+            }));
         }
         None
     }

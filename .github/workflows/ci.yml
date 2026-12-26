@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: libglint
+      - uses: actions/checkout@v7
+        with:
+          repository: bwliss/libatomical
+          token: ${{ secrets.ORG_READ_TOKEN || secrets.RELEASE_TOKEN || github.token }}
+          path: libatomical
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential pkg-config libwayland-dev wayland-protocols \
+            libxkbcommon-dev libgbm-dev libdrm-dev libinput-dev libseat-dev \
+            libudev-dev libvulkan-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: libglint -> target
+      - run: cargo test --manifest-path libglint/Cargo.toml
+      - run: cargo build --manifest-path libglint/Cargo.toml --release

@@ -82,13 +82,13 @@ impl EffectsGeometry {
         Self { library: None }
     }
 
-    /// Loads the shared library named by `BWLISS_GLINT_LIBRARY` (or the
-    /// default installed path). Used by the Bwliss shell to preserve the
-    /// shared-ABI startup check.
+    /// Loads the shared library named by `BWLISS_GLINT_LIBRARY`, or probes
+    /// executable-relative, user, and standard distro install directories.
     pub fn from_env() -> Result<Self, EffectsError> {
-        let path = env::var_os(LIBRARY_ENV)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_LIBRARY));
+        if let Some(explicit) = env::var_os(LIBRARY_ENV) {
+            return Self::load(Path::new(&explicit));
+        }
+        let path = resolve_library_path();
         Self::load(&path)
     }
 
@@ -166,6 +166,33 @@ impl EffectsGeometry {
             }
         }
     }
+}
+
+fn library_search_candidates() -> Vec<PathBuf> {
+    let mut paths = Vec::with_capacity(10);
+    if let Ok(exe) = env::current_exe() {
+        if let Some(prefix) = exe.parent().and_then(Path::parent) {
+            paths.push(prefix.join("lib/bwliss/libglint.so"));
+            paths.push(prefix.join("lib64/bwliss/libglint.so"));
+            paths.push(prefix.join("lib/libglint.so"));
+        }
+    }
+    if let Some(home) = env::var_os("HOME") {
+        paths.push(PathBuf::from(home).join(".local/lib/bwliss/libglint.so"));
+    }
+    paths.push(PathBuf::from(DEFAULT_LIBRARY));
+    paths.push(PathBuf::from("/usr/lib/bwliss/libglint.so"));
+    paths.push(PathBuf::from("/usr/lib64/bwliss/libglint.so"));
+    paths.push(PathBuf::from("/usr/lib/x86_64-linux-gnu/bwliss/libglint.so"));
+    paths.push(PathBuf::from("/usr/lib/aarch64-linux-gnu/bwliss/libglint.so"));
+    paths
+}
+
+fn resolve_library_path() -> PathBuf {
+    library_search_candidates()
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_LIBRARY))
 }
 
 #[cfg(test)]

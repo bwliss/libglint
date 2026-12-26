@@ -676,6 +676,25 @@ impl IRect {
     }
 }
 
+/// Edge of the window where the titlebar is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TitlebarPosition {
+    /// Traditional titlebar above the content (default).
+    #[default]
+    Top,
+    /// Titlebar placed below the content.
+    Bottom,
+}
+
+impl TitlebarPosition {
+    /// Returns `true` when the titlebar sits along the bottom edge.
+    #[must_use]
+    pub const fn is_bottom(self) -> bool {
+        matches!(self, Self::Bottom)
+    }
+}
+
 /// Inputs to [`plan_titlebar_frame`]. See the module docs for the
 /// per-mode meaning of `outer`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -696,6 +715,8 @@ pub struct TitlebarFrameInput {
     pub border_width: i32,
     /// Output scale; the logical plan does not depend on it.
     pub scale: f64,
+    /// Which horizontal edge carries the titlebar (`Top` or `Bottom`).
+    pub position: TitlebarPosition,
 }
 
 /// The planned frame: every rect a draw site needs, derived once.
@@ -767,58 +788,101 @@ pub fn plan_titlebar_frame(input: &TitlebarFrameInput) -> TitlebarFrame {
         0.0
     };
 
+    let bottom = input.position.is_bottom();
     let (bar_rect, content_rect, content_radii, bar_radii, overlay, overlay_radii) =
         if input.bar_visible && input.attached {
-            // Bar inside the top of the outer box; content below it.
+            // Bar inside the top or bottom of the outer box; content fills the rest.
             // The strip is capped so the content keeps >= 1px.
             let eff_h = bar_h.min(outer.h - 1);
             if eff_h > 0 {
-                let bar = IRect::new(outer.x, outer.y, outer.w, eff_h);
-                let content = IRect::new(
-                    outer.x,
-                    outer.y.saturating_add(eff_h),
-                    outer.w,
-                    outer.h - eff_h,
-                );
-                (
-                    Some(bar),
-                    content,
-                    fit_radii_i32([junction, junction, obr, obl], content.w, content.h),
-                    fit_radii_i32([otl, otr, junction, junction], bar.w, bar.h),
-                    None,
-                    [0.0; 4],
-                )
+                if bottom {
+                    let content = IRect::new(outer.x, outer.y, outer.w, outer.h - eff_h);
+                    let bar = IRect::new(
+                        outer.x,
+                        outer.y.saturating_add(outer.h - eff_h),
+                        outer.w,
+                        eff_h,
+                    );
+                    (
+                        Some(bar),
+                        content,
+                        fit_radii_i32([otl, otr, junction, junction], content.w, content.h),
+                        fit_radii_i32([junction, junction, obr, obl], bar.w, bar.h),
+                        None,
+                        [0.0; 4],
+                    )
+                } else {
+                    let bar = IRect::new(outer.x, outer.y, outer.w, eff_h);
+                    let content = IRect::new(
+                        outer.x,
+                        outer.y.saturating_add(eff_h),
+                        outer.w,
+                        outer.h - eff_h,
+                    );
+                    (
+                        Some(bar),
+                        content,
+                        fit_radii_i32([junction, junction, obr, obl], content.w, content.h),
+                        fit_radii_i32([otl, otr, junction, junction], bar.w, bar.h),
+                        None,
+                        [0.0; 4],
+                    )
+                }
             } else {
                 (None, outer, outer_radii, [0.0; 4], None, [0.0; 4])
             }
         } else if input.bar_visible {
             // Detached (floating): the outer box is the content box
-            // and the bar expands upward from it. The bar texture uses
-            // the top radius on all four corners.
+            // and the bar expands upward (Top) or downward (Bottom).
             if bar_h > 0 {
-                let bar = IRect::new(outer.x, outer.y.saturating_sub(bar_h), outer.w, bar_h);
-                (
-                    Some(bar),
-                    outer,
-                    outer_radii,
-                    fit_radii_i32([otl, otr, otl, otr], bar.w, bar.h),
-                    None,
-                    [0.0; 4],
-                )
+                if bottom {
+                    let bar = IRect::new(outer.x, outer.bottom(), outer.w, bar_h);
+                    (
+                        Some(bar),
+                        outer,
+                        outer_radii,
+                        fit_radii_i32([obr, obl, obr, obl], bar.w, bar.h),
+                        None,
+                        [0.0; 4],
+                    )
+                } else {
+                    let bar = IRect::new(outer.x, outer.y.saturating_sub(bar_h), outer.w, bar_h);
+                    (
+                        Some(bar),
+                        outer,
+                        outer_radii,
+                        fit_radii_i32([otl, otr, otl, otr], bar.w, bar.h),
+                        None,
+                        [0.0; 4],
+                    )
+                }
             } else {
                 (None, outer, outer_radii, [0.0; 4], None, [0.0; 4])
             }
         } else {
             // Hidden (fullscreen auto-hide): content keeps the full
             // box — hiding must not reflow it. The reveal bar draws
-            // over the top strip inside the box.
+            // over the top or bottom strip inside the box.
             let overlay_h = bar_h.min(outer.h);
             let (overlay, overlay_radii) = if overlay_h > 0 {
-                let rect = IRect::new(outer.x, outer.y, outer.w, overlay_h);
-                (
-                    Some(rect),
-                    fit_radii_i32([otl, otr, 0.0, 0.0], rect.w, rect.h),
-                )
+                if bottom {
+                    let rect = IRect::new(
+                        outer.x,
+                        outer.bottom().saturating_sub(overlay_h),
+                        outer.w,
+                        overlay_h,
+                    );
+                    (
+                        Some(rect),
+                        fit_radii_i32([0.0, 0.0, obr, obl], rect.w, rect.h),
+                    )
+                } else {
+                    let rect = IRect::new(outer.x, outer.y, outer.w, overlay_h);
+                    (
+                        Some(rect),
+                        fit_radii_i32([otl, otr, 0.0, 0.0], rect.w, rect.h),
+                    )
+                }
             } else {
                 (None, [0.0; 4])
             };
@@ -883,10 +947,28 @@ pub fn bar_slide_offset(progress: f64, bar_height: i32, attached: bool) -> i32 {
 /// `-bar_height` hidden), and 0 for detached bars, which do not slide.
 #[must_use]
 pub fn bar_slide_dy(progress: f64, bar_height: i32, attached: bool) -> i32 {
+    bar_slide_dy_for(progress, bar_height, attached, TitlebarPosition::Top)
+}
+
+/// Position-aware draw Y offset for a fullscreen sliding titlebar:
+/// `-bar_height..=0` for [`TitlebarPosition::Top`] and `0..=bar_height` for
+/// [`TitlebarPosition::Bottom`].
+#[must_use]
+pub fn bar_slide_dy_for(
+    progress: f64,
+    bar_height: i32,
+    attached: bool,
+    position: TitlebarPosition,
+) -> i32 {
     if !attached {
         return 0;
     }
-    bar_slide_offset(progress, bar_height, attached) - bar_height.max(0)
+    let delta = bar_height.max(0) - bar_slide_offset(progress, bar_height, attached);
+    if position.is_bottom() {
+        delta
+    } else {
+        -delta
+    }
 }
 
 /// Horizontal slot for the traffic-light cluster or the title. There
@@ -1195,6 +1277,7 @@ mod tests {
             bar_bottom_radius: 4.0,
             border_width: 2,
             scale: 1.0,
+            position: TitlebarPosition::Top,
         }
     }
 
@@ -1397,5 +1480,33 @@ mod tests {
         assert_eq!(bar_slide_dy(1.0, 35, true), 0);
         assert_eq!(bar_slide_dy(0.0, 35, true), -35);
         assert_eq!(bar_slide_dy(0.5, 35, false), 0);
+        assert_eq!(bar_slide_dy_for(1.0, 35, true, TitlebarPosition::Bottom), 0);
+        assert_eq!(bar_slide_dy_for(0.0, 35, true, TitlebarPosition::Bottom), 35);
+        assert_eq!(bar_slide_dy_for(0.5, 35, true, TitlebarPosition::Bottom), 17);
+    }
+
+    #[test]
+    fn bottom_titlebar_plans_attached_detached_and_hidden() {
+        let outer = IRect::new(100, 50, 800, 600);
+        let mut inp = input(outer, true, true);
+        inp.position = TitlebarPosition::Bottom;
+        inp.outer_radii = [8.0, 8.0, 13.0, 13.0];
+        let attached = plan_titlebar_frame(&inp);
+        assert_eq!(attached.content_rect, IRect::new(100, 50, 800, 565));
+        assert_eq!(attached.bar_rect, Some(IRect::new(100, 615, 800, 35)));
+        assert_eq!(attached.content_radii, [8.0, 8.0, 4.0, 4.0]);
+        assert_eq!(attached.bar_radii, [4.0, 4.0, 13.0, 13.0]);
+
+        inp.attached = false;
+        let detached = plan_titlebar_frame(&inp);
+        assert_eq!(detached.content_rect, outer);
+        assert_eq!(detached.bar_rect, Some(IRect::new(100, 650, 800, 35)));
+        assert_eq!(detached.shadow_rect, IRect::new(100, 50, 800, 635));
+
+        inp.bar_visible = false;
+        let hidden = plan_titlebar_frame(&inp);
+        assert_eq!(hidden.bar_rect, None);
+        assert_eq!(hidden.bar_overlay_rect, Some(IRect::new(100, 615, 800, 35)));
+        assert_eq!(hidden.bar_overlay_radii, [0.0, 0.0, 13.0, 13.0]);
     }
 }

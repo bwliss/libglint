@@ -54,6 +54,7 @@
 pub mod a11y;
 pub mod auth_field;
 pub mod backdrop;
+pub mod bento;
 pub mod checkbox;
 pub mod context_menu;
 pub mod controls;
@@ -98,6 +99,7 @@ pub mod views;
 pub mod vulkan;
 pub mod widgets;
 
+pub use atomical::logging;
 pub use backdrop::ImageTone;
 pub use context_menu::{
     ContextMenu, ContextMenuEntry, ContextMenuItem, ContextMenuKey, ContextMenuKeyOutcome,

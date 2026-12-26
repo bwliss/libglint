@@ -1537,7 +1537,7 @@ fn log_adapter(info: &wgpu::AdapterInfo) {
         driver: info.driver.clone(),
         driver_info: info.driver_info.clone(),
     };
-    eprintln!("Bwliss renderer: Vulkan — {summary}");
+    atomical::log_prod!("glint: vulkan — {summary}");
 }
 
 fn physical_dim(logical: u32, scale: f64) -> u32 {

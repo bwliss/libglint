@@ -50,7 +50,7 @@ impl Renderer {
     pub fn new() -> Result<Self, RenderError> {
         let geometry = EffectsGeometry::from_env()?;
         if let Some(abi) = geometry.abi_version() {
-            eprintln!("Glint: shared libglint ABI {abi} active");
+            atomical::log_prod!("glint: shared libglint ABI {abi} active");
         }
         Self::with_geometry(geometry)
     }
@@ -186,7 +186,7 @@ impl Renderer {
             Ok(payload) => self.apply_warmup_payload(payload),
             Err(std::sync::mpsc::TryRecvError::Empty) => self.warmup_rx = Some(rx),
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                eprintln!("glint: text warmup thread disconnected unexpectedly");
+                atomical::log_warn_ii!("glint: text warmup thread disconnected unexpectedly");
                 self.warmup_pending = None;
                 self.fonts = Some(Fonts::new());
             }
@@ -226,9 +226,7 @@ impl Renderer {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let worker_texts = texts.clone();
-        let spawned = std::thread::Builder::new()
-            .name("glint-text-warmup".to_owned())
-            .spawn(move || {
+        let spawned = atomical::spawn_named("glint-text-warmup", move || {
                 let mut shaped = Vec::new();
                 let sans_family = fonts.sans_family.clone();
                 let mono_family = fonts.mono_family.clone();
@@ -301,7 +299,7 @@ impl Renderer {
                 self.warmup_pending = Some((texts, scale));
             }
             Err(err) => {
-                eprintln!("glint: could not spawn text warmup thread: {err}");
+                atomical::log_warn_ii!("glint: could not spawn text warmup thread: {err}");
                 self.fonts = Some(Fonts::new());
             }
         }
@@ -525,9 +523,8 @@ impl Renderer {
         let effective = self.find_installed_family(&resolved).unwrap_or_else(|| {
             // Surface the miss instead of silently shaping in the
             // platform fallback font.
-            eprintln!(
-                "glint: configured font family {resolved:?} is not installed; \
-                     text will fall back to the platform sans"
+            atomical::log_warn_ii!(
+                "glint: configured font family {resolved:?} is not installed; text will fall back to the platform sans"
             );
             resolved.clone()
         });
