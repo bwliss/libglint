@@ -28,9 +28,10 @@ fn js_round(value: f32) -> f32 {
     }
 }
 
-/// The bundled brand family (`assets/fonts/GoogleSansFlex.ttf` in Lucid,
-/// loaded by `Theme.qml`'s `flexLoader`).
-pub const BRAND_FAMILY: &str = "Google Sans Flex";
+/// The bundled brand family (`assets/fonts/AlloVariable.ttf`).
+pub const BRAND_FAMILY: &str = "Allo Variable";
+/// The bundled document family (`assets/fonts/Figtree.ttf`).
+pub const DOCUMENT_FAMILY: &str = "Figtree";
 /// The legacy shipped default name that aliases to [`BRAND_FAMILY`].
 pub const LEGACY_GOOGLE_SANS: &str = "Google Sans";
 
@@ -458,27 +459,23 @@ mod tests {
     }
 
     #[test]
-    fn google_sans_alias_resolves_to_the_flex_brand() {
-        // Theme.qml: fontFamily "" or "Google Sans" -> brandFamily.
-        assert_eq!(resolve_sans_family("", true), "Google Sans Flex");
-        assert_eq!(resolve_sans_family("Google Sans", true), "Google Sans Flex");
-        assert_eq!(resolve_sans_family("google sans", true), "Google Sans Flex");
-        assert_eq!(resolve_sans_family("Default", true), "Google Sans Flex");
-        // Without the bundle, Lucid keeps the literal legacy name.
+    fn google_sans_alias_resolves_to_the_brand_family() {
+        // "" or legacy "Google Sans" -> bundled Allo Variable brandFamily.
+        assert_eq!(resolve_sans_family("", true), "Allo Variable");
+        assert_eq!(resolve_sans_family("Google Sans", true), "Allo Variable");
+        assert_eq!(resolve_sans_family("google sans", true), "Allo Variable");
+        assert_eq!(resolve_sans_family("Default", true), "Allo Variable");
+        // Without the bundle, keep the literal legacy name.
         assert_eq!(resolve_sans_family("Google Sans", false), "Google Sans");
         assert_eq!(resolve_sans_family("", false), "Google Sans");
-        // Any other configured family is used verbatim (the live
-        // Allo Variable preference must not be rewritten to the brand).
+        // Any other configured family is used verbatim.
         assert_eq!(resolve_sans_family("Allo Variable", true), "Allo Variable");
         assert_eq!(resolve_sans_family("  Inter ", true), "Inter");
-        assert_eq!(
-            resolve_sans_family("Google Sans Flex", true),
-            "Google Sans Flex"
-        );
-        assert!(is_flex_family("Google Sans Flex", true));
-        assert!(is_flex_family("google sans flex", true));
-        assert!(!is_flex_family("Google Sans Flex", false));
-        assert!(!is_flex_family("Allo Variable", true));
+        assert_eq!(resolve_sans_family("Figtree", true), "Figtree");
+        assert!(is_flex_family("Allo Variable", true));
+        assert!(is_flex_family("allo variable", true));
+        assert!(!is_flex_family("Allo Variable", false));
+        assert!(!is_flex_family("Figtree", true));
     }
 
     #[test]

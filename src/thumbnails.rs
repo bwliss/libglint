@@ -74,6 +74,7 @@ impl Thumbnails {
                 | "jpeg"
                 | "webp"
                 | "gif"
+                | "svg"
                 | "bmp"
                 | "tiff"
                 | "tif"
@@ -116,7 +117,15 @@ impl Thumbnails {
 
 fn generate(path: &Path) -> Option<CachedPreview> {
     let bytes = read_bounded_file(path, MAX_BACKDROP_INPUT_BYTES)?;
-    let grid = Arc::new(decode_backdrop_asset(&bytes, EDGE).ok()?);
+    let is_svg = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    let grid = if is_svg {
+        Arc::new(crate::icons::decode_svg_asset(&bytes, EDGE)?)
+    } else {
+        Arc::new(decode_backdrop_asset(&bytes, EDGE).ok()?)
+    };
     let max_dim = grid.width.max(grid.height);
     let list = if max_dim > LIST_EDGE {
         let scale = LIST_EDGE as f32 / max_dim as f32;

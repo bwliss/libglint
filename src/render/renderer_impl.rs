@@ -240,18 +240,17 @@ impl Renderer {
                         FontFamily::Display if sans_family.is_some() => {
                             Family::Name(sans_family.as_deref().unwrap())
                         }
-                        FontFamily::Display if fonts.has_display => Family::Name("Fredoka"),
+                        FontFamily::Display if fonts.has_sans => Family::Name("Allo Variable"),
                         FontFamily::Display if fonts.has_ui => Family::Name("Figtree"),
                         FontFamily::Display => Family::SansSerif,
                         FontFamily::Mono if mono_family.is_some() => {
                             Family::Name(mono_family.as_deref().unwrap())
                         }
-                        FontFamily::Mono if fonts.has_mono => Family::Name("Google Sans Code"),
                         FontFamily::Mono => Family::Monospace,
                         FontFamily::Sans if sans_family.is_some() => {
                             Family::Name(sans_family.as_deref().unwrap())
                         }
-                        FontFamily::Sans if fonts.has_sans => Family::Name("Google Sans Flex"),
+                        FontFamily::Sans if fonts.has_sans => Family::Name("Allo Variable"),
                         FontFamily::Sans if fonts.has_ui => Family::Name("Figtree"),
                         FontFamily::Sans => Family::SansSerif,
                     };

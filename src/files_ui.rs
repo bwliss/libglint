@@ -927,6 +927,8 @@ pub struct FileViewInput<'a> {
     pub scroll_y: f32,
     /// Horizontal page-push offset.
     pub push_x: f32,
+    /// Vertical settle offset (e.g. rows gliding up after a deletion).
+    pub push_y: f32,
     /// Content fade 0..=1.
     pub view_fade: f32,
     /// Grid mode with icon-size preference.
@@ -1152,7 +1154,7 @@ pub fn paint_file_list(
     for (slot, item) in input.items.iter().enumerate() {
         let row = Rect::new(
             pane.x + dp(10.0) + input.push_x,
-            view_top + slot as f32 * row_h - scroll_y,
+            view_top + slot as f32 * row_h - scroll_y + input.push_y,
             (pane.w - dp(20.0)).max(0.0),
             row_h,
         );
@@ -1444,7 +1446,7 @@ pub fn paint_file_grid(
         let row = slot / cols;
         let cell = Rect::new(
             view.x + col as f32 * cell_w + input.push_x,
-            view.y + row as f32 * cell_h - scroll_y,
+            view.y + row as f32 * cell_h - scroll_y + input.push_y,
             cell_w,
             cell_h,
         );
@@ -1717,6 +1719,8 @@ pub struct PreviewModel<'a> {
     pub icon: &'static str,
     /// Stacked-card glyphs for `PreviewKind::Many`.
     pub stack_icons: &'a [&'static str],
+    /// Whether to show the pane's Open button.
+    pub show_open: bool,
 }
 
 /// Preview pane button geometry.
@@ -1862,19 +1866,19 @@ pub fn paint_preview_pane(
                     [0.0; 4],
                     with_a(style.outline(), 0.35),
                 );
-                if let Some(glyph) = model.stack_icons.get(idx) {
-                    icon(
-                        scene,
-                        card.cx(),
-                        card.cy(),
-                        glyph,
-                        dp(28.0),
-                        if idx + 1 == count {
-                            style.on_accent_container()
-                        } else {
-                            style.dim()
-                        },
-                    );
+                // Only paint the front card's glyph: the renderer draws all
+                // rects before all text/icons, so back-card glyphs bleed through.
+                if idx + 1 == count {
+                    if let Some(glyph) = model.stack_icons.get(idx) {
+                        icon(
+                            scene,
+                            card.cx(),
+                            card.cy(),
+                            glyph,
+                            dp(28.0),
+                            style.on_accent_container(),
+                        );
+                    }
                 }
             }
         }
@@ -1959,7 +1963,8 @@ pub fn paint_preview_pane(
     let button_h = dp(34.0);
     let button_y = sheet.bottom() - margin - button_h;
     if button_y > y + dp(4.0) {
-        let has_open = model.title != "Nothing to preview" && !model.rows.is_empty();
+        let has_open =
+            model.show_open && model.title != "Nothing to preview" && !model.rows.is_empty();
         if has_open {
             let open_rect = Rect::new(inner_x, button_y, dp(80.0), button_h);
             let font = style.label_large;
@@ -2369,6 +2374,7 @@ mod tests {
             viewport: Rect::new(0.0, 40.0, 500.0, 200.0),
             scroll_y: 0.0,
             push_x: 0.0,
+            push_y: 0.0,
             view_fade: 1.0,
             grid: None,
             sort: FileSort {
@@ -2417,6 +2423,7 @@ mod tests {
                 text_lines: &[],
                 icon: "description",
                 stack_icons: &[],
+                show_open: true,
             },
             &style,
             0.0,

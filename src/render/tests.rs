@@ -351,7 +351,7 @@ fn variable_flex_family_keeps_requested_weights() {
             16.0,
             weight,
             FontFamily::Sans,
-            Family::Name("Google Sans Flex"),
+            Family::Name("Allo Variable"),
             1.0,
             None,
             false,
@@ -365,8 +365,8 @@ fn variable_flex_family_keeps_requested_weights() {
                 .is_some_and(|face| face
                     .families
                     .iter()
-                    .any(|(name, _)| name == "Google Sans Flex"))),
-            "Flex family fell back at {weight}"
+                    .any(|(name, _)| name == "Allo Variable"))),
+            "brand family fell back at {weight}"
         );
     }
 }
@@ -374,15 +374,12 @@ fn variable_flex_family_keeps_requested_weights() {
 #[test]
 fn shape_text_produces_glyphs_and_wraps() {
     let mut fonts = Fonts::new();
-    assert!(fonts.has_sans, "bundled Google Sans Flex did not load");
-    assert!(fonts.has_display, "bundled Fredoka did not load");
+    assert!(fonts.has_sans, "bundled Allo Variable did not load");
     assert!(fonts.has_ui, "bundled Figtree did not load");
-    assert!(fonts.has_mono, "bundled Google Sans Code did not load");
     for (role, name) in [
-        (FontFamily::Display, "Fredoka"),
+        (FontFamily::Display, "Allo Variable"),
         (FontFamily::Sans, "Figtree"),
-        (FontFamily::Mono, "Google Sans Code"),
-        (FontFamily::Sans, "Google Sans Flex"),
+        (FontFamily::Sans, "Allo Variable"),
     ] {
         let runs = shape_text(
             &mut fonts,
@@ -429,7 +426,7 @@ fn emoji_shaping_resolves_to_a_color_glyph() {
         16.0,
         400,
         FontFamily::Sans,
-        Family::Name("Google Sans Flex"),
+        Family::Name("Allo Variable"),
         1.0,
         None,
         false,
@@ -1647,7 +1644,7 @@ fn rond_axis_changes_glyph_raster_and_drops_on_static_fonts() {
     assert_eq!(scene.texts[0].rond, 0.0);
 
     let mut renderer = Renderer::new_embedded().expect("embedded renderer");
-    renderer.set_font_family("Google Sans Flex");
+    renderer.set_font_family("Allo Variable");
     let render = |renderer: &mut Renderer, rond: f32| {
         let mut s = Scene::new([0.0, 0.0, 0.0, 1.0]);
         s.text(

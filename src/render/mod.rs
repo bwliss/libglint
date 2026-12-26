@@ -37,10 +37,8 @@ const RECT_INSTANCE_BYTES: usize = std::mem::size_of::<RectInstance>();
 const GLYPH_INSTANCE_BYTES: usize = std::mem::size_of::<GlyphInstance>();
 const IMAGE_INSTANCE_BYTES: usize = std::mem::size_of::<ImageInstance>();
 
-const BUNDLED_SANS: &[u8] = include_bytes!("../../assets/fonts/GoogleSansFlex.ttf");
-const BUNDLED_DISPLAY: &[u8] = include_bytes!("../../assets/fonts/Fredoka.ttf");
+const BUNDLED_SANS: &[u8] = include_bytes!("../../assets/fonts/AlloVariable.ttf");
 const BUNDLED_UI: &[u8] = include_bytes!("../../assets/fonts/Figtree.ttf");
-const BUNDLED_MONO: &[u8] = include_bytes!("../../assets/fonts/GoogleSansCode.ttf");
 /// The single source of truth for every Bwliss mark drawn by the shell.
 const MARK_SVG: &[u8] = include_bytes!("../../assets/branding/bwliss-mark.svg");
 const COMPACT_SVG: &[u8] = include_bytes!("../../assets/branding/bwliss-compact.svg");
@@ -1343,8 +1341,8 @@ struct Fonts {
 
 impl Fonts {
     fn new() -> Self {
-        let mut sources = Vec::with_capacity(4 + IconVariant::ALL.len());
-        for bytes in [BUNDLED_UI, BUNDLED_DISPLAY, BUNDLED_MONO, BUNDLED_SANS] {
+        let mut sources = Vec::with_capacity(2 + IconVariant::ALL.len());
+        for bytes in [BUNDLED_UI, BUNDLED_SANS] {
             sources.push(fontdb::Source::Binary(std::sync::Arc::new(bytes.to_vec())));
         }
         for variant in IconVariant::ALL {
@@ -1364,8 +1362,8 @@ impl Fonts {
         }
         let variable_families = register_variable_weights(&mut db);
         db.set_monospace_family("Noto Sans Mono");
-        db.set_sans_serif_family("Open Sans");
-        db.set_serif_family("DejaVu Serif");
+        db.set_sans_serif_family("Allo Variable");
+        db.set_serif_family("Figtree");
         let locale = std::env::var("LC_ALL")
             .ok()
             .filter(|v| !v.is_empty())
@@ -1385,17 +1383,11 @@ impl Fonts {
         let mut has_icons = false;
         for face in system.db().faces() {
             for (name, _) in &face.families {
-                if name.eq_ignore_ascii_case("Google Sans Flex") {
+                if name.eq_ignore_ascii_case("Allo Variable") {
                     has_sans = true;
-                }
-                if name.eq_ignore_ascii_case("Fredoka") {
-                    has_display = true;
                 }
                 if name.eq_ignore_ascii_case("Figtree") {
                     has_ui = true;
-                }
-                if name.eq_ignore_ascii_case("Google Sans Code") {
-                    has_mono = true;
                 }
                 if IconVariant::ALL
                     .iter()
