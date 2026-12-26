@@ -1,41 +1,32 @@
-# libglint
+<p align="center"><img src="assets/branding/bwliss-icon.svg" width="128" alt=""></p>
+<h1 align="center">libglint</h1>
+<p align="center">Material 3 Expressive UI for Bwliss and KitWM.</p>
 
-A very handy UI/Graphics Rust library utilizing a mix of wgpu and Vulkan.
-Glint provides fast Material 3 Expressive drawing, typography, icons,
-layout, themes, spec-aligned motion, focus/input/hit testing, accessibility
-nodes and custom shape/image rendering, plus the shared effect-geometry C
-ABI used by KitWM and Bwliss.
+<p align="center">
+  <a href="https://github.com/bwliss/libglint/blob/main/Cargo.toml">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/version-v0.1.0.svg?variant=secondary&size=sm&mode=dark&logo=git">
+      <img alt="Version" src="https://shieldcn.dev/badge/version-v0.1.0.svg?variant=secondary&size=sm&mode=light&logo=git">
+    </picture>
+  </a>
+  <a href="https://github.com/bwliss/libglint/actions/workflows/ci.yml">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/CI-GitHub%20Actions.svg?variant=secondary&size=sm&mode=dark&logo=githubactions">
+      <img alt="CI" src="https://shieldcn.dev/badge/CI-GitHub%20Actions.svg?variant=secondary&size=sm&mode=light&logo=githubactions">
+    </picture>
+  </a>
+  <a href="LICENSE">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/license-Apache--2.0.svg?variant=secondary&size=sm&mode=dark&logo=lu:scale">
+      <img alt="License" src="https://shieldcn.dev/badge/license-Apache--2.0.svg?variant=secondary&size=sm&mode=light&logo=lu:scale">
+    </picture>
+  </a>
+</p>
 
-```sh
-cargo test --lib
-cargo build --release
-cargo run --bin glint-render -- --out card.png
-```
+Glint draws widgets, type, icons, and animated shapes into Wayland surfaces or offscreen images. The default `client` feature includes the shared-library loader. Build with `compositor` for Smithay/Vulkan integration.
 
-See [USAGE.md](USAGE.md) for rendering to images and Wayland surfaces,
-driving interactions and animation states, the widget/layout APIs, and the
-`libglint.so` C ABI.
+With `libatomical` checked out next to this repo, run `cargo test --locked`. See [USAGE.md](USAGE.md) for the renderer and C ABI, and [NOTICE](NOTICE) for third-party code and assets.
 
-## Features
+for inquiries, contact hello@buwryy.net
 
-- `client` (default): safe explicit loader for `libglint.so` and the shared
-  effects-geometry path.
-- `compositor`: optional Smithay/Vulkan compositor integration
-  (`glint::vulkan`). Requires the pinned Smithay revision in `Cargo.toml`.
-
-## Host windowing
-
-The renderer is windowing-system agnostic: apps supply Wayland/X11 raw window
-handles (for example SDL3 host windows), or use the headless offscreen path.
-The `compositor` feature no longer depends on winit.
-
-## Credits
-
-Effect shaders and geometry in this repository are original Glint
-implementations (Apache-2.0); they historically derive from Kit/Copland
-work adapted from niri (GPL-3.0-or-later) and scenefx (MIT), which has
-been replaced — see `NOTICE` for what remains third-party and GPL.
-Material shape geometry is ported from AndroidX
-`androidx.graphics.shapes` (Apache-2.0). Bundled fonts are under the SIL
-Open Font License (see `assets/fonts/`). Material Symbols path data is
-from Google Material Symbols (Apache-2.0; see `assets/symbols/NOTICE`).
+<p align="center">made with ♡ by <a href="https://github.com/buwryme">buwryme</a></p>

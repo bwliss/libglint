@@ -33,8 +33,6 @@ const RECT_INSTANCE_BYTES: usize = std::mem::size_of::<RectInstance>();
 const GLYPH_INSTANCE_BYTES: usize = std::mem::size_of::<GlyphInstance>();
 const IMAGE_INSTANCE_BYTES: usize = std::mem::size_of::<ImageInstance>();
 
-const BUNDLED_SANS: &[u8] = include_bytes!("../../assets/fonts/AlloVariable.ttf");
-const BUNDLED_UI: &[u8] = include_bytes!("../../assets/fonts/Figtree.ttf");
 
 const MARK_SVG: &[u8] = include_bytes!("../../assets/branding/bwliss-mark.svg");
 const COMPACT_SVG: &[u8] = include_bytes!("../../assets/branding/bwliss-compact.svg");
@@ -1220,9 +1218,7 @@ struct Fonts {
     swash: SwashCache,
     rond_scale: swash::scale::ScaleContext,
     has_sans: bool,
-    has_display: bool,
     has_ui: bool,
-    has_mono: bool,
     has_icons: bool,
     sans_family: Option<String>,
     mono_family: Option<String>,
@@ -1236,8 +1232,13 @@ struct Fonts {
 
 impl Fonts {
     fn new() -> Self {
-        let mut sources = Vec::with_capacity(2 + IconVariant::ALL.len());
-        for bytes in [BUNDLED_UI, BUNDLED_SANS] {
+        let mut sources = Vec::with_capacity(4 + IconVariant::ALL.len());
+        use crate::typography::{
+            BRAND_FAMILY, DOCUMENT_FAMILY, DOCUMENT_FONT, INTERFACE_FONT, MONOSPACE_FONT,
+            MONOSPACE_ITALIC_FONT, MONO_FAMILY,
+        };
+
+        for bytes in [DOCUMENT_FONT, INTERFACE_FONT, MONOSPACE_FONT, MONOSPACE_ITALIC_FONT] {
             sources.push(fontdb::Source::Binary(std::sync::Arc::new(bytes.to_vec())));
         }
         for variant in IconVariant::ALL {
@@ -1254,9 +1255,9 @@ impl Fonts {
             db.load_font_source(source);
         }
         let variable_families = register_variable_weights(&mut db);
-        db.set_monospace_family("Noto Sans Mono");
-        db.set_sans_serif_family("Allo Variable");
-        db.set_serif_family("Figtree");
+        db.set_monospace_family(MONO_FAMILY);
+        db.set_sans_serif_family(BRAND_FAMILY);
+        db.set_serif_family(DOCUMENT_FAMILY);
         let locale = std::env::var("LC_ALL")
             .ok()
             .filter(|v| !v.is_empty())
@@ -1270,9 +1271,7 @@ impl Fonts {
         );
 
         let mut has_sans = false;
-        let mut has_display = false;
         let mut has_ui = false;
-        let mut has_mono = false;
         let mut has_icons = false;
         for face in system.db().faces() {
             for (name, _) in &face.families {
@@ -1296,9 +1295,7 @@ impl Fonts {
             swash: SwashCache::new(),
             rond_scale: swash::scale::ScaleContext::new(),
             has_sans,
-            has_display,
             has_ui,
-            has_mono,
             has_icons,
 
             sans_family: if has_sans {

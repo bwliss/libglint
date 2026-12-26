@@ -1,7 +1,6 @@
 //! Glint — Material 3 Expressive UI and graphics for Rust (wgpu +.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-#![warn(missing_docs)]
 
 pub mod a11y;
 pub mod auth_field;

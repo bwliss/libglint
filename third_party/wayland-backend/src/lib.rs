@@ -2,7 +2,7 @@
 
 #![forbid(improper_ctypes)]
 #![deny(unsafe_op_in_unsafe_fn)]
-#![warn(missing_docs, missing_debug_implementations)]
+#![warn(missing_debug_implementations)]
 
 #![allow(clippy::duplicate_mod)]
 #![cfg_attr(unstable_coverage, feature(coverage_attribute))]

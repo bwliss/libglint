@@ -38,16 +38,27 @@ fn blur_clear(content: &Scene, linear: bool) -> Rgba {
 
 impl Renderer {
 
+    #[cfg(feature = "client")]
     pub fn new() -> Result<Self, RenderError> {
         let geometry = EffectsGeometry::from_env()?;
         if let Some(abi) = geometry.abi_version() {
             atomical::log_prod!("glint: shared libglint ABI {abi} active");
         }
-        Self::with_geometry(geometry)
+        Self::with_geometry(geometry, false)
+    }
+
+    #[cfg(not(feature = "client"))]
+    pub fn new() -> Result<Self, RenderError> {
+        Self::new_embedded()
     }
 
     pub fn new_embedded() -> Result<Self, RenderError> {
-        Self::with_geometry(EffectsGeometry::in_process())
+        Self::with_geometry(EffectsGeometry::in_process(), false)
+    }
+
+    /// Creates a standalone offscreen renderer that can use a software Vulkan driver.
+    pub fn new_embedded_with_software_fallback() -> Result<Self, RenderError> {
+        Self::with_geometry(EffectsGeometry::in_process(), true)
     }
 
     fn blur_downsample(dimensions: (u32, u32), phys_radius: f32) -> u32 {
@@ -109,12 +120,21 @@ impl Renderer {
         Ok((&layer.raw_binding, 0.01))
     }
 
-    fn with_geometry(geometry: EffectsGeometry) -> Result<Self, RenderError> {
+    fn with_geometry(geometry: EffectsGeometry, allow_software: bool) -> Result<Self, RenderError> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN,
             ..Default::default()
         });
-        let adapter = pick_adapter(&instance, None)?;
+        let adapter = pick_adapter(&instance, None).or_else(|error| {
+            if !allow_software {
+                return Err(error);
+            }
+            instance
+                .enumerate_adapters(wgpu::Backends::VULKAN)
+                .into_iter()
+                .next()
+                .ok_or(error)
+        })?;
         let info = adapter.get_info();
         log_adapter(&info);
         let gpu = Gpu::new(adapter, info)?;

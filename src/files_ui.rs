@@ -2461,6 +2461,10 @@ mod tests {
         let items = vec![FileItem {
             preview_path: None,
             id: 3,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            enter: 1.0,
+            pop: 1.0,
             name: "notes.txt",
             icon: "description",
             category_color: style.accent(),
@@ -2486,6 +2490,7 @@ mod tests {
             push_y: 0.0,
             view_fade: 1.0,
             grid: None,
+            shift_y: 0.0,
             sort: FileSort {
                 key: FileSortKey::Name,
                 desc: false,

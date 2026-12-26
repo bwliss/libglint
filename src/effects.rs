@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Effect-geometry provider used by the Glint renderer.
 
+#[cfg(feature = "client")]
 use std::env;
 use std::fmt;
-use std::path::{Path, PathBuf};
+#[cfg(any(feature = "client", test))]
+use std::path::Path;
+#[cfg(feature = "client")]
+use std::path::PathBuf;
 
+#[cfg(feature = "client")]
 use crate::loader::{Error as LoaderError, Library};
 use crate::CornerRadius;
 
@@ -15,16 +20,18 @@ pub const LIBRARY_ENV: &str = "BWLISS_GLINT_LIBRARY";
 #[derive(Debug)]
 
 pub enum EffectsError {
-
-    Load {
-
-        path: PathBuf,
-
-        source: LoaderError,
+    #[cfg(not(feature = "client"))]
+    InvalidGeometry {
+        radii: [f32; 4],
+        width: f32,
+        height: f32,
     },
 
-    Geometry {
+    #[cfg(feature = "client")]
+    Load { path: PathBuf, source: LoaderError },
 
+    #[cfg(feature = "client")]
+    Geometry {
         radii: [f32; 4],
 
         width: f32,
@@ -38,12 +45,20 @@ pub enum EffectsError {
 impl fmt::Display for EffectsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            #[cfg(not(feature = "client"))]
+            Self::InvalidGeometry {
+                radii,
+                width,
+                height,
+            } => write!(f, "invalid Glint radii {radii:?} for {width}x{height}"),
+            #[cfg(feature = "client")]
             Self::Load { path, source } => write!(
                 f,
                 "cannot load shared Glint effects from {}: {source}. \
                  Set {LIBRARY_ENV} to an absolute libglint.so path",
                 path.display()
             ),
+            #[cfg(feature = "client")]
             Self::Geometry {
                 radii,
                 width,
@@ -58,6 +73,7 @@ impl fmt::Display for EffectsError {
 }
 
 impl std::error::Error for EffectsError {
+    #[cfg(feature = "client")]
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Load { source, .. } | Self::Geometry { source, .. } => Some(source),
@@ -66,15 +82,19 @@ impl std::error::Error for EffectsError {
 }
 
 pub struct EffectsGeometry {
+    #[cfg(feature = "client")]
     library: Option<Library>,
 }
 
 impl EffectsGeometry {
-
     pub fn in_process() -> Self {
-        Self { library: None }
+        Self {
+            #[cfg(feature = "client")]
+            library: None,
+        }
     }
 
+    #[cfg(feature = "client")]
     pub fn from_env() -> Result<Self, EffectsError> {
         if let Some(explicit) = env::var_os(LIBRARY_ENV) {
             return Self::load(Path::new(&explicit));
@@ -83,6 +103,7 @@ impl EffectsGeometry {
         Self::load(&path)
     }
 
+    #[cfg(feature = "client")]
     pub fn load(path: &Path) -> Result<Self, EffectsError> {
         let library = Library::load(path).map_err(|source| EffectsError::Load {
             path: path.to_path_buf(),
@@ -94,7 +115,11 @@ impl EffectsGeometry {
     }
 
     pub fn abi_version(&self) -> Option<u32> {
-        self.library.as_ref().map(Library::abi_version)
+        #[cfg(feature = "client")]
+        return self.library.as_ref().map(Library::abi_version);
+
+        #[cfg(not(feature = "client"))]
+        None
     }
 
     pub fn fit_radii(
@@ -109,8 +134,9 @@ impl EffectsGeometry {
             bottom_right: radii[2],
             bottom_left: radii[3],
         };
-        match &self.library {
-            Some(library) => library
+        #[cfg(feature = "client")]
+        if let Some(library) = &self.library {
+            return library
                 .fit_radii(radius, width, height)
                 .map(|fitted| {
                     [
@@ -125,37 +151,46 @@ impl EffectsGeometry {
                     width,
                     height,
                     source,
-                }),
-            None => {
-                if !width.is_finite()
-                    || !height.is_finite()
-                    || width <= 0.0
-                    || height <= 0.0
-                    || radii.iter().any(|value| !value.is_finite())
-                {
-                    return Err(EffectsError::Geometry {
-                        radii,
-                        width,
-                        height,
-                        source: LoaderError::InvalidGeometry {
-                            width,
-                            height,
-                            status: crate::ffi::code::BAD_SIZE,
-                        },
-                    });
-                }
-                let fitted = radius.fitted(width, height);
-                Ok([
-                    fitted.top_left,
-                    fitted.top_right,
-                    fitted.bottom_right,
-                    fitted.bottom_left,
-                ])
-            }
+                });
         }
+
+        if !width.is_finite()
+            || !height.is_finite()
+            || width <= 0.0
+            || height <= 0.0
+            || radii.iter().any(|value| !value.is_finite())
+        {
+            #[cfg(feature = "client")]
+            return Err(EffectsError::Geometry {
+                radii,
+                width,
+                height,
+                source: LoaderError::InvalidGeometry {
+                    width,
+                    height,
+                    status: crate::ffi::code::BAD_SIZE,
+                },
+            });
+
+            #[cfg(not(feature = "client"))]
+            return Err(EffectsError::InvalidGeometry {
+                radii,
+                width,
+                height,
+            });
+        }
+
+        let fitted = radius.fitted(width, height);
+        Ok([
+            fitted.top_left,
+            fitted.top_right,
+            fitted.bottom_right,
+            fitted.bottom_left,
+        ])
     }
 }
 
+#[cfg(feature = "client")]
 fn library_search_candidates() -> Vec<PathBuf> {
     let mut paths = Vec::with_capacity(10);
     if let Ok(exe) = env::current_exe() {
@@ -171,11 +206,16 @@ fn library_search_candidates() -> Vec<PathBuf> {
     paths.push(PathBuf::from(DEFAULT_LIBRARY));
     paths.push(PathBuf::from("/usr/lib/bwliss/libglint.so"));
     paths.push(PathBuf::from("/usr/lib64/bwliss/libglint.so"));
-    paths.push(PathBuf::from("/usr/lib/x86_64-linux-gnu/bwliss/libglint.so"));
-    paths.push(PathBuf::from("/usr/lib/aarch64-linux-gnu/bwliss/libglint.so"));
+    paths.push(PathBuf::from(
+        "/usr/lib/x86_64-linux-gnu/bwliss/libglint.so",
+    ));
+    paths.push(PathBuf::from(
+        "/usr/lib/aarch64-linux-gnu/bwliss/libglint.so",
+    ));
     paths
 }
 
+#[cfg(feature = "client")]
 fn resolve_library_path() -> PathBuf {
     library_search_candidates()
         .into_iter()
@@ -217,6 +257,7 @@ mod tests {
         assert!(Path::new(DEFAULT_LIBRARY).is_absolute());
     }
 
+    #[cfg(feature = "client")]
     #[test]
     fn relative_library_path_is_rejected_with_context() {
         let error = EffectsGeometry::load(Path::new("libglint.so"))

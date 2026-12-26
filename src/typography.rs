@@ -12,7 +12,12 @@ fn js_round(value: f32) -> f32 {
 pub const BRAND_FAMILY: &str = "Allo Variable";
 
 pub const DOCUMENT_FAMILY: &str = "Figtree";
+pub const MONO_FAMILY: &str = "Google Sans Code";
 
+pub const INTERFACE_FONT: &[u8] = include_bytes!("../assets/fonts/AlloVariable.ttf");
+pub const DOCUMENT_FONT: &[u8] = include_bytes!("../assets/fonts/Figtree.ttf");
+pub const MONOSPACE_FONT: &[u8] = include_bytes!("../assets/fonts/GoogleSansCode-VF.ttf");
+pub const MONOSPACE_ITALIC_FONT: &[u8] = include_bytes!("../assets/fonts/GoogleSansCode-Italic-VF.ttf");
 pub const LEGACY_GOOGLE_SANS: &str = "Google Sans";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
