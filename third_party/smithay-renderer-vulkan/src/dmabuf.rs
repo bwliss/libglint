@@ -1,7 +1,4 @@
 //! DMA-BUF Zero-Copy Import for Vulkan in Clarion.
-//!
-//! Imports Wayland client DMA-BUF buffers into Vulkan textures (VkImage & VkImageView)
-//! without CPU copy, leveraging VK_EXT_image_drm_format_modifier and VK_KHR_external_memory_fd.
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
@@ -22,8 +19,6 @@ use super::{allocate_texture, TextureGpu, VulkanTexture};
 const MAX_CACHED_IMPORTS: usize = 64;
 const MAX_CACHED_IMPORT_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Number of oldest imports to discard before retaining a new allocation.
-/// Use actual memory requirements, including tiling/alignment and YUV planes.
 fn import_cache_evictions(
     mut allocations: impl ExactSizeIterator<Item = u64> + Clone,
     incoming: u64,
@@ -44,9 +39,6 @@ fn import_cache_evictions(
     Some(evictions)
 }
 
-/// Preserve driver objects across ordinary double/triple-buffer commits. The
-/// producer key remains weak and the value retains neither a Dmabuf nor a
-/// Wayland buffer owner, so release fences and wl_buffer.release are unaffected.
 pub(super) struct CachedDmabufTexture {
     texture: VulkanTexture,
     last_used: u64,
@@ -141,7 +133,6 @@ pub fn fourcc_to_vk_format(fourcc: Fourcc) -> Option<(vk::Format, bool)> {
     }
 }
 
-/// Vulkan DMA-BUF Importer.
 #[derive(Clone)]
 pub struct DmabufImporter {
     ctx: Arc<VulkanContext>,
@@ -174,12 +165,10 @@ impl DmabufImporter {
         }
     }
 
-    /// Import a Wayland client DMA-BUF into a VulkanTexture with default sampled usage.
     pub fn import_dmabuf(&self, dmabuf: &Dmabuf) -> Result<VulkanTexture, VulkanImportError> {
         let tick = self.cache_lookups.get().wrapping_add(1);
         self.cache_lookups.set(tick);
-        // Hits are cheap and the table is bounded. Expired producer keys are
-        // swept periodically on hits, and before every miss/new allocation.
+
         if tick.is_multiple_of(128) {
             self.prune_expired_imports();
         }
@@ -192,11 +181,7 @@ impl DmabufImporter {
         }
         self.prune_expired_imports();
         let yuv = is_yuv_format(dmabuf.format().code);
-        // Packed RGBA imports also carry TRANSFER_DST so the compositor
-        // can fulfill screencopy captures into a client DMA-BUF
-        // (ext-image-copy-capture / wlr-screencopy frame copies).
-        // Drivers that reject TRANSFER_DST for a given modifier keep
-        // working through the sampled-only fallback.
+
         let tex = if yuv {
             self.import_dmabuf_with_usage(dmabuf, vk::ImageUsageFlags::SAMPLED)?
         } else {
@@ -213,10 +198,7 @@ impl DmabufImporter {
                 )?,
             }
         };
-        // CPU-copy fallbacks (non-external optimal textures) are snapshots:
-        // caching one by wl_buffer identity would freeze its pixels while
-        // the client keeps repainting the allocation, so only cache live
-        // imports that alias the producer's memory.
+
         if !tex.inner.external {
             return Ok(tex);
         }
@@ -244,8 +226,7 @@ impl DmabufImporter {
                 discarded.extend(cache.insert(weak, CachedDmabufTexture::new(&tex, tick)));
             }
         }
-        // Driver destruction must not hold the import-table borrow. In-flight
-        // frames keep their own texture reference regardless of cache eviction.
+
         drop(discarded);
         Ok(tex)
     }
@@ -286,7 +267,6 @@ impl DmabufImporter {
         self.prune_expired_imports();
     }
 
-    /// Import a DMA-BUF with custom usage flags (e.g. COLOR_ATTACHMENT for scanout targets).
     pub fn import_dmabuf_with_usage(
         &self,
         dmabuf: &Dmabuf,
@@ -295,7 +275,6 @@ impl DmabufImporter {
         self.import_dmabuf_with_usage_and_model(dmabuf, usage, None)
     }
 
-    /// The immutable YCbCr sampler and image view share the declared matrix.
     pub(super) fn import_color_dmabuf(
         &self,
         dmabuf: &Dmabuf,
@@ -315,14 +294,10 @@ impl DmabufImporter {
         usage: vk::ImageUsageFlags,
         model_override: Option<vk::SamplerYcbcrModelConversion>,
     ) -> Result<VulkanTexture, VulkanImportError> {
-        // Measure actual driver imports, not the cheap shared-texture lookup.
+
         let _latency =
             crate::utils::latency::Span::new(crate::utils::latency::Operation::VulkanImport);
-        // A Vulkan context can intentionally run without Linux DMA-BUF
-        // interop (for example nested WSI on a driver that only exposes core
-        // Vulkan).  Do not issue DRM-modifier/external-memory pNext queries
-        // in that mode; callers can continue with SHM and internally-owned
-        // optimal-tiling images instead.
+
         if !self.ctx.supports_dmabuf_import {
             return Err(VulkanImportError::UnsupportedExtension);
         }
@@ -342,8 +317,6 @@ impl DmabufImporter {
         let strides: Vec<u32> = dmabuf.strides().collect();
         let handles: Vec<_> = dmabuf.handles().collect();
 
-        // Buffer::width/height cast signed dimensions to u32. Reject negative
-        // sizes before they become enormous Vulkan extents.
         if dmabuf.size().w <= 0
             || dmabuf.size().h <= 0
             || handles.is_empty()
@@ -355,9 +328,7 @@ impl DmabufImporter {
         {
             return Err(VulkanImportError::InvalidLayout);
         }
-        // A distinct FD for each memory plane requires a disjoint VkImage and
-        // per-plane vkBindImageMemory2. Duplicate FDs for one allocation use the
-        // simpler non-disjoint binding path.
+
         let fd_identity = |fd: i32| -> Result<(u64, u64), VulkanImportError> {
             let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
             if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } != 0 {
@@ -433,7 +404,7 @@ impl DmabufImporter {
                 .external_memory_features
                 .contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY)
         {
-            // Dedicated image allocations cannot bind a disjoint plane.
+
             return Err(VulkanImportError::UnsupportedExtension);
         }
         if yuv
@@ -494,9 +465,7 @@ impl DmabufImporter {
             } else {
                 vk::Filter::NEAREST
             };
-            // linux-dmabuf itself carries no matrix/range metadata. Follow the
-            // conventional SDR video policy until color-management metadata is
-            // threaded through the surface importer.
+
             let model = model_override.unwrap_or(if height <= 576 {
                 vk::SamplerYcbcrModelConversion::YCBCR_601
             } else {
@@ -512,7 +481,6 @@ impl DmabufImporter {
             None
         };
 
-        // Build plane layouts for explicit DRM modifiers
         let mut plane_layouts = Vec::with_capacity(num_planes);
         for i in 0..num_planes {
             let offset = offsets[i] as vk::DeviceSize;
@@ -562,16 +530,7 @@ impl DmabufImporter {
         gpu.current_layout.set(vk::ImageLayout::GENERAL);
         gpu.usage = usage;
         let device = &self.ctx.device;
-        // Single-plane LINEAR buffers fall back to a CPU copy when the
-        // driver cannot sample the allocation at its advertised stride.
-        // NVIDIA's driver silently aligns the explicit row pitch up to
-        // 32 bytes instead of rejecting a misaligned pitch, which shears
-        // tightly strided EGL buffers (e.g. Qt Quick) diagonally with
-        // wrap-around. Querying the subresource layout exposes the pitch
-        // the driver will actually use; a mismatch means the DRM image
-        // would sample the wrong texels, so import through CPU memory at
-        // the allocation's true stride instead (see
-        // import_linear_dmabuf_cpu).
+
         let linear_single = modifier == u64::from(Modifier::Linear) && num_planes == 1 && !yuv;
         gpu.image = match unsafe { device.create_image(&image_create_info, None) } {
             Ok(image) => image,
@@ -686,8 +645,7 @@ impl DmabufImporter {
             height,
             format: format.as_raw() as u32,
             has_alpha,
-            // GLES imports keep the same flag; GL clients submit Y_INVERTED
-            // DMA-BUFs that must be drawn flipped to appear upright.
+
             y_inverted: dmabuf.y_inverted(),
             inner: Arc::new(gpu),
             client_buffer: None,
@@ -695,14 +653,6 @@ impl DmabufImporter {
         })
     }
 
-    /// CPU-copy fallback for single-plane LINEAR DMA-BUFs whose stride the
-    /// driver will not sample at (pitch mismatch detected by the caller).
-    /// The allocation is mapped read-only under a dma-buf sync bracket,
-    /// rows are repacked to the tight stride, and the pixels are uploaded
-    /// into an optimal-tiling texture, exactly like an SHM import.
-    /// Returns InvalidLayout when the allocation is not CPU-mappable, so
-    /// the caller can surface the import failure instead of sampling
-    /// sheared texels.
     fn import_linear_dmabuf_cpu(
         &self,
         dmabuf: &Dmabuf,
@@ -766,11 +716,7 @@ impl DmabufImporter {
                 );
                 return Err(invalid());
             }
-            // Import happens on commit dispatch, potentially before the
-            // producer's GPU writes are visible to CPU reads. The dma-buf
-            // sync ioctl brackets the reads so the kernel flushes /
-            // invalidates caches (and waits in begin_cpu_access where the
-            // driver provides it) instead of copying a half-rendered frame.
+
             #[repr(C)]
             struct DmaBufSync {
                 flags: u64,
@@ -814,10 +760,6 @@ impl DmabufImporter {
         Ok(texture)
     }
 
-    /// Synchronously upload tightly packed pixels into a fresh optimal
-    /// texture and leave it in SHADER_READ_ONLY_OPTIMAL. Mirrors the
-    /// synchronous path in memory.rs; on a fence-wait failure the
-    /// in-flight resources are intentionally leaked rather than reused.
     fn upload_packed_pixels(
         &self,
         texture: &VulkanTexture,
@@ -930,8 +872,7 @@ impl DmabufImporter {
             return Err(err.into());
         }
         if let Err(err) = super::wait_for_fences(device, &[fence]) {
-            // The copy may still be in flight; never reuse its staging
-            // buffer, command buffer or texture storage.
+
             std::mem::forget(staging);
             let _ = (command, fence);
             return Err(err.into());
@@ -965,9 +906,7 @@ impl DmabufImporter {
         validate_linear_yuv_size: bool,
     ) -> Result<vk::DeviceMemory, VulkanImportError> {
         if validate_linear_yuv_size {
-            // A valid EGL allocation can still be smaller than this Vulkan
-            // image's actual requirements. Reject before duplicating/importing
-            // its FD; this is an interop constraint, not GPU memory exhaustion.
+
             let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
             let available = (unsafe { libc::fstat(handle.as_raw_fd(), stat.as_mut_ptr()) } == 0)
                 .then(|| unsafe { stat.assume_init() }.st_size)
@@ -989,11 +928,7 @@ impl DmabufImporter {
                 vk::MemoryPropertyFlags::empty(),
             )
             .ok_or(VulkanImportError::NoMatchingMemoryType)?;
-        // A prior NVIDIA probe consumed a dedicated-import FD on failure,
-        // while its non-dedicated failure retained it. Do not close an uncertain
-        // raw number: it may already refer to another thread's unrelated file.
-        // Reserve before duplication; ambiguous failures permanently occupy one
-        // of 64 processwide slots, bounding this compatibility quarantine.
+
         super::fd_import::import(
             || {
                 handle
@@ -1026,7 +961,6 @@ impl DmabufImporter {
     }
 }
 
-/// Bytes per pixel for the packed formats the CPU-copy fallback supports.
 fn packed_bpp(format: vk::Format) -> Option<usize> {
     match format {
         vk::Format::R5G6B5_UNORM_PACK16 => Some(2),
@@ -1039,8 +973,6 @@ fn packed_bpp(format: vk::Format) -> Option<usize> {
     }
 }
 
-/// Repack rows of a LINEAR allocation (starting at the plane offset) into
-/// tightly packed rows. Returns None on inconsistent dimensions.
 fn repack_linear_rows(
     src: &[u8],
     width: u32,
@@ -1172,8 +1104,7 @@ mod cache_tests {
     #[test]
     fn import_cache_bounds_actual_allocations_count_and_oversized_bypass() {
         let mib = 1024 * 1024;
-        // Logical pixels would fit, but driver padding/multiple memory planes
-        // make two existing 96 MiB allocations plus a third exceed 256 MiB.
+
         assert_eq!(
             import_cache_evictions([96 * mib, 96 * mib].into_iter(), 96 * mib),
             Some(1)
@@ -1222,7 +1153,7 @@ mod cache_tests {
 
     #[test]
     fn repack_linear_rows_drops_stride_padding() {
-        // 3x2 pixels, 4 bytes each, stride padded from 12 to 16 bytes.
+
         let src: Vec<u8> = (0..32u8).collect();
         let packed = repack_linear_rows(&src, 3, 2, 16, 4).unwrap();
         assert_eq!(
@@ -1232,7 +1163,7 @@ mod cache_tests {
                 27
             ]
         );
-        // Tight stride is unchanged; short or inconsistent input is rejected.
+
         assert_eq!(repack_linear_rows(&src, 3, 2, 12, 4).unwrap().len(), 24);
         assert!(repack_linear_rows(&src[..20], 3, 2, 16, 4).is_none());
         assert!(repack_linear_rows(&src, 3, 2, 8, 4).is_none());

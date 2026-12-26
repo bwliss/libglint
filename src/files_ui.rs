@@ -1,11 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Reusable file-manager chrome: toolbar buttons (via [`crate::navigation`]),
-//! breadcrumb path bar, sidebar, list/grid content, preview pane and modal
-//! dialog.
-//!
-//! The host owns file-system data, selection and hit routing. These widgets
-//! own geometry, painting and scrollbar metrics, and return flat layouts so a
-//! host can map painted rects back to its own hit enum.
+//! Reusable file-manager chrome: toolbar buttons (via.
 
 use std::sync::Arc;
 
@@ -20,37 +14,36 @@ use crate::theme::ThemePalette;
 use crate::views::{paint_dialog_surface, DialogStyle};
 use crate::widgets::{self, label_button, Elevation, ScrollbarMetrics};
 
-/// Typography-ish sizes and colours for file-manager chrome.
 #[derive(Clone, Debug)]
 pub struct FilesStyle {
-    /// Active Material palette.
+
     pub theme: ThemePalette,
-    /// Logical-pixel scale factor.
+
     pub scale: f32,
-    /// Corner scale multiplier.
+
     pub corner_scale: f32,
-    /// Glass alpha of the window background.
+
     pub background_alpha: f32,
-    /// Body small `(size, weight)`.
+
     pub body_small: (f32, u16),
-    /// Body medium `(size, weight)`.
+
     pub body_medium: (f32, u16),
-    /// Label small `(size, weight)`.
+
     pub label_small: (f32, u16),
-    /// Label medium `(size, weight)`.
+
     pub label_medium: (f32, u16),
-    /// Label large `(size, weight)`.
+
     pub label_large: (f32, u16),
-    /// Title small `(size, weight)`.
+
     pub title_small: (f32, u16),
-    /// Title medium `(size, weight)`.
+
     pub title_medium: (f32, u16),
-    /// Headline small `(size, weight)`.
+
     pub headline_small: (f32, u16),
 }
 
 impl FilesStyle {
-    /// Creates a style from a theme with default fallback type sizes.
+
     pub fn new(theme: ThemePalette, scale: f32, corner_scale: f32, background_alpha: f32) -> Self {
         Self {
             theme,
@@ -68,12 +61,10 @@ impl FilesStyle {
         }
     }
 
-    /// Scaled logical pixel value.
     pub fn dp(&self, v: f32) -> f32 {
         v * self.scale
     }
 
-    /// Scaled radius with corner-scale applied to card-sized radii.
     pub fn rad(&self, v: f32) -> f32 {
         if v >= 8.0 {
             self.dp(v) * self.corner_scale
@@ -82,7 +73,6 @@ impl FilesStyle {
         }
     }
 
-    /// RGBA from an 8-bit RGB triplet and alpha.
     pub fn rgba(&self, rgb: [u8; 3], alpha: f32) -> Rgba {
         [
             f32::from(rgb[0]) / 255.0,
@@ -91,66 +81,66 @@ impl FilesStyle {
             alpha.clamp(0.0, 1.0),
         ]
     }
-    /// Primary text ink.
+
     pub fn ink(&self) -> Rgba {
         self.rgba(self.theme.on_surface, 1.0)
     }
-    /// Secondary text ink.
+
     pub fn dim(&self) -> Rgba {
         self.rgba(self.theme.on_surface_variant, 1.0)
     }
-    /// Accent colour.
+
     pub fn accent(&self) -> Rgba {
         self.rgba(self.theme.primary, 1.0)
     }
-    /// Accent container colour.
+
     pub fn accent_container(&self) -> Rgba {
         self.rgba(self.theme.primary_container, 1.0)
     }
-    /// Ink on accent container.
+
     pub fn on_accent_container(&self) -> Rgba {
         self.rgba(self.theme.on_primary_container, 1.0)
     }
-    /// High surface container.
+
     pub fn high(&self) -> Rgba {
         self.rgba(self.theme.surface_container_high, 1.0)
     }
-    /// Highest surface container.
+
     pub fn highest(&self) -> Rgba {
         self.rgba(self.theme.surface_container_highest, 1.0)
     }
-    /// Outline variant.
+
     pub fn outline(&self) -> Rgba {
         self.rgba(self.theme.outline_variant, 1.0)
     }
-    /// Secondary container.
+
     pub fn secondary_container(&self) -> Rgba {
         self.rgba(self.theme.secondary_container, 1.0)
     }
-    /// Surface colour.
+
     pub fn surface(&self) -> Rgba {
         self.rgba(self.theme.surface, 1.0)
     }
-    /// Error colour.
+
     pub fn error(&self) -> Rgba {
         self.rgba(self.theme.error, 1.0)
     }
-    /// Error container.
+
     pub fn error_container(&self) -> Rgba {
         self.rgba(self.theme.error_container, 1.0)
     }
-    /// Ink on error container.
+
     pub fn on_error_container(&self) -> Rgba {
         self.rgba(self.theme.on_error_container, 1.0)
     }
-    /// Pane fill.
+
     pub fn pane_fill(&self) -> Rgba {
         self.rgba(
             self.theme.surface_container_lowest,
             (self.background_alpha * 0.86).clamp(0.52, 0.96),
         )
     }
-    /// High fill.
+
     pub fn high_fill(&self) -> Rgba {
         self.rgba(
             self.theme.surface_container_high,
@@ -186,83 +176,74 @@ fn icon(scene: &mut Scene, cx: f32, cy: f32, name: &str, size: f32, color: Rgba)
     );
 }
 
-// ---------------------------------------------------------------------------
-// Path bar / breadcrumbs
-// ---------------------------------------------------------------------------
-
-/// One breadcrumb item in the path bar.
 #[derive(Clone, Debug)]
 pub struct PathCrumb<'a> {
-    /// Visible label.
+
     pub label: &'a str,
-    /// Optional icon glyph.
+
     pub icon: Option<&'static str>,
 }
 
-/// Inline text edit shown in place of the path bar.
 #[derive(Clone, Debug)]
 pub struct PathEdit<'a> {
-    /// Current text.
+
     pub text: &'a str,
-    /// Placeholder when empty.
+
     pub placeholder: &'a str,
-    /// Leading icon glyph.
+
     pub icon: &'static str,
-    /// Whether the caret is visible.
+
     pub caret_visible: bool,
-    /// Caret byte index.
+
     pub cursor: usize,
-    /// Selection anchor byte index.
+
     pub anchor: usize,
 }
 
-/// Input state for painting the path bar.
 #[derive(Clone, Debug, Default)]
 pub struct PathBarInput<'a> {
-    /// Breadcrumb trail.
+
     pub crumbs: &'a [PathCrumb<'a>],
-    /// Inline edit state, if editing a path/filter.
+
     pub edit: Option<PathEdit<'a>>,
-    /// Active folder filter query, if any.
+
     pub filter: Option<&'a str>,
-    /// Whether administrator mode badge is shown.
+
     pub admin: bool,
-    /// Drop-target crumb index.
+
     pub drop_target: Option<usize>,
-    /// Clear-button hover progress.
+
     pub clear_hover: f32,
-    /// Current horizontal breadcrumb scroll.
+
     pub scroll: f32,
-    /// Whether the crumb strip should stay scrolled to the end.
+
     pub follow_end: bool,
-    /// Hovered crumb index.
+
     pub hover: Option<usize>,
-    /// Pressed crumb index.
+
     pub press: Option<usize>,
-    /// Horizontal scrollbar hover state.
+
     pub scroll_hover: bool,
-    /// Horizontal scrollbar press state.
+
     pub scroll_press: bool,
 }
 
-/// Painted path-bar layout and hit rects.
 #[derive(Clone, Debug, Default)]
 pub struct PathBarLayout {
-    /// Maximum crumb scroll offset.
+
     pub max_scroll: f32,
-    /// Clamped/effective scroll used while painting.
+
     pub scroll: f32,
-    /// Full (unclipped) rects of every crumb, in input order.
+
     pub crumbs: Vec<Rect>,
-    /// Clipped visible rects of every crumb; zero-size when off-screen.
+
     pub clipped_crumbs: Vec<Rect>,
-    /// Clear-edit button rect.
+
     pub clear: Option<Rect>,
-    /// Breadcrumb scrollbar metrics.
+
     pub scrollbar: Option<ScrollbarMetrics>,
 }
 
-/// Paints the breadcrumb path bar and returns geometry for hit testing.
 pub fn paint_path_bar(
     scene: &mut Scene,
     rect: Rect,
@@ -576,73 +557,64 @@ pub fn paint_path_bar(
     layout
 }
 
-// ---------------------------------------------------------------------------
-// Sidebar
-// ---------------------------------------------------------------------------
-
-/// One sidebar row.
 #[derive(Clone, Debug)]
 pub struct SidebarRow<'a> {
-    /// Host identifier passed through in the returned layout.
+
     pub id: usize,
-    /// Visible label.
+
     pub label: &'a str,
-    /// Material symbol.
+
     pub icon: &'static str,
-    /// 0..=1 active-row crossfade.
+
     pub lit: f32,
-    /// 0..=1 hover progress.
+
     pub hover: f32,
-    /// 0..=1 press progress.
+
     pub press: f32,
-    /// Whether a drag is hovering this row.
+
     pub drop_target: bool,
 }
 
-/// One collapsible sidebar section.
 #[derive(Clone, Debug)]
 pub struct SidebarSection<'a> {
-    /// Host identifier passed through in the returned layout.
+
     pub id: usize,
-    /// Section title.
+
     pub title: &'a str,
-    /// Rows in this section.
+
     pub rows: &'a [SidebarRow<'a>],
-    /// Hint shown when empty.
+
     pub empty_text: &'a str,
-    /// Animated body height in logical pixels.
+
     pub body_h: f32,
-    /// Whether the body is fully revealed.
+
     pub revealed: bool,
-    /// Open progress 0..=1 for the disclosure glyph.
+
     pub open_t: f32,
 }
 
-/// Sidebar input state.
 #[derive(Clone, Debug)]
 pub struct SidebarInput<'a> {
-    /// Sections to paint.
+
     pub sections: &'a [SidebarSection<'a>],
-    /// Current vertical scroll offset.
+
     pub scroll_y: f32,
-    /// Animated active-row pill `(top, bottom, alpha)`.
+
     pub pill: Option<(f32, f32, f32)>,
 }
 
-/// Sidebar layout returned for hit testing.
 #[derive(Clone, Debug, Default)]
 pub struct SidebarLayout {
-    /// Section heading rects `(section_id, rect)`.
+
     pub headings: Vec<(usize, Rect)>,
-    /// Row rects `(row_id, rect)`.
+
     pub rows: Vec<(usize, Rect)>,
-    /// Total scrollable content height.
+
     pub content_h: f32,
-    /// Scrollbar metrics.
+
     pub scrollbar: Option<ScrollbarMetrics>,
 }
 
-/// Paints the filesystem sidebar and returns geometry for hit testing.
 pub fn paint_sidebar(
     scene: &mut Scene,
     sheet: Rect,
@@ -829,148 +801,137 @@ pub fn paint_sidebar(
     layout
 }
 
-// ---------------------------------------------------------------------------
-// List / grid content
-// ---------------------------------------------------------------------------
-
-/// Inline rename edit inside a file item.
 #[derive(Clone, Debug)]
 pub struct FileItemEdit<'a> {
-    /// Current rename text.
+
     pub text: &'a str,
-    /// Caret byte index.
+
     pub cursor: usize,
-    /// Selection anchor byte index.
+
     pub anchor: usize,
-    /// Whether the caret is visible.
+
     pub caret_visible: bool,
 }
 
-/// One visible file/folder row or grid cell.
 #[derive(Clone, Debug)]
 pub struct FileItem<'a> {
-    /// Host identifier (usually slot index).
+
     pub id: usize,
-    /// Display name.
+
     pub name: &'a str,
-    /// Local path for the optional raster preview.
+
     pub preview_path: Option<&'a std::path::Path>,
-    /// Material icon glyph.
+
     pub icon: &'static str,
-    /// Category accent colour.
+
     pub category_color: Rgba,
-    /// Size column text.
+
     pub size: &'a str,
-    /// Modified date column text.
+
     pub modified: &'a str,
-    /// Type/kind column text.
+
     pub kind: &'a str,
-    /// Animated selection progress 0..=1.
+
     pub sel_t: f32,
-    /// Hover progress 0..=1.
+
     pub hover: f32,
-    /// Press progress 0..=1.
+
     pub press: f32,
-    /// Cut/muted state.
+
     pub cut: bool,
-    /// Hidden-file muting.
+
     pub hidden: bool,
-    /// Symlink badge.
+
     pub symlink: bool,
-    /// Folder drop target highlight.
+
     pub drop_target: bool,
-    /// Joined selection group above/below (list view).
+
     pub join_up: bool,
-    /// Joined selection group below.
+
     pub join_down: bool,
-    /// Optional active rename edit.
+
     pub rename: Option<FileItemEdit<'a>>,
-    /// Per-item spatial glide offset in pixels (for sort/reflow/delete animations).
+
     pub offset_x: f32,
-    /// Per-item spatial glide offset in pixels.
+
     pub offset_y: f32,
-    /// Per-item arrival/exit opacity multiplier 0..=1.
+
     pub enter: f32,
-    /// Per-item arrival/exit scale multiplier.
+
     pub pop: f32,
 }
 
-/// Sortable column keys for list headers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileSortKey {
-    /// Name column.
+
     Name,
-    /// Size column.
+
     Size,
-    /// Modified column.
+
     Modified,
-    /// Type/kind column.
+
     Kind,
 }
 
-/// Active list sort state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileSort {
-    /// Sorted column.
+
     pub key: FileSortKey,
-    /// Descending order.
+
     pub desc: bool,
 }
 
-/// Grid geometry settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GridSpec {
-    /// Icon box size in logical pixels (pre-scale).
+
     pub icon_px: f32,
 }
 
-/// Input for list/grid content painting.
 #[derive(Clone, Debug)]
 pub struct FileViewInput<'a> {
-    /// Items to paint (already visible/filtered/ordered).
+
     pub items: &'a [FileItem<'a>],
-    /// Inner viewport rect.
+
     pub viewport: Rect,
-    /// Current scroll offset.
+
     pub scroll_y: f32,
-    /// Horizontal page-push offset.
+
     pub push_x: f32,
-    /// Vertical settle offset (e.g. rows gliding up after a deletion).
+
     pub push_y: f32,
-    /// View-mode switch vertical lift (14dp -> 0dp).
+
     pub shift_y: f32,
-    /// Content fade 0..=1.
+
     pub view_fade: f32,
-    /// Grid mode with icon-size preference.
+
     pub grid: Option<GridSpec>,
-    /// Active sort state for list headers.
+
     pub sort: FileSort,
-    /// Hovered sort column index (Name=0, Size=1, Modified=2, Kind=3).
+
     pub sort_hover: Option<usize>,
-    /// Whether the list scrollbar is hovered/pressed.
+
     pub scrollbar_hover: bool,
-    /// Whether the list scrollbar is pressed.
+
     pub scrollbar_press: bool,
 }
 
-/// Layout/hit geometry produced by list/grid painting.
 #[derive(Clone, Debug, Default)]
 pub struct FileViewLayout {
-    /// Visible item rects (grid: cell rect; list: row/plate rect).
+
     pub items: Vec<(usize, Rect)>,
-    /// Sort header hit rects `(column index, rect)` in list mode.
+
     pub headers: Vec<(usize, Rect)>,
-    /// Maximum scroll offset.
+
     pub max_scroll: f32,
-    /// Grid column count (grid mode).
+
     pub grid_cols: usize,
-    /// Grid cell width.
+
     pub cell_w: f32,
-    /// Grid cell height.
+
     pub cell_h: f32,
-    /// List row height.
+
     pub row_h: f32,
-    /// Scrollbar metrics.
+
     pub scrollbar: Option<ScrollbarMetrics>,
 }
 
@@ -1234,7 +1195,6 @@ fn paint_sort_headers(
     }
 }
 
-/// Paints the file list (column headers + rows) and returns its layout.
 pub fn paint_file_list(
     scene: &mut Scene,
     pane: Rect,
@@ -1564,7 +1524,6 @@ pub fn paint_file_list(
     layout
 }
 
-/// Paints the icon grid and returns its layout.
 pub fn paint_file_grid(
     scene: &mut Scene,
     pane: Rect,
@@ -1625,7 +1584,7 @@ pub fn paint_file_grid(
             (cell.w - dp(8.0)).max(0.0),
             (cell.h - dp(6.0)).max(0.0),
         );
-        // lumen GridCell: plate springs 0.92 -> 1.0 on selection, cell scales with pop
+
         let plate_scale = (0.92 + 0.08 * item.sel_t.clamp(0.0, 1.15)) * item_pop;
         let sc_w = card.w * plate_scale;
         let sc_h = card.h * plate_scale;
@@ -1792,8 +1751,7 @@ pub fn paint_file_grid(
                 caret_visible: edit.caret_visible,
             };
             let font = style.body_medium;
-            // Center-aligned edit: approximate with left-aligned inline edit
-            // inside the field box.
+
             let text_w = text_width(edit.text, font.0, font.1).min(edit_rect.w - dp(10.0));
             let x = edit_rect.cx() - text_w * 0.5;
             paint_inline_edit(
@@ -1843,65 +1801,56 @@ pub fn paint_file_grid(
     layout
 }
 
-// ---------------------------------------------------------------------------
-// Preview pane
-// ---------------------------------------------------------------------------
-
-/// Kind of preview hero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PreviewKind {
-    /// Raster image asset.
+
     Image,
-    /// Text preview lines.
+
     Text,
-    /// Stacked folder/file cards for multiple selection.
+
     Many,
-    /// Large icon badge.
+
     Icon,
 }
 
-/// One metadata row in the preview pane.
 #[derive(Clone, Debug)]
 pub struct PreviewRow<'a> {
-    /// Row label.
+
     pub label: &'a str,
-    /// Row value.
+
     pub value: &'a str,
 }
 
-/// Preview pane model.
 #[derive(Clone, Debug)]
 pub struct PreviewModel<'a> {
-    /// Title line.
+
     pub title: &'a str,
-    /// Optional subtitle.
+
     pub subtitle: &'a str,
-    /// Metadata rows.
+
     pub rows: &'a [PreviewRow<'a>],
-    /// Hero kind.
+
     pub kind: PreviewKind,
-    /// Hero image asset.
+
     pub image: Option<Arc<IconAsset>>,
-    /// Pre-wrapped text lines for `PreviewKind::Text`.
+
     pub text_lines: &'a [String],
-    /// Icon glyph for icon hero.
+
     pub icon: &'static str,
-    /// Stacked-card glyphs for `PreviewKind::Many`.
+
     pub stack_icons: &'a [&'static str],
-    /// Whether to show the pane's Open button.
+
     pub show_open: bool,
 }
 
-/// Preview pane button geometry.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PreviewLayout {
-    /// "Open" button, when selection exists.
+
     pub open: Option<Rect>,
-    /// "Properties" button.
+
     pub properties: Option<Rect>,
 }
 
-/// Paints the preview pane and returns its action button rects.
 pub fn paint_preview_pane(
     scene: &mut Scene,
     sheet: Rect,
@@ -2035,8 +1984,7 @@ pub fn paint_preview_pane(
                     [0.0; 4],
                     with_a(style.outline(), 0.35),
                 );
-                // Only paint the front card's glyph: the renderer draws all
-                // rects before all text/icons, so back-card glyphs bleed through.
+
                 if idx + 1 == count {
                     if let Some(glyph) = model.stack_icons.get(idx) {
                         icon(
@@ -2166,46 +2114,38 @@ pub fn paint_preview_pane(
     layout
 }
 
-// ---------------------------------------------------------------------------
-// Dialog
-// ---------------------------------------------------------------------------
-
-/// Dialog action button.
 #[derive(Clone, Debug)]
 pub struct DialogButtonSpec<'a> {
-    /// Button label.
+
     pub label: &'a str,
-    /// Whether this is the primary action.
+
     pub primary: bool,
-    /// Destructive/danger styling.
+
     pub danger: bool,
 }
 
-/// Modal dialog model.
 #[derive(Clone, Debug)]
 pub struct FileDialogModel<'a> {
-    /// Title.
+
     pub title: &'a str,
-    /// Body copy.
+
     pub text: &'a str,
-    /// Optional metadata rows.
+
     pub rows: &'a [PreviewRow<'a>],
-    /// Trailing action buttons (laid out right-to-left in input order).
+
     pub buttons: &'a [DialogButtonSpec<'a>],
-    /// Whether metadata rows are shown (properties dialog).
+
     pub show_rows: bool,
 }
 
-/// Painted dialog geometry.
 #[derive(Clone, Debug, Default)]
 pub struct FileDialogLayout {
-    /// Dialog card rect.
+
     pub card: Rect,
-    /// Button rects in input order.
+
     pub buttons: Vec<Rect>,
 }
 
-/// Paints a modal files dialog and returns its hit geometry.
 pub fn paint_file_dialog(
     scene: &mut Scene,
     width: f32,

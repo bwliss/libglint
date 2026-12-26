@@ -1,24 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Lucid typography parity: the `Theme.qml` type-role scale and the
-//! `lucidui/LText.qml` shaping rules, as pure functions shared by the
-//! renderer (bin crate) and `look` (this library crate).
-//!
-//! Source of truth, transcribed from the live Lucid shell:
-//! - `Theme.qml` `typeRoles`: role -> [px at 1.0x, weight, rounded].
-//! - `Theme.qml` `fontFamily`: `""` or `"Google Sans"` -> the bundled
-//!   Google Sans Flex brand family; anything else is used verbatim.
-//! - `Theme.qml` `axes()`: variable axes are only requested while the
-//!   brand (Flex) family is active; `opsz` snaps to a ladder and
-//!   `wght`/`ROND` snap to 25/10 steps.
-//! - `LText.qml`: non-Flex weights quantize to Qt's named weights
-//!   (>=650 Bold, >=540 DemiBold, >=470 Medium, else Normal);
-//!   `label*` roles get +0.2 letter spacing, `display*` roles -0.4,
-//!   everything else 0; `tabular` enables `tnum`.
-//!
-//! cosmic-text 0.18 can only apply the `wght` variation (shaping and
-//! raster both read it from the attrs weight); `opsz`/`ROND` have no
-//! attrs channel. [`flex_axes`] still reproduces Lucid's
-//! `Theme.axes` values exactly for when a renderer gains those axes.
+//! Lucid typography parity: the `Theme.
 
 fn js_round(value: f32) -> f32 {
     if value.is_finite() {
@@ -28,51 +9,48 @@ fn js_round(value: f32) -> f32 {
     }
 }
 
-/// The bundled brand family (`assets/fonts/AlloVariable.ttf`).
 pub const BRAND_FAMILY: &str = "Allo Variable";
-/// The bundled document family (`assets/fonts/Figtree.ttf`).
+
 pub const DOCUMENT_FAMILY: &str = "Figtree";
-/// The legacy shipped default name that aliases to [`BRAND_FAMILY`].
+
 pub const LEGACY_GOOGLE_SANS: &str = "Google Sans";
 
-/// M3 type roles exactly as authored in `Theme.qml`'s `typeRoles` table:
-/// (name, px at 1.0x, weight, rounded).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TypeRole {
-    /// Largest display text style.
+
     DisplayLarge,
-    /// Medium display text style.
+
     DisplayMedium,
-    /// Small display text style.
+
     DisplaySmall,
-    /// Largest headline text style.
+
     HeadlineLarge,
-    /// Medium headline text style.
+
     HeadlineMedium,
-    /// Small headline text style.
+
     HeadlineSmall,
-    /// Largest title text style.
+
     TitleLarge,
-    /// Medium title text style.
+
     TitleMedium,
-    /// Small title text style.
+
     TitleSmall,
-    /// Large body text style.
+
     BodyLarge,
-    /// Default body text style.
+
     BodyMedium,
-    /// Small body text style.
+
     BodySmall,
-    /// Large label text style.
+
     LabelLarge,
-    /// Medium label text style.
+
     LabelMedium,
-    /// Small label text style.
+
     LabelSmall,
 }
 
 impl TypeRole {
-    /// All supported type role values.
+
     pub const ALL: [Self; 15] = [
         Self::DisplayLarge,
         Self::DisplayMedium,
@@ -91,7 +69,6 @@ impl TypeRole {
         Self::LabelSmall,
     ];
 
-    /// `Theme.typeRoles[role]` lookup by the Lucid role name.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "displayLarge" => Self::DisplayLarge,
@@ -113,12 +90,10 @@ impl TypeRole {
         })
     }
 
-    /// `LText` falls back to `bodyMedium` for an unknown role.
     pub fn from_name_or_default(name: &str) -> Self {
         Self::from_name(name).unwrap_or(Self::BodyMedium)
     }
 
-    /// Returns the stable name of this text role.
     pub const fn name(self) -> &'static str {
         match self {
             Self::DisplayLarge => "displayLarge",
@@ -139,7 +114,6 @@ impl TypeRole {
         }
     }
 
-    /// Authored pixel size at a 1.0x type scale (`typeRoles[role][0]`).
     pub const fn authored_px(self) -> f32 {
         match self {
             Self::DisplayLarge => 52.0,
@@ -160,7 +134,6 @@ impl TypeRole {
         }
     }
 
-    /// Role weight (`typeRoles[role][1]`), before Flex/Qt quantization.
     pub const fn weight(self) -> u16 {
         match self {
             Self::DisplayLarge
@@ -179,7 +152,6 @@ impl TypeRole {
         }
     }
 
-    /// Flex `ROND` axis value (`typeRoles[role][2]`).
     pub const fn rounded(self) -> u16 {
         match self {
             Self::DisplayLarge | Self::DisplayMedium => 100,
@@ -191,8 +163,6 @@ impl TypeRole {
         }
     }
 
-    /// `LText.qml` letter spacing in logical pixels: labels +0.2,
-    /// display roles -0.4, everything else 0.
     pub fn letter_spacing_px(self) -> f32 {
         let name = self.name();
         if name.starts_with("label") {
@@ -205,10 +175,6 @@ impl TypeRole {
     }
 }
 
-/// Lucid `Theme.fs(role)`: an authored role size through the effective type
-/// scale (`fontScale * typeBaseline * uiScale`), rounded like QML's
-/// `Math.round`. Scenes that do not thread a scale through use the 0.9
-/// baseline so their text still matches a default Lucid shell.
 pub fn role_size(role: TypeRole, type_scale: f32) -> f32 {
     let scale = if type_scale.is_finite() && type_scale > 0.0 {
         type_scale
@@ -218,12 +184,6 @@ pub fn role_size(role: TypeRole, type_scale: f32) -> f32 {
     js_round(role.authored_px() * scale)
 }
 
-/// Resolves a configured family name the way `Theme.qml` does:
-/// `""` or `"Google Sans"` select the bundled brand family (falling back
-/// to the literal `"Google Sans"` when the bundle did not load); any
-/// other name is used verbatim, so a live `Allo Variable` preference
-/// stays `Allo Variable`. Bwliss additionally treats its own `"Default"`
-/// sentinel as the brand, matching the old renderer behaviour.
 pub fn resolve_sans_family(configured: &str, brand_loaded: bool) -> String {
     let name = configured.trim();
     if name.is_empty()
@@ -240,18 +200,10 @@ pub fn resolve_sans_family(configured: &str, brand_loaded: bool) -> String {
     }
 }
 
-/// Whether `family` is the active bundled Flex brand family (Lucid's
-/// `flexActive`): the Flex variable axes only apply then.
 pub fn is_flex_family(family: &str, brand_loaded: bool) -> bool {
     brand_loaded && family.trim().eq_ignore_ascii_case(BRAND_FAMILY)
 }
 
-/// `LText.qml` weight quantization for non-Flex families: the role
-/// weight becomes a Qt named weight (Bold at 650 and up, DemiBold at
-/// 540 and up, Medium at 470 and up, else Normal). cosmic-text then
-/// applies that weight as the font's `wght` variation, exactly as
-/// Qt/fontconfig would pick the named instance of a variable font
-/// such as Allo Variable.
 pub const fn qt_weight(weight: u16) -> u16 {
     if weight >= 650 {
         700
@@ -264,9 +216,6 @@ pub const fn qt_weight(weight: u16) -> u16 {
     }
 }
 
-/// `Theme.axes()` `wght` snapping for the Flex family: nearest
-/// multiple of 25 (JS rounding), clamped to the axis range the
-/// bundled file declares (1..1000).
 pub fn flex_weight(weight: u16) -> u16 {
     let snapped = js_round(f32::from(weight) / 25.0) * 25.0;
     if snapped.is_finite() {
@@ -276,8 +225,6 @@ pub fn flex_weight(weight: u16) -> u16 {
     }
 }
 
-/// The effective shaping weight for a family kind: Flex roles keep
-/// their snapped exact weight, everything else quantizes like Qt.
 pub fn effective_weight(weight: u16, flex: bool) -> u16 {
     if flex {
         flex_weight(weight)
@@ -286,11 +233,8 @@ pub fn effective_weight(weight: u16, flex: bool) -> u16 {
     }
 }
 
-/// `Theme._opszStops`: the optical-size ladder Flex text snaps to.
 pub const OPSZ_STOPS: [f32; 6] = [9.0, 13.0, 18.0, 28.0, 48.0, 96.0];
 
-/// `Theme._snap(px)`: clamp to 6..144, then the nearest ladder stop
-/// (ties keep the earlier stop, as the QML loop does).
 pub fn snap_opsz(px: f32) -> f32 {
     let value = if px.is_finite() {
         px.clamp(6.0, 144.0)
@@ -306,20 +250,16 @@ pub fn snap_opsz(px: f32) -> f32 {
     best
 }
 
-/// The variable axes `Theme.axes(px, wght, rond)` requests for Flex
-/// text. cosmic-text consumes only `wght` today (see module docs);
-/// `opsz`/`rond` are the values Lucid would render with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FlexAxes {
-    /// Variable font weight axis.
+
     pub wght: u16,
-    /// Variable font optical size axis in points.
+
     pub opsz: f32,
-    /// Variable font roundness axis.
+
     pub rond: f32,
 }
 
-/// Returns variable font axes for the requested size, weight, and roundness.
 pub fn flex_axes(px: f32, weight: u16, rounded: u16) -> FlexAxes {
     FlexAxes {
         wght: flex_weight(weight),
@@ -328,12 +268,6 @@ pub fn flex_axes(px: f32, weight: u16, rounded: u16) -> FlexAxes {
     }
 }
 
-/// Letter spacing (logical px) for text whose authored size and weight
-/// are known but whose Lucid role is not threaded through the scene:
-/// display-sized text (>=32 authored px, the `displaySmall` floor)
-/// tracks like a display role, and small emphasized text (<=13.5 px at
-/// a label weight, the `labelLarge` ceiling) tracks like a label.
-/// Titles (14-16px at 560) and body text (420) get Lucid's 0.
 pub fn letter_spacing_px_for_authored(authored_px: f32, weight: u16) -> f32 {
     if !authored_px.is_finite() {
         0.0
@@ -346,10 +280,6 @@ pub fn letter_spacing_px_for_authored(authored_px: f32, weight: u16) -> f32 {
     }
 }
 
-/// cosmic-text letter spacing is in em, so convert Lucid's logical-px
-/// tracking by the rendered logical size. `type_scale` is Lucid's
-/// `fontScale * typeBaseline * uiScale` (see `LookConfig::type_scale`),
-/// used to recover the authored size the role rules were written in.
 pub fn tracking_em(is_icons: bool, weight: u16, logical_size: f32, type_scale: f32) -> f32 {
     if is_icons || !logical_size.is_finite() || logical_size <= 0.0 {
         return 0.0;
@@ -380,11 +310,6 @@ const STYLE_WORDS: &[&str] = &[
     "oblique",
 ];
 
-/// Family-name candidates for a configured name, exact first, then with
-/// trailing style words stripped one at a time. Fontconfig accepts
-/// values like `Geist Mono Medium` (family + style) and Lucid's
-/// `envMonoFont` uses exactly that form; fontdb only knows family
-/// names, so the renderer walks these candidates until one resolves.
 pub fn family_candidates(name: &str) -> Vec<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -450,7 +375,7 @@ mod tests {
         assert_eq!(role_size(TypeRole::BodyLarge, 1.0), 15.0);
         assert_eq!(role_size(TypeRole::BodyMedium, 1.0), 13.0);
         assert_eq!(role_size(TypeRole::BodyLarge, 0.9), 14.0);
-        // Live prefs: 1.05 * 0.9 * 0.85 = 0.80325.
+
         let live = 1.05_f32 * 0.9 * 0.85;
         assert_eq!(role_size(TypeRole::BodyLarge, live), 12.0);
         assert_eq!(role_size(TypeRole::BodyMedium, live), 10.0);
@@ -460,15 +385,15 @@ mod tests {
 
     #[test]
     fn google_sans_alias_resolves_to_the_brand_family() {
-        // "" or legacy "Google Sans" -> bundled Allo Variable brandFamily.
+
         assert_eq!(resolve_sans_family("", true), "Allo Variable");
         assert_eq!(resolve_sans_family("Google Sans", true), "Allo Variable");
         assert_eq!(resolve_sans_family("google sans", true), "Allo Variable");
         assert_eq!(resolve_sans_family("Default", true), "Allo Variable");
-        // Without the bundle, keep the literal legacy name.
+
         assert_eq!(resolve_sans_family("Google Sans", false), "Google Sans");
         assert_eq!(resolve_sans_family("", false), "Google Sans");
-        // Any other configured family is used verbatim.
+
         assert_eq!(resolve_sans_family("Allo Variable", true), "Allo Variable");
         assert_eq!(resolve_sans_family("  Inter ", true), "Inter");
         assert_eq!(resolve_sans_family("Figtree", true), "Figtree");
@@ -480,7 +405,7 @@ mod tests {
 
     #[test]
     fn non_flex_weights_quantize_like_ltext() {
-        // LText.qml: >=650 Bold, >=540 DemiBold, >=470 Medium, else Normal.
+
         assert_eq!(qt_weight(420), 400);
         assert_eq!(qt_weight(469), 400);
         assert_eq!(qt_weight(470), 500);
@@ -497,13 +422,13 @@ mod tests {
 
     #[test]
     fn flex_weights_snap_to_25_and_opsz_to_the_ladder() {
-        // Theme.axes(): round(wght/25)*25.
+
         assert_eq!(flex_weight(420), 425);
         assert_eq!(flex_weight(500), 500);
         assert_eq!(flex_weight(560), 550);
         assert_eq!(flex_weight(0), 1);
         assert_eq!(effective_weight(560, true), 550);
-        // Theme._snap(): clamp 6..144, nearest stop, ties keep earlier.
+
         assert_eq!(snap_opsz(6.0), 9.0);
         assert_eq!(snap_opsz(11.0), 9.0);
         assert_eq!(snap_opsz(12.0), 13.0);
@@ -549,16 +474,15 @@ mod tests {
 
     #[test]
     fn live_scale_tracking_and_role_sizes() {
-        // Live Lucid prefs: fontScale 1.05, uiScale 0.85, barContent 0.95.
+
         let type_scale: f32 = 1.05 * 0.9 * 0.85;
         assert!((type_scale - 0.80325).abs() < 1e-6, "{type_scale}");
 
-        // Label tracking converts from px to em at the rendered size.
         let label_em = tracking_em(false, 560, 9.0, type_scale);
         assert!((label_em - 0.2 / 9.0).abs() < 1e-6, "{label_em}");
         let display_em = tracking_em(false, 500, 42.0, type_scale);
         assert!((display_em - (-0.4 / 42.0)).abs() < 1e-6, "{display_em}");
-        // Body text and icons are untracked, as in LText.
+
         assert_eq!(tracking_em(false, 420, 10.0, type_scale), 0.0);
         assert_eq!(tracking_em(true, 560, 9.0, type_scale), 0.0);
     }

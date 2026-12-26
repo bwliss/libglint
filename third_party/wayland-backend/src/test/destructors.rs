@@ -85,7 +85,6 @@ expand_test!(destructor_request, {
 
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -94,7 +93,7 @@ expand_test!(destructor_request, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -118,7 +117,7 @@ expand_test!(destructor_request, {
         .send_request(
             message!(
                 test_global_id,
-                4, // destroy
+                4,
                 []
             ),
             None,
@@ -146,7 +145,6 @@ expand_test!(destructor_cleanup, {
 
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -155,7 +153,7 @@ expand_test!(destructor_cleanup, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     client
         .send_request(
             message!(
@@ -177,13 +175,10 @@ expand_test!(destructor_cleanup, {
 
     client.flush().unwrap();
 
-    // dispatch once to ensure objects are created server-side as well
     server.dispatch_all_clients(&mut ()).unwrap();
 
-    // then drop the client
     std::mem::drop(client);
 
-    // now destructors should be called
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 

@@ -1,197 +1,191 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Input dispatch, hit testing, focus navigation and interactive state.
+//! Input dispatch, hit testing, focus navigation and interactive.
 
 use std::collections::BTreeMap;
 
 use crate::a11y::{AccessibilityTree, Node, NodeState, Role};
 use crate::render::Rect;
 
-/// Mouse/pointer button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PointerButton {
-    /// Primary action button.
+
     Primary,
-    /// Secondary or context-menu button.
+
     Secondary,
-    /// Middle pointer button.
+
     Middle,
 }
 
-/// Logical keyboard key used by the interaction harness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
-    /// Move focus to the next target.
+
     Tab,
-    /// Activate the focused target.
+
     Enter,
-    /// Activate the focused target with the space key.
+
     Space,
-    /// Cancel the current interaction.
+
     Escape,
-    /// Delete text before the cursor.
+
     Backspace,
-    /// Move the cursor or focus left.
+
     ArrowLeft,
-    /// Move the cursor or focus right.
+
     ArrowRight,
-    /// Move the cursor or focus up.
+
     ArrowUp,
-    /// Move the cursor or focus down.
+
     ArrowDown,
-    /// Move to the start of the current range.
+
     Home,
-    /// Move to the end of the current range.
+
     End,
 }
 
-/// Keyboard modifiers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
-    /// Whether Shift is held.
+
     pub shift: bool,
-    /// Whether Control is held.
+
     pub ctrl: bool,
-    /// Whether Alt is held.
+
     pub alt: bool,
-    /// Whether the platform logo key is held.
+
     pub logo: bool,
 }
 
-/// Input fed into [`InteractionState::handle`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UiInput {
-    /// Move the pointer to logical coordinates `(x, y)`.
+
     PointerMove {
-        /// Horizontal pointer coordinate in logical pixels.
+
         x: f32,
-        /// Vertical pointer coordinate in logical pixels.
+
         y: f32,
     },
-    /// Press a pointer button at logical coordinates `(x, y)`.
+
     PointerDown {
-        /// Horizontal pointer coordinate in logical pixels.
+
         x: f32,
-        /// Vertical pointer coordinate in logical pixels.
+
         y: f32,
-        /// Button that was pressed.
+
         button: PointerButton,
     },
-    /// Release a pointer button at logical coordinates `(x, y)`.
+
     PointerUp {
-        /// Horizontal pointer coordinate in logical pixels.
+
         x: f32,
-        /// Vertical pointer coordinate in logical pixels.
+
         y: f32,
-        /// Button that was released.
+
         button: PointerButton,
     },
-    /// Scroll at logical coordinates `(x, y)`.
+
     Scroll {
-        /// Horizontal pointer coordinate in logical pixels.
+
         x: f32,
-        /// Vertical pointer coordinate in logical pixels.
+
         y: f32,
-        /// Horizontal scroll distance in logical pixels.
+
         delta_x: f32,
-        /// Vertical scroll distance in logical pixels.
+
         delta_y: f32,
     },
-    /// Press a key with the given modifiers.
+
     Key {
-        /// Key that was pressed.
+
         key: Key,
-        /// Modifier keys held with it.
+
         modifiers: Modifiers,
     },
-    /// Insert a text character.
+
     Text(char),
-    /// Advance time-dependent interaction state.
+
     Tick {
-        /// Elapsed time in milliseconds.
+
         dt_ms: f32,
     },
 }
 
-/// Semantic event emitted after input is processed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
-    /// The pointer entered or left a target; carries the new target id.
+
     HoverChanged(Option<String>),
-    /// A target received a press.
+
     Pressed(String),
-    /// A target received a release.
+
     Released(String),
-    /// A target was clicked.
+
     Clicked(String),
-    /// A target received a secondary click.
+
     SecondaryClicked(String),
-    /// Keyboard focus changed.
+
     FocusChanged {
-        /// Newly focused target id, or `None` when focus cleared.
+
         id: Option<String>,
-        /// Whether focus is shown to the user.
+
         visible: bool,
     },
-    /// A target received a scroll event.
+
     Scrolled {
-        /// Target id under the pointer, when present.
+
         id: Option<String>,
-        /// Horizontal scroll distance in logical pixels.
+
         delta_x: f32,
-        /// Vertical scroll distance in logical pixels.
+
         delta_y: f32,
     },
-    /// A key event reached the interaction state.
+
     Key {
-        /// Key that was pressed.
+
         key: Key,
-        /// Modifier keys held with it.
+
         modifiers: Modifiers,
     },
-    /// Text changed in a target.
+
     TextInput {
-        /// Target id.
+
         id: String,
-        /// Inserted text.
+
         text: String,
     },
-    /// A target's numeric value changed.
+
     ValueChanged {
-        /// Target id.
+
         id: String,
-        /// New value.
+
         value: f32,
     },
-    /// Time-dependent interaction state advanced.
+
     Tick {
-        /// Elapsed time in milliseconds.
+
         dt_ms: f32,
     },
 }
 
-/// A hit-testable element registered with [`InteractionState`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct HitTarget {
-    /// Stable identifier used by events and focus state.
+
     pub id: String,
-    /// Hit-test bounds in logical coordinates.
+
     pub rect: Rect,
-    /// Draw order; larger values are hit first.
+
     pub z: i32,
-    /// Whether pointer and keyboard actions are accepted.
+
     pub enabled: bool,
-    /// Whether keyboard focus can land on this target.
+
     pub focusable: bool,
-    /// Semantic role reported to accessibility clients.
+
     pub role: Role,
-    /// Human-readable name for accessibility clients.
+
     pub label: String,
-    /// Current text or numeric value, when available.
+
     pub value: Option<String>,
 }
 
 impl HitTarget {
-    /// Creates an enabled, focusable target with default button semantics.
+
     pub fn new(id: impl Into<String>, rect: Rect) -> Self {
         let id = id.into();
         Self {
@@ -205,40 +199,38 @@ impl HitTarget {
             value: None,
         }
     }
-    /// Sets the paint order (higher values receive hits first).
+
     pub fn z(mut self, z: i32) -> Self {
         self.z = z;
         self
     }
-    /// Enables or disables the target.
+
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
     }
-    /// Marks whether keyboard focus can land on the target.
+
     pub fn focusable(mut self, focusable: bool) -> Self {
         self.focusable = focusable;
         self
     }
-    /// Sets the accessibility role.
+
     pub fn role(mut self, role: Role) -> Self {
         self.role = role;
         self
     }
-    /// Sets the accessible label shown by assistive technology.
+
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
         self
     }
-    /// Sets an optional current value.
+
     pub fn value(mut self, value: impl Into<String>) -> Self {
         self.value = Some(value.into());
         self
     }
 }
 
-/// Maps a pointer x coordinate to a 0..=1 slider fraction for `rect`,
-/// accounting for the narrow handle travel at both ends.
 pub fn slider_fraction(rect: Rect, x: f32) -> f32 {
     if !rect.w.is_finite() || rect.w <= 0.0 || !x.is_finite() {
         return 0.0;
@@ -248,36 +240,34 @@ pub fn slider_fraction(rect: Rect, x: f32) -> f32 {
     ((x - rect.x - handle_w * 0.5) / travel).clamp(0.0, 1.0)
 }
 
-/// Holds registered targets and the current hover/press/focus state.
 #[derive(Clone, Debug, Default)]
 pub struct InteractionState {
-    /// Hit-test targets in draw order.
+
     pub targets: Vec<HitTarget>,
-    /// Pointer position in logical coordinates.
+
     pub pointer: (f32, f32),
-    /// Whether the pointer is over the item.
+
     pub hovered: Option<String>,
-    /// Whether the item is pressed.
+
     pub pressed: Option<String>,
-    /// Whether the item has keyboard focus.
+
     pub focused: Option<String>,
-    /// Whether keyboard focus is visible.
+
     pub focus_visible: bool,
-    /// Editable text state for [`Role::TextInput`] targets.
+
     pub text_values: BTreeMap<String, String>,
-    /// Numeric state for [`Role::Slider`] targets in 0..=1.
+
     pub values: BTreeMap<String, f32>,
-    /// Accumulated animation time in milliseconds.
+
     pub time_ms: f32,
 }
 
 impl InteractionState {
-    /// Creates empty interaction state.
+
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Registers or replaces a target by id.
     pub fn register(&mut self, target: HitTarget) {
         if let Some(existing) = self.targets.iter_mut().find(|t| t.id == target.id) {
             *existing = target;
@@ -286,7 +276,6 @@ impl InteractionState {
         }
     }
 
-    /// Removes a target by id, clearing state that points at it.
     pub fn unregister(&mut self, id: &str) {
         self.targets.retain(|t| t.id != id);
         if self.hovered.as_deref() == Some(id) {
@@ -302,7 +291,6 @@ impl InteractionState {
         self.values.remove(id);
     }
 
-    /// Clears targets and all interaction state.
     pub fn clear(&mut self) {
         self.targets.clear();
         self.hovered = None;
@@ -313,8 +301,6 @@ impl InteractionState {
         self.values.clear();
     }
 
-    /// Returns the target at `(x, y)`, preferring higher `z` and later
-    /// registration order. Disabled targets do not receive pointer hits.
     pub fn hit_test(&self, x: f32, y: f32) -> Option<&HitTarget> {
         self.targets
             .iter()
@@ -324,17 +310,14 @@ impl InteractionState {
             .map(|(_, target)| target)
     }
 
-    /// Looks up a registered target by id.
     pub fn target(&self, id: &str) -> Option<&HitTarget> {
         self.targets.iter().find(|t| t.id == id)
     }
 
-    /// Returns the text value of an input target.
     pub fn text_value(&self, id: &str) -> &str {
         self.text_values.get(id).map(String::as_str).unwrap_or("")
     }
 
-    /// Returns the numeric value of a slider target (defaults to 0.0).
     pub fn value(&self, id: &str) -> f32 {
         self.values.get(id).copied().unwrap_or(0.0)
     }
@@ -347,7 +330,6 @@ impl InteractionState {
             .collect()
     }
 
-    /// Moves keyboard focus forward (`delta > 0`) or backward.
     pub fn move_focus(&mut self, delta: i32) -> Option<String> {
         let ids = self.ordered_focusable();
         if ids.is_empty() {
@@ -370,7 +352,6 @@ impl InteractionState {
         self.focused.clone()
     }
 
-    /// Dispatch one input event and return semantic events for the caller.
     pub fn handle(&mut self, input: UiInput) -> Vec<UiEvent> {
         let mut events = Vec::new();
         match input {
@@ -545,8 +526,6 @@ impl InteractionState {
         }
     }
 
-    /// Builds an accessibility snapshot reflecting current focus, hover,
-    /// pressed, disabled and value state.
     pub fn accessibility_tree(&self) -> AccessibilityTree {
         let mut tree = AccessibilityTree::new();
         for target in &self.targets {

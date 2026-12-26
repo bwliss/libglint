@@ -1,8 +1,5 @@
 //! Two ownership transitions that do not require a GL context.
-//!
-//! Allocation is lazy for an existing bank. An override is first prepared in
-//! isolation, then committed in one slot exchange; only the displaced owner is
-//! returned for context-aware retirement.
+
 use std::cell::RefCell;
 
 pub(super) fn build_missing<T>(present: bool, build: impl FnOnce() -> T) -> Option<T> {

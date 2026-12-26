@@ -1,12 +1,12 @@
 //! Smithay renderer adapter backed exclusively by Vulkan commands.
-//! Native sync files cover presentation; a completion worker retires GPU owners.
+
 mod sampling;
 #[cfg(test)]
 mod sampling_tests;
 #[cfg(test)]
 pub(super) mod trace;
 #[cfg(test)]
-#[allow(unused_imports)] // Kept as a crate-local renderer tracing test hook.
+#[allow(unused_imports)]
 pub(crate) use trace::trace_texture_for_test;
 
 use std::marker::PhantomData;
@@ -40,8 +40,6 @@ use super::frame::VulkanFrame;
 use super::pipeline::{MeshGpuVertex, MeshPushConstants, QuadPushConstants};
 use super::{allocate_texture, VulkanRenderer, VulkanTexture};
 
-/// Only hardware regressions may stop the fixed preparer. Dropping this guard
-/// always releases it, including while unwinding a failed assertion.
 #[cfg(test)]
 pub(crate) struct GpuPreparationGateForTest(Option<std::sync::mpsc::Sender<()>>);
 #[cfg(test)]
@@ -175,7 +173,7 @@ impl Drop for ShaderCompileOwner {
         if let Some((_, _, cancel)) = &self.offscreen_pending {
             cancel.store(true, Ordering::Release);
         }
-        // Pending shader guards cancel executing work without releasing its worker permit.
+
     }
 }
 
@@ -263,15 +261,9 @@ fn request_yuv_warm(owner: &mut ShaderCompileOwner) -> bool {
     true
 }
 
-/// A surface-local reference to Smithay's current buffer. Smithay holds the
-/// renderer state lock while calling ImportAll::import_buffer, so the Vulkan
-/// importer reads this independent slot instead of trying to lock that state.
 #[derive(Default)]
 struct SurfaceBufferOwner(Arc<Mutex<Option<WlBufferOwner>>>);
 
-/// The exact committed Wayland attachment, not merely a reference to its storage.
-/// The private pair can only be constructed after checking the buffer's DMA-BUF
-/// identity, so it is safe to transfer its release lease to GPU completion.
 #[derive(Debug, Clone)]
 pub struct OwnedDmabufSource {
     dmabuf: Dmabuf,
@@ -298,17 +290,13 @@ impl OwnedDmabufSource {
     }
 }
 
-/// Capture before an unmap replaces renderer state. This slot contains a clone
-/// of Smithay's existing Buffer, including its original explicit release point;
-/// constructing a new Buffer from wl_buffer would create a different lease.
 pub(crate) fn owned_surface_dmabuf(surface: &WlSurface) -> Option<OwnedDmabufSource> {
     let owner = with_states(surface, |states| {
         let owner = states
             .data_map
             .get::<SurfaceBufferOwner>()
             .and_then(|slot| slot.0.lock().unwrap().clone())?;
-        // This accessor is used outside ImportAll's renderer-state lock. Refuse
-        // a stale slot rather than capture a previous commit's source pixels.
+
         let current_id = states
             .data_map
             .get::<RendererSurfaceStateUserData>()?
@@ -327,9 +315,7 @@ pub(crate) fn owned_surface_dmabuf(surface: &WlSurface) -> Option<OwnedDmabufSou
 
 pub(crate) fn record_surface_tree_buffer_owners(surface: &WlSurface) {
     let mut previous = Vec::new();
-    // Smithay applies synchronized child commits when the parent commits.
-    // Refresh every descendant after on_commit_buffer_handler has updated its
-    // renderer state, before an import can observe the new buffer.
+
     with_surface_tree_downward(
         surface,
         (),
@@ -344,8 +330,7 @@ pub(crate) fn record_surface_tree_buffer_owners(surface: &WlSurface) {
         },
         |_, _, _| true,
     );
-    // A Buffer's last drop can send wl_buffer.release. Do it outside the
-    // SurfaceData and slot locks, including on a surface destruction path.
+
     drop(previous);
 }
 
@@ -369,21 +354,6 @@ pub(crate) fn recorded_surface_buffer_id(surface: &WlSurface) -> Option<ObjectId
     })
 }
 
-/// Client-buffer leases sampled by this frame, plus how many external
-/// sampled textures had no recorded lease.
-///
-/// Kit patch: previously a single lease-less external texture (the common
-/// case in Kit, where nothing populates SurfaceBufferOwner for element
-/// imports) forced the whole frame onto the synchronous finish_and_wait
-/// path — a fence wait per capture/blur/entry submission. The completion
-/// owner already retains every sampled VulkanTexture, so the imported
-/// image and memory stay alive until the fence signals either way; what a
-/// missing lease loses is only the delayed wl_buffer.release. Smithay
-/// still sends that release when it replaces its own Buffer reference, so
-/// a fast client could rewrite the DMA-BUF while the queued draw samples
-/// it (a possible one-frame tear, never a use-after-free: the imported
-/// allocation is held by GpuCompletion). Recording the lease at commit
-/// time (record_surface_tree_buffer_owners) removes even that residual.
 fn sampled_client_buffers(frame: &VulkanFrame<'_>) -> (Vec<WlBufferOwner>, usize) {
     let mut buffers = Vec::new();
     let mut unowned = 0;
@@ -423,9 +393,7 @@ impl NativeError {
             if error.downcast_ref::<Self>().is_some_and(Self::is_busy) {
                 return true;
             }
-            // Thiserror's transparent damage wrapper exposes the inner error's
-            // source, skipping NativeError itself. A cold output must retain
-            // its frame and retry rather than treating that Busy as GPU loss.
+
             if let Some(smithay::backend::renderer::damage::Error::Rendering(native)) =
                 error.downcast_ref::<smithay::backend::renderer::damage::Error<Self>>()
             {
@@ -459,14 +427,11 @@ impl From<crate::render_helpers::sync::ProducerNotReady> for NativeError {
 }
 impl From<vk::Result> for NativeError {
     fn from(e: vk::Result) -> Self {
-        // Keep the enum identity across Smithay/anyhow wrappers. Ash Display
-        // alone is prose and cannot drive the device-loss recovery classifier.
+
         Self::Other(format!("{e:?}: {e}"))
     }
 }
 
-/// Recovery transfer data. In particular, the white texture has no Wayland
-/// attachment lease: only its Send GPU allocation crosses the worker boundary.
 pub(crate) struct PreparedNativeDevice {
     device: super::PreparedVulkanDevice,
     resources: NativeDeviceResources,
@@ -537,7 +502,6 @@ impl PreparedNativeDevice {
         self.device.ctx.clone()
     }
 
-    /// This method is called only on the bounded recovery worker.
     pub(crate) fn prepare(node: smithay::backend::drm::DrmNode) -> Result<Self, String> {
         let mut renderer = VulkanRenderer::new();
         renderer
@@ -580,11 +544,9 @@ pub struct NativeRenderer {
     pub(super) shm_cache_registrations:
         std::collections::HashMap<usize, super::shm::ShmCacheRegistration>,
     pub(super) shm_cache_imports: u64,
-    // CPU snapshot storage only. Each deferred upload takes its own staging
-    // copy before import_shm_buffer returns, so this can serve the next surface.
+
     pub(super) shm_snapshot: Vec<u8>,
-    // Keep a few previous sources alive while closing windows created before a
-    // configuration reload finish their animation.
+
     custom_programs:
         std::collections::HashMap<u8, Vec<(String, Arc<super::custom_shader::Program>)>>,
     failed_program_sources: std::collections::HashMap<u8, Vec<String>>,
@@ -602,16 +564,10 @@ struct OutputScene {
     texture: VulkanTexture,
 }
 
-// Covers several 4K outputs with triple buffering. Live swapchain history may
-// never be evicted: buffer age describes that exact scene's retained pixels.
 const MAX_OUTPUT_SCENE_BYTES: u64 = 1024 * 1024 * 1024;
 
-/// Enables deferred cold allocations only inside a retryable frame. Commit,
-/// unmap and explicit capture preparation keep their synchronous lease contract.
 pub(crate) struct AsyncOffscreenScope(Rc<std::cell::Cell<u32>>);
 
-/// Restore the previous color scope on every deferred/error/early return.
-/// Like the offscreen guard this does not borrow the renderer while it is held.
 #[must_use]
 pub struct OutputColorScope {
     state: Rc<std::cell::Cell<Option<crate::color::ColorDescription>>>,
@@ -623,7 +579,6 @@ impl Drop for OutputColorScope {
     }
 }
 
-/// Panel-only gain: scoped around KMS rendering, never scene preparation/capture.
 #[must_use]
 pub struct OutputBrightnessScope {
     state: Rc<std::cell::Cell<f32>>,
@@ -646,8 +601,6 @@ impl Drop for AsyncOffscreenScope {
     }
 }
 
-/// A capture observes only deferrals caused by its own preparation, while an
-/// enclosing output scene keeps every deferral on normal return, error or unwind.
 #[must_use = "the scope restores the enclosing scene's deferred state on drop"]
 pub(crate) struct NativeCaptureScope<'a> {
     renderer: &'a mut NativeRenderer,
@@ -697,12 +650,11 @@ pub struct NativeFramebuffer<'a> {
 }
 
 impl NativeFramebuffer<'_> {
-    /// Returns a reference to the underlying Vulkan texture attachment.
+
     pub fn texture(&self) -> &VulkanTexture {
         &self.texture
     }
 
-    /// Returns a reference to the bound DMA-BUF, if bound from a DMA-BUF (such as DRM scanout).
     pub fn dmabuf(&self) -> Option<&Dmabuf> {
         self._buffer.as_ref()
     }
@@ -784,8 +736,7 @@ impl NativeRenderer {
     pub(crate) fn compatibility_work(&self) -> NativeCompatibilityWork {
         self.compatibility_work
     }
-    /// Wake the main event loop after GPU-owned Wayland buffers are released,
-    /// so its normal flush sends release events even on a completely idle desktop.
+
     pub fn install_completion_wakeup<Data: 'static>(
         &mut self,
         event_loop: &smithay::reexports::calloop::LoopHandle<'_, Data>,
@@ -810,9 +761,7 @@ impl NativeRenderer {
         if self.completion_wakeup.is_none() {
             let (ping, source) = smithay::reexports::calloop::ping::make_ping()
                 .map_err(|err| NativeError::Other(err.to_string()))?;
-            // An idle/stopped loop may outlive the renderer. Keep only completed
-            // CPU samples: retaining GpuTimings here would pin its query pool and
-            // device. Pending GPU leases can still publish their final sample.
+
             let timings = self.gpu_timings.as_ref().map(|timings| timings.delivery());
             event_loop
                 .insert_source(source, move |(), &mut (), data| {
@@ -827,9 +776,6 @@ impl NativeRenderer {
         Ok(())
     }
 
-    /// Arm only the final output composition after scene preparation. The next
-    /// Renderer::render consumes this identity; captures/effect targets are
-    /// unarmed and cannot silently become output GPU-work samples.
     pub(crate) fn arm_output_timing(
         &mut self,
         tag: super::timing::GpuTimingTag,
@@ -838,16 +784,10 @@ impl NativeRenderer {
         self.output_timing = Some((tag, extent));
     }
 
-    /// Clear an arm after direct scanout, no damage or a failed render that did
-    /// not construct a frame. Device adapters call this on every render outcome.
     pub(crate) fn clear_output_timing(&mut self) {
         self.output_timing = None;
     }
 
-    /// Device output frames require an exportable display fence. Internal
-    /// capture/effect frames use VkFence retirement on the same ordered queue,
-    /// avoiding a potentially blocking sync-file export. The default preserves
-    /// existing standalone renderer consumers.
     pub fn set_completion_export_required(&mut self, required: bool) {
         self.completion_export_required = required;
     }
@@ -862,19 +802,13 @@ impl NativeRenderer {
         }
     }
 
-    /// Compatibility entry point for the retained-damage GPU regression suite.
     #[cfg(test)]
     pub fn set_hdr_output(&mut self, enabled: bool) {
         self.set_output_color(enabled.then(crate::color::ColorDescription::bt2020_pq));
     }
 
-    /// Configure the output before preparing its scene. Every source is
-    /// converted into an extended sRGB FP16 scene; only the final output pass
-    /// encodes panel PQ. `None` restores ordinary SDR captures and effects.
     pub fn set_output_color(&mut self, description: Option<crate::color::ColorDescription>) {
-        // Unsupported or malformed HDR metadata falls back to the SDR scene
-        // instead of feeding non-finite luminance or an inverted reference
-        // range into every scene conversion.
+
         let supported = self.supports_color_management();
         self.output_color_state
             .set(description.filter(|description| supported && description.validate()));
@@ -933,7 +867,6 @@ impl NativeRenderer {
         }
     }
 
-    /// Configured selection is distinct from historical closing-window source lookup.
     pub(crate) fn configure_animation_program(
         &mut self,
         kind: crate::render_helpers::shaders::ProgramType,
@@ -964,7 +897,7 @@ impl NativeRenderer {
                 .live_programs
                 .push(Arc::downgrade(&program));
         }
-        // Successful sources permit one fresh retry of previous failures, matching legacy cache.
+
         self.failed_program_sources.remove(&key);
         let promote = self
             .shader_compiles
@@ -1005,8 +938,7 @@ impl NativeRenderer {
         {
             return true;
         }
-        // Two GPU slots plus two CPU stages. Prepared SPIR-V awaiting admission cannot grow
-        // without bound while a driver blocks its one fixed preparation worker.
+
         if self.shader_compiles.pending.len() >= 4 {
             return false;
         }
@@ -1066,7 +998,7 @@ impl NativeRenderer {
         {
             return;
         }
-        // Bound historical desired variants independently of active/queued compiler slots.
+
         if deferred
             .iter()
             .filter(|(pending_kind, _)| *pending_kind == kind)
@@ -1251,7 +1183,7 @@ impl NativeRenderer {
     ) -> Option<calloop::channel::Channel<super::custom_shader::GpuPreparationEvent>> {
         self.shader_compiles.gpu_completions.take()
     }
-    /// CPU translation results are pure data. Device preparation has a separate bounded worker.
+
     pub(crate) fn apply_shader_completion(
         &mut self,
         completion: super::custom_shader::CompileData<super::custom_shader::PreparedShader>,
@@ -1288,8 +1220,7 @@ impl NativeRenderer {
         let completion = match event {
             Event::Ready(completion) => completion,
             Event::CapacityAvailable(wake) => {
-                // Release the coalesced wake before retrying: a slot becoming
-                // available during this retry must be able to wake us again.
+
                 drop(wake);
                 self.retry_deferred_shader_compiles();
                 return false;
@@ -1312,7 +1243,7 @@ impl NativeRenderer {
             match completion.result.as_ref().unwrap() {
                 Ok(Prepared::Offscreen(allocation)) => {
                     debug_assert_eq!(allocation.key, key);
-                    // An unconsumed/stale completion retires on the worker.
+
                     if self.shader_compiles.offscreen_ready.len() >= 2 {
                         self.shader_compiles.offscreen_ready.remove(0);
                     }
@@ -1483,8 +1414,7 @@ impl NativeRenderer {
                 }
             }
             if let Some(index) = entries.iter().position(|(cached, _)| cached == source) {
-                // Preserve the previous "active program" fallback when a later
-                // shader reload fails, and keep variants used by old windows hot.
+
                 let entry = entries.remove(index);
                 let program = entry.1.clone();
                 entries.push(entry);
@@ -1508,8 +1438,7 @@ impl NativeRenderer {
                 return Ok(program.clone());
             }
         }
-        // A renderer's initial embedded fallback is a small bootstrap object. Driver
-        // pipelines are never built here, and later source variants use only the worker.
+
         if !self.shader_compiles.fallback.contains_key(&key) {
             let default = crate::render_helpers::shaders::animation_source(kind, None);
             #[cfg(test)]
@@ -1546,11 +1475,6 @@ impl NativeRenderer {
             .map(|(_, program)| program.clone())
     }
 
-    /// Drain asynchronous shader/format preparation without a calloop source.
-    ///
-    /// Device adapters that drive a continuous render loop can call this at the
-    /// top of every frame; it applies completed CPU and GPU preparations and
-    /// retries work deferred behind them.
     pub fn poll_shader_preparation(&mut self) -> Result<(), NativeError> {
         while let Some(completions) = self.shader_compiles.completions.as_ref() {
             match completions.try_recv() {
@@ -1629,8 +1553,6 @@ impl NativeRenderer {
         Ok(gate)
     }
 
-    /// Waits on real worker results outside the measured owner calls. It does
-    /// not populate caches directly and cannot steal an installed owner source.
     #[cfg(test)]
     pub(crate) fn prepare_yuv_texture_for_test(
         &mut self,
@@ -1715,9 +1637,7 @@ impl NativeRenderer {
                     .iter()
                     .all(|format| self.target_programs_ready(*format))
                 {
-                    // Creating this source may also have installed an embedded
-                    // fallback. Rendering admits all retained programs, so the
-                    // test wait must include that fallback's format preparation.
+
                     return Ok(program);
                 }
             }
@@ -1741,8 +1661,6 @@ impl NativeRenderer {
         }
     }
 
-    /// Enqueue output and offscreen format preparation. Target admission below defers
-    /// only an unprepared target while already prepared outputs keep rendering.
     pub fn prepare_output_format(&mut self, format: Fourcc) -> Result<(), NativeError> {
         let (format, _) = super::dmabuf::fourcc_to_vk_format(format)
             .ok_or_else(|| NativeError::Other("unsupported Vulkan output format".into()))?;
@@ -1775,10 +1693,7 @@ impl NativeRenderer {
         &mut self,
         format: vk::Format,
     ) -> Result<(), NativeError> {
-        // Every native scene can enqueue RGBA effect/blur intermediates.
-        // Their base and retained-program pipelines must be ready before any
-        // frame is built, including a first BGRA scene whose base existed at
-        // bootstrap. Otherwise blur_pass could synchronously compile RGBA.
+
         if self.target_programs_ready(format)
             && self.target_programs_ready(vk::Format::R8G8B8A8_UNORM)
         {
@@ -1803,12 +1718,10 @@ impl NativeRenderer {
         if let Some(error) = &self.shader_compiles.format_error {
             return Err(NativeError::Other(error.clone()));
         }
-        // A cold format must not set the global frame/upload capacity latch: other
-        // outputs' existing pipelines are valid while this format is prepared.
+
         Err(self.defer_output_format())
     }
 
-    /// Diagnostic status of one source: (ready, compile pending, failed).
     pub fn animation_program_status(
         &self,
         kind: crate::render_helpers::shaders::ProgramType,
@@ -1831,7 +1744,6 @@ impl NativeRenderer {
         (ready, pending, failed)
     }
 
-    /// Whether this exact animation source has a compiled program.
     pub fn animation_program_ready(
         &self,
         kind: crate::render_helpers::shaders::ProgramType,
@@ -1842,7 +1754,6 @@ impl NativeRenderer {
             .is_some_and(|entries| entries.iter().any(|(cached, _)| cached == source))
     }
 
-    /// Whether an animation shader program of this kind has been compiled for this renderer.
     pub fn has_animation_program(&self, kind: crate::render_helpers::shaders::ProgramType) -> bool {
         self.custom_programs.contains_key(&(kind as u8))
     }
@@ -1871,13 +1782,6 @@ impl NativeRenderer {
         Ok(())
     }
 
-    /// DRM render-node device identity (`dev_t`) of the GPU this
-    /// renderer actually selected, when the driver reports it via
-    /// `VK_EXT_physical_device_drm`. Compositors must advertise this
-    /// node (linux-dmabuf feedback, ext-image-copy-capture
-    /// `dmabuf_device`) rather than guessing the first `/dev/dri/renderD*`:
-    /// portal backends allocate DMA-BUFs with GBM on the advertised
-    /// node, and buffers from a different GPU cannot be imported here.
     pub fn render_node_dev_id(&self) -> Option<libc::dev_t> {
         self.renderer
             .ctx
@@ -1885,18 +1789,8 @@ impl NativeRenderer {
             .and_then(|ctx| ctx.drm_render_device_id().ok().flatten())
     }
 
-    /// Release completed GPU references before deciding whether a cached image is shared.
-    /// Waits for all pending SHM/memory uploads to finish.
-    ///
-    /// Uploads are normally retired opportunistically on the next frame, but a
-    /// compositor that draws the texture in the same frame it was imported
-    /// must wait once or the sample reads the uninitialised image.
     pub fn wait_for_uploads(&mut self) -> Result<(), NativeError> {
-        // Kit patch: cap the wait at ~120ms instead of ~2s. Interactive
-        // resize floods submit uploads faster than they retire; a 2s
-        // blocking wait here (many call sites per frame) serializes into
-        // multi-second frame stalls. Callers treat timeout as "draw with
-        // current textures" and the next frame picks the upload up.
+
         for _ in 0..120 {
             self.retire_completed_uploads()?;
             if self.pending_uploads.is_empty() {
@@ -1911,11 +1805,7 @@ impl NativeRenderer {
 
     pub(crate) fn retire_completed(&mut self) -> Result<(), NativeError> {
         self.retire_completed_uploads()?;
-        // Kit patch: scanning every render() call costs one fence-status
-        // driver query per pending frame per submission (O(n^2) per burst).
-        // The completion worker retires frames and pings the loop regardless;
-        // this scan only bounds `pending` and releases client buffers, so it
-        // runs at most every 2ms unless pending approaches the 48 cap.
+
         let now = std::time::Instant::now();
         if self.pending.len() < 40
             && now.duration_since(self.last_retire_scan) < std::time::Duration::from_millis(2)
@@ -1956,9 +1846,6 @@ impl NativeRenderer {
         AsyncOffscreenScope(self.async_offscreen_scopes.clone())
     }
 
-    /// Capacity-aware retained scenes use actual texture dimensions for their
-    /// tracker and keep visible source geometry separately. Exact-size capture
-    /// and snapshot helpers must continue calling Offscreen::create_buffer.
     pub(crate) fn create_offscreen_capacity(
         &mut self,
         format: Fourcc,
@@ -2012,7 +1899,6 @@ impl NativeRenderer {
         )
     }
 
-    /// WSI targets require exact extents but can retain and retry preparation.
     pub fn create_exact_frame_target(
         &mut self,
         format: Fourcc,
@@ -2083,8 +1969,7 @@ impl NativeRenderer {
                 },
             });
         }
-        // Keep another target's ready result. Only evict when both bounded
-        // preparation slots are occupied and a different capacity is required.
+
         if self.shader_compiles.offscreen_ready.len() >= 2 {
             self.shader_compiles.offscreen_ready.remove(0);
         }
@@ -2102,8 +1987,7 @@ impl NativeRenderer {
         if self.shader_compiles.offscreen_pending.is_some() {
             return Err(self.busy(NativeBusy::OffscreenAllocation));
         }
-        // Reserve bytes before admitting driver work. The fixed provider also
-        // bounds jobs/results to two across all renderers.
+
         let budget = match OffscreenBudget::reserve(key) {
             Ok(budget) => budget,
             Err(_) => return Err(self.busy(NativeBusy::OffscreenAllocation)),
@@ -2162,8 +2046,6 @@ impl NativeRenderer {
         NativeError::Busy(NativeBusy::OutputFormat)
     }
 
-    /// Admission precedes the Vulkan submission so refusal cannot make an
-    /// in-flight upload's Drop wait on the desktop thread.
     pub(super) fn reserve_upload(
         &mut self,
     ) -> Result<super::completion::CompletionPermit, NativeError> {
@@ -2199,7 +2081,6 @@ impl NativeRenderer {
         Ok(Self::assemble(renderer, resources))
     }
 
-    /// Create a hardware 3D LUT texture (`VkImageType::TYPE_3D`) from a `.cube` definition.
     pub fn create_3d_lut_from_cube(
         &self,
         cube_str: &str,
@@ -2207,7 +2088,6 @@ impl NativeRenderer {
         self.renderer.create_3d_lut_from_cube(cube_str)
     }
 
-    /// Create an identity hardware 3D LUT texture (`VkImageType::TYPE_3D`) of given dimension.
     pub fn create_identity_3d_lut(
         &self,
         size: u32,
@@ -2215,8 +2095,6 @@ impl NativeRenderer {
         self.renderer.create_identity_3d_lut(size)
     }
 
-    /// No device creation, image allocation, format query, shader compile or GPU
-    /// wait is performed here. Only single-owner caches and CPU endpoints are made.
     pub(crate) fn from_prepared(prepared: PreparedNativeDevice) -> Self {
         let mut renderer = VulkanRenderer::new();
         renderer.init_prepared_device(prepared.device);
@@ -2296,8 +2174,7 @@ impl NativeRenderer {
             color_management_supported,
         }
     }
-    /// Retain scratch images for later reuse, without ever overwriting a live snapshot.
-    /// Limit both count and actual driver storage, including FP16 effects.
+
     pub fn recycle_offscreen(&mut self, texture: VulkanTexture) {
         const MAX_IMAGES: usize = 8;
         const MAX_BYTES: u64 = 256 * 1024 * 1024;
@@ -2330,7 +2207,7 @@ impl NativeRenderer {
                 + bytes
                 > MAX_BYTES
         {
-            // Do not block the compositor waiting for a cache slot to become idle.
+
             let Some(idle) = self
                 .offscreen_cache
                 .iter()
@@ -2343,7 +2220,6 @@ impl NativeRenderer {
         self.offscreen_cache.push(texture);
     }
 
-    /// Check whether a render error indicates busy/deferred execution.
     pub fn is_render_deferred(error: &NativeError) -> bool {
         error.is_busy()
     }
@@ -2385,13 +2261,9 @@ impl Renderer for NativeRenderer {
         'buffer: 'frame,
     {
         self.poll_shader_preparation()?;
-        // Bound queue growth without waiting for stalled GPU work. Device
-        // adapters retry after the existing completion wakeup releases capacity.
+
         self.retire_completed()?;
-        // Kit patch: 48 in-flight frames (was 8). Kit submits many small
-        // frames per presented frame (blur passes, per-window captures);
-        // an 8-frame cap turned every burst into Busy sleep-retry loops
-        // on the compositor main thread. See PATCHES.md.
+
         if self.pending.len() >= 48 {
             return Err(self.busy(NativeBusy::Frame));
         }
@@ -2399,8 +2271,7 @@ impl Renderer for NativeRenderer {
             .completions
             .reserve()
             .ok_or_else(|| self.busy(NativeBusy::Completion))?;
-        // Renderer::render receives the untransformed framebuffer size;
-        // Frame::output_size reports the transformed drawing coordinate space.
+
         let size = output_size;
         if size.w <= 0
             || size.h <= 0
@@ -2504,8 +2375,7 @@ impl Renderer for NativeRenderer {
             t.current_layout().get(),
             t.inner.external,
         )?;
-        // DRM may render a cursor plane before its primary target. Leave the
-        // arm in place until the first output-sized target, then consume once.
+
         if self
             .output_timing
             .is_some_and(|(_, extent)| extent == (t.width(), t.height()))
@@ -2518,8 +2388,7 @@ impl Renderer for NativeRenderer {
             );
         }
         frame.retain_target(t);
-        // Public device reinitialization also replaces the ordinary scratch
-        // pool. Do not retain an ordered-color wrapper for the old queue.
+
         if !self
             .color_scratch_pool
             .matches(&ctx, &self.renderer.scratch_textures)
@@ -2590,10 +2459,7 @@ impl Bind<VulkanTexture> for NativeRenderer {
         &mut self,
         target: &'a mut VulkanTexture,
     ) -> Result<NativeFramebuffer<'a>, NativeError> {
-        // A texture from another Vulkan device cannot be used as a framebuffer.
-        // Reject it here while the ownership boundary is explicit instead of
-        // letting `render` fail after allocating command resources (or, worse,
-        // handing a foreign image to a later Vulkan command).
+
         let ctx = self
             .renderer
             .ctx
@@ -2649,8 +2515,6 @@ fn packed_rgba_readback_format(format: vk::Format) -> bool {
     )
 }
 
-/// The job retains only GPU resources and conversion metadata. NativeRenderer
-/// and its Wayland surface/buffer registries never leave the compositor thread.
 #[derive(Debug)]
 pub struct PendingNativeReadback {
     transfer: super::memory::PendingReadback,
@@ -2680,9 +2544,7 @@ fn convert_readback_pixels_typed(
 }
 
 impl PendingNativeReadback {
-    /// Match `mapping_to_vec(ExportMem::copy_texture(...))`: return the selected
-    /// Buffer-coordinate rows in their existing order. `y_inverted` describes
-    /// texture sampling and must not add another screenshot row reversal.
+
     pub(crate) fn finish(self) -> Result<Vec<u8>, NativeError> {
         let PendingNativeReadback {
             transfer,
@@ -2704,8 +2566,6 @@ impl PendingNativeReadback {
         Ok(pixels)
     }
 
-    /// Non-blocking completion check for deferred readbacks: `None`
-    /// while the transfer is still in flight.
     pub fn try_finish(&mut self) -> Option<Result<Vec<u8>, NativeError>> {
         match self.transfer.poll() {
             None => None,
@@ -2724,9 +2584,6 @@ impl PendingNativeReadback {
         }
     }
 
-    /// Non-blocking completion into a caller-owned buffer. Keeping the
-    /// buffer alive across captures avoids faulting in a fresh multi-MB
-    /// mapping on every screencast frame.
     pub fn try_finish_into(&mut self, pixels: &mut Vec<u8>) -> Option<Result<(), NativeError>> {
         match self.transfer.poll_into(pixels) {
             None => None,
@@ -2744,8 +2601,7 @@ impl PendingNativeReadback {
 }
 
 impl NativeRenderer {
-    /// Submit on the ordered graphics queue without a CPU fence wait. Only the
-    /// returned job crosses threads; external producers must be synchronized.
+
     pub fn enqueue_readback(
         &self,
         texture: &VulkanTexture,
@@ -2789,13 +2645,11 @@ fn convert_readback_pixels(
             "unsupported Vulkan readback format or length".into(),
         ));
     }
-    // Same-format alpha-preserving copies require no channel/bit-depth work.
-    // Opaque images still enter conversion to force the unused alpha bits full.
+
     if input == output && input_alpha && output_alpha {
         return Ok(());
     }
-    // Packed 8/10-bit RGB share four bytes per pixel. Preserve premultiplied
-    // channels; opaque sources and destinations force full output alpha.
+
     for pixel in pixels.as_chunks_mut::<4>().0 {
         let word = u32::from_le_bytes(*pixel);
         let (mut rgba, max) = match input {
@@ -2956,9 +2810,7 @@ impl ImportMem for NativeRenderer {
             )
             .ok_or_else(|| NativeError::Other("memory texture stride overflow".into()))?;
         let permit = self.reserve_upload()?;
-        // The upload owns a source snapshot and uses the same ordered graphics
-        // queue as subsequent scene draws. Keep its resources with the completion
-        // worker instead of making cursor/text import drain preceding GPU work.
+
         let (mut texture, upload) = self.renderer.import_memory_texture_deferred(
             data,
             format,
@@ -3037,8 +2889,7 @@ impl ImportDma for NativeRenderer {
                 "unsupported Vulkan DMA-BUF sampling format".into(),
             ));
         }
-        // Imports alias the producer allocation, so damage does not require a copy.
-        // The caller must provide producer synchronization before drawing.
+
         let texture = self
             .renderer
             .import_dmabuf(dmabuf)
@@ -3069,13 +2920,7 @@ impl ImportDmaWl for NativeRenderer {
             .map(crate::protocols::color_management::surface_color_description)
             .unwrap_or_default();
         let mut texture = self.import_color_dmabuf(dmabuf, color, Some(damage))?;
-        // Kit patch: record the owner lease when the renderer state is not
-        // already locked by our caller. Smithay's import_surface holds the
-        // RendererSurfaceState lock across import_buffer (utils/wayland.rs),
-        // so a blocking lock here would self-deadlock; try_lock only succeeds
-        // on paths that import without that guard (manual compositor imports).
-        // The element-import path still needs the compositor to call
-        // record_surface_tree_buffer_owners on commit; see NativeFrame::finish.
+
         if let Some(surface) = surface {
             let current = surface
                 .data_map
@@ -3122,9 +2967,6 @@ impl NativeRenderer {
         Ok(texture)
     }
 
-    /// Unlike raw ImportDma, this handle carries the original attachment lease.
-    /// Revalidate the pair at the import boundary; GPU completion retains it if
-    /// the resulting texture is sampled, including by the one-shot close copy.
     pub(crate) fn import_owned_dmabuf(
         &mut self,
         source: &OwnedDmabufSource,
@@ -3182,8 +3024,7 @@ impl Offscreen<VulkanTexture> for NativeRenderer {
                 && t.format == vk_format.as_raw() as u32
                 && t.has_alpha == alpha
         }) {
-            // Keep the actual layout for the next transition. GPU and external
-            // owners have released the image before its storage can be reused.
+
             let mut texture = self.offscreen_cache.swap_remove(pos);
             texture.color.description =
                 super::color::scene_description(self.output_color_state.get());
@@ -3247,11 +3088,6 @@ impl NativeFrame<'_> {
         self.frame.color_scene
     }
 
-    /// Capture attachment pixels without submitting or waiting for the frame.
-    /// The region uses untransformed framebuffer coordinates. The destination's
-    /// size defines the extent; it must have the same format and must not have
-    /// been drawn from or captured into earlier in this frame. Later draws may
-    /// sample it. The frame's completion also covers the captured image.
     pub fn capture_into(
         &mut self,
         destination: &VulkanTexture,
@@ -3276,10 +3112,6 @@ impl NativeFrame<'_> {
         Ok(())
     }
 
-    /// Capture and linearly resize an in-bounds region in attachment coordinates.
-    /// Filtering clamps to the captured region, using a temporary cropped image.
-    /// Packed RGB format conversion is supported when the device permits blits;
-    /// source and destination must have matching alpha semantics.
     pub fn capture_scaled_into(
         &mut self,
         destination: &VulkanTexture,
@@ -3407,11 +3239,6 @@ impl NativeFrame<'_> {
         Ok(())
     }
 
-    /// Rounds subsequent texture draws to a uniform corner radius.
-    ///
-    /// The radius is expressed in destination pixels and applies to every
-    /// `render_texture_from_to` call until it is changed. Zero disables it.
-    /// Multiplies the alpha of subsequent texture draws.
     pub fn set_content_alpha(&mut self, alpha: f32) {
         self.content_alpha = if alpha.is_finite() {
             alpha.clamp(0.0, 1.0)
@@ -3424,10 +3251,6 @@ impl NativeFrame<'_> {
         self.set_corner_radii([radius; 4]);
     }
 
-    /// Sets independent corner radii for subsequent texture draws.
-    ///
-    /// This is useful when a client's top corners meet an attached titlebar and
-    /// must stay square while its bottom corners stay rounded.
     pub fn set_corner_radii(&mut self, radii: [f32; 4]) {
         self.corner_radii = radii.map(|radius| {
             if radius.is_finite() {
@@ -3445,9 +3268,6 @@ impl NativeFrame<'_> {
         std::mem::replace(&mut self.clip, clip)
     }
 
-    /// Sets the shader clip rect (UV -> geometry matrix + radii +
-    /// size in destination pixels) for subsequent texture draws.
-    /// `None` clears it.
     pub fn set_texture_clip(&mut self, clip: Option<super::pipeline::TextureClip>) {
         self.clip = clip.unwrap_or_default();
     }
@@ -3673,8 +3493,7 @@ impl NativeFrame<'_> {
                 "non-finite Vulkan particle parameters".into(),
             ));
         }
-        // The same damage applies to every particle. Normalize it once instead of allocating
-        // and subtracting overlapping regions for each particle in the close animation.
+
         let disjoint = crate::render_helpers::damage_region::disjoint_damage(damage, dst.size);
         let mut clips = Vec::with_capacity(disjoint.len());
         for mut rect in disjoint {
@@ -3734,8 +3553,7 @@ impl NativeFrame<'_> {
             self.frame
                 .set_clip(Some(self.transform.transform_rect_in(rect, &self.size)));
             self.frame.draw_mesh(texture, pc, vertices)?;
-            // MeshRenderElement has already clipped triangles to the exact
-            // damage union. The coarse geometry scissor is not the written area.
+
             for mut rect in crate::render_helpers::damage_region::disjoint_damage(damage, dst.size)
             {
                 rect.loc += dst.loc;
@@ -3748,11 +3566,6 @@ impl NativeFrame<'_> {
         Ok(())
     }
 
-    /// Public shadow draw for downstream compositors (kitwm's GPU
-    /// drop shadows). Thin forwarding wrapper over `draw_shadow`:
-    /// `dst` is the shadow canvas, `damage` is in dst-local coords,
-    /// and the push constants carry geometry/hole/blur in dst-local
-    /// physical pixels (see `ShadowPushConstants`).
     pub fn draw_shadow_direct(
         &mut self,
         dst: Rectangle<i32, Physical>,
@@ -3762,8 +3575,6 @@ impl NativeFrame<'_> {
         self.draw_shadow(dst, damage, pc)
     }
 
-    /// Public border draw for downstream compositors (kitwm's GPU
-    /// borders). See `draw_shadow_direct` for the coordinate contract.
     pub fn draw_border_direct(
         &mut self,
         dst: Rectangle<i32, Physical>,
@@ -3773,10 +3584,6 @@ impl NativeFrame<'_> {
         self.draw_border(dst, damage, pc)
     }
 
-    /// Public mesh-texture draw for downstream compositors (kitwm's
-    /// genie warp). Thin forwarding wrapper over the crate-internal
-    /// `draw_mesh`: vertices are normalized dst-space positions with
-    /// per-vertex UVs, `damage` is in dst-local coordinates.
     pub fn draw_mesh_texture(
         &mut self,
         texture: &VulkanTexture,
@@ -3790,9 +3597,7 @@ impl NativeFrame<'_> {
     }
 
     fn output_transform(&self) -> Transform {
-        // Smithay's renderer projection and transform_rect_in agree, but its
-        // transform_point_in swaps the two reflected quarter-turns. Correct
-        // points only; clip rectangles must retain the original transform.
+
         match self.transform {
             Transform::Flipped90 => Transform::Flipped270,
             Transform::Flipped270 => Transform::Flipped90,
@@ -3977,19 +3782,11 @@ impl Frame for NativeFrame<'_> {
             if let Some(error) = &self.shader_compiles.format_error {
                 return Err(NativeError::Other(error.clone()));
             }
-            // No submission has occurred. Only this scene retains its last
-            // pixels while the bounded worker prepares its sampled YUV targets.
+
             *self.scene_deferred = true;
             return Err(NativeError::Busy(NativeBusy::YuvPipelines));
         }
-        // Smithay may release a replaced wl_buffer immediately after this
-        // method returns. Keep exactly the sampled buffer owners in the GPU
-        // completion, including for offscreen targets without a KMS consumer.
-        // Kit patch: frames sampling lease-less external textures also
-        // complete asynchronously now (see sampled_client_buffers): the
-        // completion retains every sampled texture, and the previous
-        // synchronous fallback serialized the main thread on the fence for
-        // every capture/blur/entry submission during resizes.
+
         let (buffers, unowned) = sampled_client_buffers(&self.frame);
         if unowned > 0 {
             self.compatibility_work.unowned_frames =
@@ -3999,9 +3796,7 @@ impl Frame for NativeFrame<'_> {
         let (completion, export_error) = self
             .frame
             .finish_async_retained(self.target, self.completion_export_required)?;
-        // Submission has already happened. Retain its exact resources and
-        // attachment leases on the bounded worker even when fence export
-        // failed, then return that original error to the device adapter.
+
         let completion = match self.completions.submit_frame(
             completion,
             self.completion_wakeup,
@@ -4009,8 +3804,7 @@ impl Frame for NativeFrame<'_> {
         ) {
             Ok(completion) => completion,
             Err(error) => {
-                // Queue failure retains pending resources with their slot.
-                // Preserve the earlier driver error if export also failed.
+
                 return Err(export_error
                     .map(NativeError::from)
                     .unwrap_or_else(|| NativeError::Other(error.into())));
@@ -4025,8 +3819,7 @@ impl Frame for NativeFrame<'_> {
     }
 }
 impl NativeFrame<'_> {
-    /// Texture draw with an explicit colour tint (the `Frame` trait
-    /// method above always draws untinted).
+
     #[allow(clippy::too_many_arguments)]
     pub fn render_texture_from_to_tinted(
         &mut self,
@@ -4054,10 +3847,6 @@ impl NativeFrame<'_> {
         self.draw_inner(texture, src, dst, damage, transform, alpha, tint, [0.; 2])
     }
 
-    /// Draw a texture with a right-edge gradient fade, mirroring the GLES gradient-fade shader.
-    ///
-    /// `fade_cutoff` holds the left/right edge of the gradient in texture UV space; the fade is
-    /// disabled when `fade_cutoff[0] >= fade_cutoff[1]`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_gradient_fade(
         &mut self,
@@ -4122,9 +3911,7 @@ impl NativeFrame<'_> {
         } else {
             self.upscale
         } == TextureFilter::Linear;
-        // Keep the requested filter exactly. Clarion's current renderer
-        // dropped this pixel-aligned-copy shortcut; it could select a sampler
-        // that did not match the descriptor bound for client surfaces.
+
         let uv_y = |y: f64| {
             let v = (y / f64::from(texture.height)) as f32;
             if texture.y_inverted {
@@ -4137,11 +3924,7 @@ impl NativeFrame<'_> {
         let mut clip = self.clip;
         if corner_sentinel {
             clip.radius = self.corner_radii;
-            // The rounding kernel measures the distance in destination pixels.
-            // Leaving the clip scale at its default zero flattened the mask to
-            // 50% coverage across the whole quad, which turned every rounded
-            // window into a half-transparent one and made blurred backdrops
-            // look like a faint wash.
+
             clip.scale = 1.0;
         }
         let pc = QuadPushConstants {
@@ -4183,16 +3966,10 @@ impl NativeFrame<'_> {
     }
 }
 
-/// Query explicit modifiers directly from Vulkan, independent of EGL feedback.
-/// Only packed RGB formats handled by our importer are candidates. Auxiliary
-/// Concrete imports validate plane FD binding and modifier layouts again.
 fn dma_formats(renderer: &VulkanRenderer, sampled: bool) -> FormatSet {
     let ctx = renderer.ctx.as_ref().expect("initialized renderer");
     if !ctx.supports_dmabuf_import {
-        // Keep NativeRenderer usable for SHM and optimal-tiling WSI when the
-        // driver has no Linux DMA-BUF interop extensions.  Advertising an
-        // empty set makes the TTY backend select its existing GLES/KMS path
-        // instead of attempting invalid DRM-modifier queries.
+
         return FormatSet::default();
     }
     let mut formats = Vec::new();
@@ -4206,9 +3983,7 @@ fn dma_formats(renderer: &VulkanRenderer, sampled: bool) -> FormatSet {
         Fourcc::Abgr2101010,
         Fourcc::Xbgr2101010,
     ];
-    // Many video and embedded clients submit packed 16-bit RGB. It can be
-    // sampled directly when the driver advertises modifier support, but it
-    // need not be usable as a compositor render target.
+
     if sampled {
         codes.extend([
             Fourcc::Rgb565,
@@ -4479,8 +4254,7 @@ pub(super) mod readback_tests {
     }
     impl Drop for TimelineGate {
         fn drop(&mut self) {
-            // Test cleanup must release the healthy GPU even if an assertion
-            // fails. This wait is test teardown, never a capture code path.
+
             let _lock = self.ctx.command_lock.lock().unwrap();
             unsafe {
                 self.ctx
@@ -4517,7 +4291,7 @@ pub(super) mod readback_tests {
             let ctx = renderer.ctx.as_ref().unwrap().clone();
             let mut native = NativeRenderer::new(renderer).unwrap();
             let region = Rectangle::new((2, 0).into(), (4, 3).into());
-            // Sync compatibility retains the historical raw row metadata.
+
             let mapping = native.copy_texture(&texture, region, format).unwrap();
             assert_eq!(mapping.flipped(), inverted);
             let legacy = crate::render_helpers::mapping_to_vec(&mut native, &mapping).unwrap();
@@ -4528,8 +4302,7 @@ pub(super) mod readback_tests {
                 Ok(false),
                 "enqueue cannot wait for the gated queue"
             );
-            // Dropping all desktop-owned source/renderer handles must not destroy
-            // resources retained by the worker job.
+
             drop(texture);
             drop(native);
             let worker = std::thread::spawn(move || job.finish());
@@ -4587,8 +4360,7 @@ pub(super) mod readback_tests {
                     "cancellation waited for the GPU on the caller"
                 );
             }
-            // Retirement waits without the command lock, so the producer can
-            // signal and later synchronous compatibility readbacks still work.
+
             drop(gate);
             let pixels = native
                 .enqueue_readback(
@@ -4855,8 +4627,7 @@ mod backpressure_tests {
         let mut first_ready = [None; 2];
         let before = native.compatibility_work();
         let _scope = native.async_offscreen_scope();
-        // Both geometries cross capacity boundaries while still changing.
-        // A result for the other target must not be discarded every frame.
+
         for step in 0..128 {
             native.poll_preparation_for_test().unwrap();
             for target in 0..2 {
@@ -4880,8 +4651,7 @@ mod backpressure_tests {
                         assert!(texture.width >= width as u32 && texture.height >= height as u32);
                         presented[target] += 1;
                         first_ready[target].get_or_insert(step);
-                        // Explicit fixture readback is outside the owner admission
-                        // measurement and proves the larger texture's visible UVs.
+
                         sync.wait().unwrap();
                         let mapping = native
                             .copy_texture(
@@ -4991,8 +4761,7 @@ mod backpressure_tests {
                 frame.wait(&producer),
                 Err(NativeError::Busy(NativeBusy::ProducerFence))
             ));
-            // Simulate a caller ignoring an acquisition error. A later ready
-            // dependency must not retroactively validate this aborted frame.
+
             ready.store(true, Ordering::Release);
             frame.wait(&SyncPoint::signaled()).unwrap();
             assert!(matches!(
@@ -5028,8 +4797,7 @@ mod backpressure_tests {
     fn rejected_format_keeps_supported_output_and_new_program_preparation() {
         use super::super::custom_shader::{gpu_preparation, gpu_provider};
         use crate::render_helpers::shaders::{self, ProgramType};
-        // Inject an ordinary format error at the worker/owner boundary, without
-        // asking a driver to execute deliberately invalid Vulkan creation calls.
+
         fn rejected(
             _: gpu_preparation::Work,
             _: &AtomicBool,
@@ -5301,8 +5069,7 @@ mod backpressure_tests {
             .unwrap();
         let source_weak = Arc::downgrade(&source.inner);
         let target_weak = Arc::downgrade(&target.inner);
-        // The injected driver result is returned after a real successful
-        // submission. No invalid semaphore-export command is sent to Vulkan.
+
         let gate = TimelineGate::new(ctx);
         let waits = super::super::owner_fence_wait_calls_for_test();
         let started = std::time::Instant::now();
@@ -5373,7 +5140,7 @@ mod backpressure_tests {
                 .dispatch(std::time::Duration::from_millis(5), &mut wakes)
                 .unwrap();
         }
-        // No new scene or explicit renderer prune is needed to release images.
+
         assert!(target_weak.upgrade().is_none());
         assert!(source_weak.upgrade().is_none());
         assert!(syncs.iter().all(SyncPoint::is_reached));
@@ -5542,8 +5309,7 @@ mod timing_tests {
         assert!(!output_sync.is_exportable());
         assert!(output_sync.export().is_none());
         assert_eq!(native.output_timing, None);
-        // Main retirement and mailbox polling must return while this queue is
-        // gated. A CPU wall-time substitute would incorrectly report a sample.
+
         native.retire_completed().unwrap();
         assert!(drain(&mut native).is_empty());
         drop(gate);
@@ -5576,8 +5342,7 @@ mod timing_tests {
             drain(&mut native).is_empty(),
             "cleared skipped-output tag leaked to an offscreen frame"
         );
-        // Pool exhaustion skips optional diagnostics rather than waiting or
-        // sharing queries between incomplete frames.
+
         let timings = native.gpu_timings.as_ref().unwrap().clone();
         let leases: Vec<_> = (0..32)
             .map(|sequence| {
@@ -5631,9 +5396,7 @@ mod timing_tests {
         let before = std::time::Instant::now();
         drop(native);
         assert!(before.elapsed() < std::time::Duration::from_millis(500));
-        // A healthy pending internal frame may outlast the bounded synchronous
-        // wait. The worker must still retire it after the producer eventually
-        // signals, without poisoning completion with a premature TIMEOUT.
+
         std::thread::sleep(std::time::Duration::from_millis(2100));
         assert!(!sync.is_reached());
         drop(gate);
@@ -5733,9 +5496,6 @@ mod memory_upload_tests {
         ];
         let mut outputs = formats.map(|_| renderer.create_buffer(Fourcc::Abgr8888, size).unwrap());
 
-        // The signal operation is already submitted, making native SYNC_FD
-        // export legal. Uploads must enqueue behind this work rather than wait
-        // for it on the compositor thread. No wall-time performance threshold.
         let mut work = SubmittedGpuWork::new(ctx);
         let _producer = work.submit();
         let mut completions = Vec::new();
@@ -5763,8 +5523,6 @@ mod memory_upload_tests {
             assert_eq!(alias.image(), texture.image());
             assert_eq!(alias.y_inverted, flipped);
 
-            // ImportMem updates use full-image source coordinates. Only (1, 1)
-            // is copied, and the caller may overwrite the source immediately.
             let mut update = [0, 128, 0, alpha].repeat(6);
             renderer.update_memory(&alias, &update, region).unwrap();
             assert!(
@@ -5841,7 +5599,7 @@ mod memory_upload_tests {
                 assert_eq!(*pixel, expected, "queued CPU import/update must preserve format, region, flip and source snapshot");
             }
         }
-        // Import validation is preserved; rejected inputs cannot become uploads.
+
         assert!(renderer
             .import_memory(&[0; 4], Fourcc::Abgr8888, (0, 1).into(), false)
             .is_err());
@@ -5884,8 +5642,7 @@ mod hdr_damage_tests {
                 Color32F::new(color[0], color[1], color[2], color[3]),
             )
             .unwrap();
-        // Two opaque elements can cover the same damaged pixels even though the
-        // clear damage was eliminated by Smithay's opaque-region subtraction.
+
         if damage.len() > 1 {
             frame
                 .draw_solid(
@@ -6195,16 +5952,10 @@ mod screencopy_dmabuf_tests {
     use smithay::backend::drm::DrmNode;
     use smithay::backend::renderer::Color32F;
 
-    /// Screencopy fulfillment copies the presented target into a client
-    /// DMA-BUF (`NativeFrame::capture_into`). External destinations and
-    /// cross-format destinations (scratch blit) must both land the
-    /// target's pixels in the DMA-BUF.
     #[test]
     #[ignore = "requires real DRM render node (set VULKAN_TEST_NODE)"]
     fn capture_into_dmabuf_destination_copies_target_pixels() {
-        // Manual setup without the GLES reference renderer: EGL init
-        // fails on some drivers (e.g. NVIDIA GBM) even though the
-        // Vulkan + GBM allocator path used here works.
+
         let path =
             std::env::var("VULKAN_TEST_NODE").unwrap_or_else(|_| "/dev/dri/renderD128".to_string());
         let file = std::fs::OpenOptions::new()
@@ -6252,10 +6003,7 @@ mod screencopy_dmabuf_tests {
                 .export()
                 .unwrap();
             let dest = native.import_dmabuf(&dmabuf, None).unwrap();
-            // A second destination captured in the SAME frame: kitwm's
-            // screencopy fulfillment batches every pending dmabuf
-            // capture into one bind/render/finish, so multiple
-            // `capture_into` draws in one frame must all land.
+
             let dmabuf2 = allocator
                 .create_buffer(size.w as u32, size.h as u32, dest_code, &modifiers)
                 .unwrap()
@@ -6272,8 +6020,7 @@ mod screencopy_dmabuf_tests {
                 frame.capture_into(&dest2, (0, 0).into()).unwrap();
                 capture_sync = frame.finish().unwrap();
             }
-            // kitwm signals client `ready` without waiting; the sync
-            // point must still be waitable here to read pixels back.
+
             let _ = capture_sync.wait();
             let mapping = native
                 .copy_texture(&dest, Rectangle::from_size(size), dest_code)
@@ -6284,8 +6031,7 @@ mod screencopy_dmabuf_tests {
                 .unwrap();
             let pixels2 = native.map_texture(&mapping2).unwrap().to_vec();
             assert_eq!(pixels, pixels2, "batched second capture differs");
-            // Clear color (r=1.0, g=0.5, b=0.25, a=1.0) in destination
-            // byte order, with conversion tolerance.
+
             let expected: [u8; 4] = match dest_code {
                 Fourcc::Abgr8888 => [255, 128, 64, 255],
                 _ => [64, 128, 255, 255],

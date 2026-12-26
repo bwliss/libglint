@@ -1,30 +1,4 @@
-//! Safe, explicit loader for the `libglint.so` client ABI.
-//!
-//! This module is compiled only with the `client` feature. Native clients
-//! should disable default features so Smithay and the compositor renderer are
-//! not pulled in:
-//!
-//! ```toml
-//! glint = { path = "../path/to/kit/crates/glint", default-features = false, features = ["client"] }
-//! ```
-//!
-//! The loader never searches the system, the current directory, or environment
-//! variables. Callers pass one explicit absolute path, the library's ABI
-//! revision is checked once when it is opened, and the resulting [`Library`]
-//! keeps the dynamic object alive together with its resolved function pointers.
-//!
-//! ```no_run
-//! use glint::loader::Library;
-//! use glint::CornerRadius;
-//!
-//! # fn main() -> Result<(), glint::loader::Error> {
-//! let lib = Library::load("/absolute/path/to/libglint.so")?;
-//! assert_eq!(lib.abi_version(), 1);
-//! let fitted = lib.fit_radii(CornerRadius::uniform(40.0), 100.0, 50.0)?;
-//! # let _ = fitted;
-//! # Ok(())
-//! # }
-//! ```
+//! Safe, explicit loader for the `libglint.
 
 use std::path::{Path, PathBuf};
 
@@ -36,79 +10,74 @@ use crate::style::CornerRadius;
 type AbiVersionFn = unsafe extern "C" fn() -> u32;
 type FitRadiiFn = unsafe extern "C" fn(f32, f32, GlintRadii, *mut GlintRadii) -> i32;
 
-/// Errors returned while loading or calling the shared Glint library.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The supplied library path is not absolute.
+
     #[error("glint library path must be absolute: {}", .0.display())]
     RelativePath(PathBuf),
-    /// No filesystem entry exists at the supplied path.
+
     #[error("glint library does not exist: {}", .0.display())]
     NotFound(PathBuf),
-    /// The path exists but is not a regular file.
+
     #[error("glint library path is not a file: {}", .0.display())]
     NotAFile(PathBuf),
-    /// Filesystem metadata for the supplied path could not be read.
+
     #[error("failed to inspect glint library path {}: {source}", path.display())]
     Metadata {
-        /// The path that could not be inspected.
+
         path: PathBuf,
-        /// Underlying filesystem error.
+
         #[source]
         source: std::io::Error,
     },
-    /// Opening the shared object failed.
+
     #[error("failed to open glint library {}: {source}", path.display())]
     Open {
-        /// The absolute path passed to the loader.
+
         path: PathBuf,
-        /// Underlying dynamic-loader error.
+
         #[source]
         source: libloading::Error,
     },
-    /// A required C ABI symbol is not exported by the shared object.
+
     #[error("glint library {} does not export `{symbol}`: {source}", path.display())]
     MissingSymbol {
-        /// The absolute path passed to the loader.
+
         path: PathBuf,
-        /// Name of the missing symbol.
+
         symbol: &'static str,
-        /// Underlying dynamic-loader error.
+
         #[source]
         source: libloading::Error,
     },
-    /// The shared object implements a different ABI revision.
+
     #[error(
         "glint library {} has ABI version {found}, expected {expected}",
         path.display()
     )]
     AbiMismatch {
-        /// The absolute path passed to the loader.
+
         path: PathBuf,
-        /// ABI revision reported by the shared object.
+
         found: u32,
-        /// ABI revision this loader requires.
+
         expected: u32,
     },
-    /// The shared library rejected the dimensions or radii.
+
     #[error("glint_fit_radii rejected width={width} height={height} (status {status})")]
     InvalidGeometry {
-        /// Rejected width.
+
         width: f32,
-        /// Rejected height.
+
         height: f32,
-        /// Status code returned by the shared library.
+
         status: i32,
     },
-    /// The shared library returned a status the loader does not understand.
+
     #[error("glint_fit_radii returned unexpected status {0}")]
     UnexpectedStatus(i32),
 }
 
-/// A loaded `libglint.so` with its ABI already verified.
-///
-/// Dropping the value unloads the shared object; it is kept alive for the
-/// lifetime of this struct.
 #[derive(Debug)]
 pub struct Library {
     _library: RawLibrary,
@@ -117,18 +86,7 @@ pub struct Library {
 }
 
 impl Library {
-    /// Loads the shared library at an explicit absolute `path`.
-    ///
-    /// Relative paths, missing paths, non-files, missing symbols, and ABI
-    /// revisions other than [`ABI_VERSION`] are rejected with a descriptive
-    /// [`Error`]. The loader never falls back to another library or searches
-    /// library paths.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::RelativePath`], [`Error::NotFound`], [`Error::NotAFile`],
-    /// [`Error::Metadata`], [`Error::Open`], [`Error::MissingSymbol`], or
-    /// [`Error::AbiMismatch`].
+
     pub fn load(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
         if !path.is_absolute() {
@@ -149,16 +107,13 @@ impl Library {
             }
         }
 
-        // Safety: loading an arbitrary shared object runs its initializers.
-        // This API exists to load an explicitly trusted Glint library.
         let raw = unsafe { RawLibrary::new(path.as_os_str()) }.map_err(|source| Error::Open {
             path: path.to_path_buf(),
             source,
         })?;
 
         let abi_version = {
-            // Safety: the symbol is read as the declared C function type and
-            // called while the library handle is still alive.
+
             let symbol =
                 unsafe { raw.get::<AbiVersionFn>(b"glint_abi_version\0") }.map_err(|source| {
                     Error::MissingSymbol {
@@ -179,8 +134,7 @@ impl Library {
         }
 
         let fit_radii = {
-            // Safety: the symbol is read as the declared C function type and
-            // copied out while the library handle stays owned by `Self`.
+
             let symbol =
                 unsafe { raw.get::<FitRadiiFn>(b"glint_fit_radii\0") }.map_err(|source| {
                     Error::MissingSymbol {
@@ -199,26 +153,11 @@ impl Library {
         })
     }
 
-    /// Returns the ABI revision reported by the loaded shared library.
-    ///
-    /// This is validated during [`Library::load`] and therefore equals
-    /// [`ABI_VERSION`] (`1`) for a successfully loaded library.
     #[must_use]
     pub fn abi_version(&self) -> u32 {
         self.abi_version
     }
 
-    /// Fits per-corner radii to a rectangle using the loaded shared library.
-    ///
-    /// Width and height are passed in that order to the C entry point after
-    /// `radii`, matching the Rust wrapper signature. Negative finite radii are
-    /// clamped to zero exactly as [`CornerRadius::fitted`] does.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidGeometry`] when the shared library rejects
-    /// non-positive/non-finite dimensions or non-finite radii, and
-    /// [`Error::UnexpectedStatus`] for any other status code.
     pub fn fit_radii(
         &self,
         radii: CornerRadius,
@@ -226,8 +165,7 @@ impl Library {
         height: f32,
     ) -> Result<CornerRadius, Error> {
         let mut out = GlintRadii::default();
-        // Safety: `self.fit_radii` was resolved from an ABI-compatible library
-        // kept alive by `self._library`, and `out` is a valid local pointer.
+
         let status = unsafe { (self.fit_radii)(width, height, radii.into(), &mut out) };
         match status {
             code::OK => Ok(out.into()),

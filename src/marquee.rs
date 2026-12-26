@@ -1,36 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Marquee labels and overflow scrolling text.
-//!
-//! [`paint_marquee_label`] renders a single-line label that stays still while
-//! it fits, then pauses and loops at a constant speed with soft edge fades.
-//! Callers pass elapsed time (or use [`Marquee`] to track it) so the widget is
-//! deterministic and works in both live shells and snapshot tests.
 
 use crate::desktop_widgets::{fit_text, text_width};
 use crate::render::{text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 
-/// Visual and timing parameters for a marquee label.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MarqueeStyle {
-    /// Font size in logical pixels.
+
     pub font_size: f32,
-    /// Font weight.
+
     pub weight: u16,
-    /// Text ink.
+
     pub color: Rgba,
-    /// Text face.
+
     pub family: FontFamily,
-    /// Horizontal text alignment when the label fits.
+
     pub anchor: TextAnchor,
-    /// Gap between the repeated copies in logical pixels.
+
     pub gap: f32,
-    /// Seconds to hold before scrolling starts.
+
     pub hold: f32,
-    /// Scroll speed in logical pixels per second.
+
     pub speed: f32,
-    /// Soft fade/ramp width at clipped edges in logical pixels.
+
     pub fade_edge: f32,
-    /// When true, overflowing labels stay clipped at the start.
+
     pub reduced_motion: bool,
 }
 
@@ -51,7 +45,6 @@ impl Default for MarqueeStyle {
     }
 }
 
-/// Offset inside one scrolling segment after `elapsed` seconds.
 pub fn marquee_offset(elapsed: f32, segment_w: f32, speed: f32, hold: f32) -> f32 {
     if segment_w <= 0.0 || speed <= 0.0 || !elapsed.is_finite() {
         return 0.0;
@@ -60,20 +53,18 @@ pub fn marquee_offset(elapsed: f32, segment_w: f32, speed: f32, hold: f32) -> f3
     scrolled % segment_w
 }
 
-/// Stateful marquee timer helper for hosts that do not keep their own clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Marquee {
-    /// Accumulated visible time in seconds.
+
     pub elapsed: f32,
 }
 
 impl Marquee {
-    /// Creates a marquee at time zero.
+
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Advances the timer by `dt` seconds; returns true while scrolling.
     pub fn advance(&mut self, dt: f32) -> bool {
         if dt.is_finite() && dt > 0.0 {
             self.elapsed += dt;
@@ -81,19 +72,16 @@ impl Marquee {
         self.elapsed > 0.0
     }
 
-    /// Resets the hold timer (call when the label text changes).
     pub fn reset(&mut self) {
         self.elapsed = 0.0;
     }
 
-    /// Current segment offset for the given measured input width.
     pub fn offset(&self, text_width_px: f32, style: &MarqueeStyle) -> f32 {
         let segment = text_width_px + style.gap.max(0.0);
         marquee_offset(self.elapsed, segment, style.speed, style.hold)
     }
 }
 
-/// Paints an ellipsized or scrolling marquee label inside `rect`.
 pub fn paint_marquee_label(
     scene: &mut Scene,
     rect: Rect,
@@ -137,7 +125,7 @@ pub fn paint_marquee_label(
         if tx >= rect.right() {
             continue;
         }
-        // Clip each copy to the label box with soft edge fades.
+
         let visible_left = rect.x;
         let visible_right = rect.right();
         let loop_w = text_width(&loop_text, style.font_size, style.weight);
@@ -161,7 +149,7 @@ pub fn paint_marquee_label(
                 item.fade_left = Some((left_off, left_off + edge));
             }
             if right_off > 0.0 {
-                // Fades are relative to the text's own x.
+
                 let end = loop_w - right_off;
                 item.fade_right = Some(((end - edge).max(0.0), end));
             }
@@ -169,8 +157,6 @@ pub fn paint_marquee_label(
     }
 }
 
-/// Paints a looping marquee at an explicit segment offset (for hosts that
-/// already compute the offset from their own animation spring).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_marquee_at_offset(
     scene: &mut Scene,

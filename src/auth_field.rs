@@ -1,12 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Shared authentication password input (Lucid `PasswordEcho` beads):
-//! the editing state ([`LockField`]), its echo-bead dealing/animation
-//! math, and the pill painter ([`draw_auth_field`]) used by the Bwliss
-//! lockscreen and polkit dialog, and by KitWM's fallback lock state.
-//
-//! Geometry/durations are passed in as [`AuthFieldMetrics`] (already
-//! scaled by the caller's look) and text measuring as a closure in
-//! [`AuthFieldSpec`], so this module needs no shell look type.
+//! Shared authentication password input (Lucid `PasswordEcho`.
 
 use std::fmt;
 
@@ -82,80 +75,67 @@ fn bezier(c: [f32; 4], x: f32) -> f32 {
 
 const EASE_EMPHASIZED_DECEL: [f32; 4] = [0.05, 0.7, 0.1, 1.0];
 
-/// Hard cap on password length (characters).
 pub const MAX_PASSWORD_CHARS: usize = 256;
 
-/// Pre-scaled geometry/duration factors for [`draw_auth_field`]:
-/// `dp`/`fs` replicate the caller's `Theme.dp`/`Theme.fs`, `ms` its
-/// `Theme.ms`, and `pill` its pill radius, from plain scale factors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AuthFieldMetrics {
-    /// Multiplier inside `dp(px) = round(px * dp_scale)`.
+
     pub dp_scale: f32,
-    /// Multiplier inside `fs(px) = round(px * fs_scale)`.
+
     pub fs_scale: f32,
-    /// Multiplier inside `ms(v) = round(v * ms_scale)` (motion-scaled).
+
     pub ms_scale: f32,
-    /// Corner-scale factor for pill radii (`min(1)` applied in `pill`).
+
     pub pill_scale: f32,
 }
 
 impl AuthFieldMetrics {
-    /// `Theme.dp(px)`.
+
     pub fn dp(&self, px: f32) -> f32 {
         js_round(px * self.dp_scale)
     }
 
-    /// `Theme.fs(px)`.
     pub fn fs(&self, px: f32) -> f32 {
         js_round(px * self.fs_scale)
     }
 
-    /// `Theme.ms(ms)` (motion-scaled milliseconds).
     pub fn ms(&self, ms: f32) -> f32 {
         js_round(ms * self.ms_scale)
     }
 
-    /// Pill radius for a pill of height `h`.
     pub fn pill(&self, h: f32) -> f32 {
         h * 0.5 * self.pill_scale.min(1.0)
     }
 }
 
-/// One password-echo bead (Lucid `PasswordEcho`): a character lands as a
-/// random M3 shape, holds, then melts into a dot. Angles are stored in
-/// millidegrees so the field stays `Eq`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LockBead {
-    /// Shape used for drawing.
+
     pub shape: MaterialShape,
-    /// Bead tilt in millidegrees.
+
     pub tilt_mdeg: i32,
-    /// Bead rotation in millidegrees.
+
     pub turn_mdeg: i32,
-    /// Time when the bead entered, in milliseconds.
+
     pub born_ms: u64,
-    /// Delay before the bead animation starts, in milliseconds.
+
     pub lag_ms: u64,
-    /// Time when bead removal began, in milliseconds.
+
     pub dying_since: Option<u64>,
-    /// Glyph shown while dying under reveal.
+
     pub ghost: Option<char>,
-    /// Cleared-whole-field deaths linger briefly before fading.
+
     pub hold: bool,
-    /// Pick (selection) value captured at the last selection change, permille.
+
     pub pick_from: i32,
 }
 
-/// How long a bead holds its dealt shape before melting (authored ms,
-/// scaled by `look.ms` at paint time).
 pub const BEAD_HOLD_MS: f32 = 1000.0;
-/// Melt duration shape → circle (authored ms).
+
 pub const BEAD_MELT_MS: f32 = 450.0;
-/// A dying bead is pruned after this real-time window (authored ms).
+
 pub const BEAD_DEATH_MS: f32 = 650.0;
 
-/// Lucid PasswordEcho's deck, in glint shape terms.
 pub const BEAD_DECK: [MaterialShape; 15] = [
     MaterialShape::Slanted,
     MaterialShape::Arch,
@@ -175,31 +155,31 @@ pub const BEAD_DECK: [MaterialShape; 15] = [
 ];
 
 #[derive(Clone, PartialEq, Eq)]
-/// Editable text state for a password field.
+
 pub struct LockField {
-    /// Text content.
+
     pub text: String,
-    /// Cursor position as a character index.
+
     pub cursor: usize,
-    /// Character index where the selection began.
+
     pub selection_anchor: Option<usize>,
-    /// Hidden echo mode (PasswordEcho beads) when true.
+
     pub secret: bool,
-    /// Whether the latest character is visible.
+
     pub reveal: bool,
-    /// Password-echo beads, synced from `text` by [`Self::sync_beads`].
+
     pub beads: Vec<LockBead>,
     bead_was: String,
     bead_bag: Vec<MaterialShape>,
     bead_last: Option<MaterialShape>,
     bead_serial: u64,
     bead_reveal: bool,
-    /// Time when the latest character became visible, in milliseconds.
+
     pub reveal_since_ms: u64,
     bead_pick_selection: Option<(usize, usize)>,
-    /// Time when the bead was selected, in milliseconds.
+
     pub pick_since_ms: u64,
-    /// Caret blink tracker (reset on focus/edit by the caller).
+
     pub caret_blink: crate::widgets::CaretBlink,
 }
 
@@ -238,37 +218,31 @@ impl fmt::Debug for LockField {
 }
 
 impl LockField {
-    /// Returns the current text.
+
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// Restarts the caret blink visible at `now_ms` (focus gain / edit).
     pub fn reset_caret_blink(&mut self, now_ms: u64) {
         self.caret_blink.reset(now_ms);
     }
 
-    /// Whether the caret is visible at `now_ms` (pure from the epoch).
     pub fn caret_visible_at(&self, now_ms: u64) -> bool {
         self.caret_blink.visible_at(now_ms)
     }
 
-    /// Notices the blink phase at `now_ms`; true on a flip (repaint).
     pub fn tick_caret(&mut self, now_ms: u64) -> bool {
         self.caret_blink.tick(now_ms)
     }
 
-    /// Returns the number of Unicode characters in the field.
     pub fn char_count(&self) -> usize {
         self.text.chars().count()
     }
 
-    /// Returns whether the field contains no text.
     pub fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 
-    /// Returns the UTF-8 byte offset for character index `char_idx`.
     pub fn byte_at(&self, char_idx: usize) -> usize {
         self.text
             .char_indices()
@@ -277,7 +251,6 @@ impl LockField {
             .unwrap_or(self.text.len())
     }
 
-    /// Returns the selected character range, if any.
     pub fn selection(&self) -> Option<(usize, usize)> {
         let anchor = self.selection_anchor?;
         if anchor == self.cursor {
@@ -287,7 +260,6 @@ impl LockField {
         }
     }
 
-    /// Returns the selected text.
     pub fn selected_text(&self) -> String {
         match self.selection() {
             Some((start, end)) => self.text.chars().skip(start).take(end - start).collect(),
@@ -295,7 +267,6 @@ impl LockField {
         }
     }
 
-    /// Deletes the selected text and reports whether it changed.
     pub fn delete_selection(&mut self) -> bool {
         let Some((start, end)) = self.selection() else {
             self.selection_anchor = None;
@@ -309,7 +280,6 @@ impl LockField {
         true
     }
 
-    /// Inserts one character at the cursor.
     pub fn insert_char(&mut self, ch: char) -> bool {
         if ch.is_control() {
             return false;
@@ -325,7 +295,6 @@ impl LockField {
         true
     }
 
-    /// Inserts text at the cursor.
     pub fn insert_text(&mut self, text: &str) -> bool {
         let mut changed = false;
         for ch in text.chars() {
@@ -334,7 +303,6 @@ impl LockField {
         changed
     }
 
-    /// Deletes the selection or the character before the cursor.
     pub fn backspace(&mut self) -> bool {
         if self.delete_selection() {
             return true;
@@ -351,7 +319,6 @@ impl LockField {
         true
     }
 
-    /// Deletes the selection or the character after the cursor.
     pub fn delete(&mut self) -> bool {
         if self.delete_selection() {
             return true;
@@ -366,7 +333,6 @@ impl LockField {
         true
     }
 
-    /// Moves the cursor to a character index; `shift` extends the selection.
     pub fn move_cursor(&mut self, target: usize, shift: bool) -> bool {
         let target = target.min(self.char_count());
         let before = self.cursor;
@@ -385,24 +351,20 @@ impl LockField {
         before != self.cursor || self.selection_anchor.is_some()
     }
 
-    /// Moves the cursor left by one character.
     pub fn move_left(&mut self, shift: bool) -> bool {
         let target = self.cursor.saturating_sub(1);
         self.move_cursor(target, shift)
     }
 
-    /// Moves the cursor right by one character.
     pub fn move_right(&mut self, shift: bool) -> bool {
         let target = (self.cursor + 1).min(self.char_count());
         self.move_cursor(target, shift)
     }
 
-    /// Moves the cursor to the start of the text.
     pub fn move_home(&mut self, shift: bool) -> bool {
         self.move_cursor(0, shift)
     }
 
-    /// Moves the cursor to the end of the text.
     pub fn move_end(&mut self, shift: bool) -> bool {
         let len = self.char_count();
         self.move_cursor(len, shift)
@@ -432,19 +394,16 @@ impl LockField {
         index
     }
 
-    /// Moves the cursor to the previous word boundary.
     pub fn move_word_left(&mut self, shift: bool) -> bool {
         let target = self.word_start_before(self.cursor);
         self.move_cursor(target, shift)
     }
 
-    /// Moves the cursor to the next word boundary.
     pub fn move_word_right(&mut self, shift: bool) -> bool {
         let target = self.word_end_after(self.cursor);
         self.move_cursor(target, shift)
     }
 
-    /// Deletes text back to the previous word boundary.
     pub fn delete_word_left(&mut self) -> bool {
         if self.delete_selection() {
             return true;
@@ -461,7 +420,6 @@ impl LockField {
         true
     }
 
-    /// Deletes text up to the next word boundary.
     pub fn delete_word_right(&mut self) -> bool {
         if self.delete_selection() {
             return true;
@@ -477,21 +435,17 @@ impl LockField {
         true
     }
 
-    /// Selects all field text.
     pub fn select_all(&mut self) {
         self.selection_anchor = Some(0);
         self.cursor = self.char_count();
     }
 
-    /// Clears the text and selection state.
     pub fn clear(&mut self) {
         self.text.clear();
         self.cursor = 0;
         self.selection_anchor = None;
     }
 
-    /// True while any bead is popping, holding its shape, melting,
-    /// dying, or the reveal/pick crossfades are running.
     pub fn animating(&self, now_ms: u64, m: &AuthFieldMetrics) -> bool {
         if now_ms.saturating_sub(self.reveal_since_ms) < m.ms(250.0) as u64 {
             return true;
@@ -506,12 +460,10 @@ impl LockField {
         })
     }
 
-    /// Deals the next bead shape from a shuffled deck (no immediate
-    /// repeat across reshuffles), Lucid `PasswordEcho.draw()`.
     fn draw_bead_shape(&mut self) -> MaterialShape {
         if self.bead_bag.is_empty() {
             let mut bag = BEAD_DECK.to_vec();
-            // xorshift64* seeded from the serial: deterministic per field.
+
             let mut state = self
                 .bead_serial
                 .wrapping_mul(0x9E37_79B9_7F4A_7C15)
@@ -547,10 +499,6 @@ impl LockField {
         lo + ((self.bead_serial >> 33) as i32).rem_euclid(span)
     }
 
-    /// Syncs the bead list with `text` for wall-clock `now_ms`: one
-    /// contiguous edit per change — removed runs die in place, inserted
-    /// runs are dealt fresh shapes (paste staggers 24ms per char, cap 12,
-    /// Lucid `PasswordEcho.sync`). Called from the lockscreen tick.
     pub fn sync_beads(&mut self, now_ms: u64) {
         self.beads.retain(|bead| {
             bead.dying_since
@@ -587,8 +535,7 @@ impl LockField {
             .filter(|(_, bead)| bead.dying_since.is_none())
             .map(|(index, _)| index)
             .collect();
-        // Desync (beads never built, or pruned mid-edit): bury everything
-        // live and deal the whole text fresh, like Lucid's `a = ""` path.
+
         let desynced = live_positions.len() != was.len();
         let (prefix, suffix) = if desynced {
             (0, 0)
@@ -626,8 +573,7 @@ impl LockField {
         }
         let added = current.len() - prefix - suffix;
         if added > 0 {
-            // Insertion point in bead-vec coordinates: at the live bead
-            // `prefix`, or at the end.
+
             let insert_at = live_positions
                 .get(prefix)
                 .copied()
@@ -663,7 +609,6 @@ impl LockField {
     }
 }
 
-/// Returns at most `max_chars` Unicode characters from `text`.
 pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     if max_chars == 0 {
         return String::new();
@@ -680,32 +625,24 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     out
 }
 
-/// Shortens `text` with an ellipsis so it fits within `width`.
 pub fn elide_to_width(text: &str, width: f32, size: f32) -> String {
     let max_chars = ((width.max(0.0)) / (size.max(1.0) * 0.56)).floor() as usize;
     truncate_chars(text, max_chars)
 }
 
-/// Lucid deals a 1.5x shape, then shrinks it by a third as it melts: the
-/// settled bead is `dot` (12dp) with a full `gap` (4dp) left between dots.
 pub fn bead_dot_diameter(dot: f32, pop: f32, melt: f32) -> f32 {
     dot * 1.5 * pop.max(0.0) * (1.0 - melt.clamp(0.0, 1.0) / 3.0)
 }
 
-/// A bead's slot opens as it lands, then closes back to `pitch` once melted.
 pub fn bead_slot_width(pitch: f32, grow_u: f32, melt: f32) -> f32 {
     let grow = 0.30 + 0.85 * grow_u.clamp(0.0, 1.0);
     pitch * (1.0 + (grow - 1.0) * (1.0 - melt.clamp(0.0, 1.0)))
 }
 
-/// A revealed glyph gets its own advance plus a third of the gap, never a
-/// slot narrower than a hidden dot's pitch.
 pub fn revealed_slot_width(pitch: f32, gap: f32, advance: f32) -> f32 {
     pitch.max(advance + gap / 3.0)
 }
 
-/// Slot widths for a revealed secret and the left shift that keeps its
-/// newest characters inside the field when the row overflows.
 pub fn revealed_slot_layout(
     chars: &[char],
     pitch: f32,
@@ -721,7 +658,7 @@ pub fn revealed_slot_layout(
     let total: f32 = widths.iter().sum();
     (widths, (text_w - total).min(0.0))
 }
-/// Draws a glyph at `(cx, cy)` with the supplied size and color.
+
 pub fn draw_glyph(scene: &mut Scene, cx: f32, cy: f32, glyph: &str, size: f32, color: Rgba) {
     scene.text_anchored(
         cx,
@@ -741,8 +678,6 @@ fn bead_back_out(t: f32) -> f32 {
     1.0 + c3 * u * u * u + c1 * u * u
 }
 
-/// Current selection ("pick") value for a live bead: sweeps in from the
-/// selection start (22ms per bead), releases all at once.
 pub fn bead_pick(
     bead: &LockBead,
     live_idx: usize,
@@ -766,7 +701,6 @@ pub fn bead_pick(
     from + (target - from) * bezier(EASE_EMPHASIZED_DECEL, u)
 }
 
-/// Shared password-echo painter used by the lockscreen and polkit dialogs.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_password_beads_for(
     scene: &mut Scene,
@@ -799,8 +733,6 @@ pub fn draw_password_beads_for(
         1.0 - bezier(EASE_EMPHASIZED_DECEL, shown_u)
     };
 
-    // First pass: slot widths (dying slots shut, newborn slots grow,
-    // revealed slots open to their glyph's advance).
     let mut slots: Vec<(f32, f32)> = Vec::with_capacity(field.beads.len());
     let mut total_w = 0.0f32;
     let mut live_for_slot = 0usize;
@@ -832,7 +764,6 @@ pub fn draw_password_beads_for(
     }
     let start_x = text_left + (text_w - total_w).min(0.0);
 
-    // Selection band behind a chosen run (fused, round ends).
     let mut cursor_x = start_x;
     let mut band: Option<(f32, f32, f32)> = None;
     {
@@ -866,7 +797,6 @@ pub fn draw_password_beads_for(
         }
     }
 
-    // Beads.
     let mut cursor_x = start_x;
     let mut live_idx = 0usize;
     for (index, bead) in field.beads.iter().enumerate() {
@@ -1009,87 +939,77 @@ pub fn draw_password_beads_for(
     }
 }
 
-/// Colours for [`draw_auth_field`], resolved by the caller from the active
-/// theme so polkit can keep its own success tone.
 #[derive(Clone, Copy, Debug)]
 pub struct AuthFieldColors {
-    /// Accent color in RGBA order.
+
     pub accent: Rgba,
-    /// Foreground color for the accent role.
+
     pub on_accent: Rgba,
-    /// Color for valid field feedback.
+
     pub success: Rgba,
-    /// Foreground color for valid field feedback.
+
     pub on_success: Rgba,
-    /// Error color.
+
     pub error: Rgba,
-    /// Text content.
+
     pub text: Rgba,
-    /// Color for supporting field text.
+
     pub subtext: Rgba,
-    /// Highest surface container color.
+
     pub surface_highest: Rgba,
-    /// Outline color in RGBA order.
+
     pub outline: Rgba,
 }
 
-/// Optional submit button inside the pill.
 #[derive(Clone, Copy, Debug)]
 pub struct AuthFieldSubmit {
-    /// Whether the current value can be submitted.
+
     pub can_submit: bool,
 }
 
-/// State driving one input pill frame.
 pub struct AuthFieldSpec<'a> {
-    /// Text state displayed by the control.
+
     pub field: &'a LockField,
-    /// Current animation time in milliseconds.
+
     pub now_ms: u64,
-    /// Placeholder shown when the field is empty.
+
     pub placeholder: &'a str,
-    /// Glyph drawn before the field text.
+
     pub leading_glyph: &'a str,
-    /// Whether the item has keyboard focus.
+
     pub focused: bool,
-    /// Whether the field value passed validation.
+
     pub good: bool,
-    /// Whether the field value failed validation.
+
     pub bad: bool,
-    /// Whether a submission is in progress.
+
     pub busy: bool,
-    /// Whether the placeholder is visible.
+
     pub show_placeholder: bool,
-    /// `Some(revealed)` shows the eye button in that state.
+
     pub eye: Option<bool>,
-    /// Bounds of the submit control, when present.
+
     pub submit: Option<AuthFieldSubmit>,
-    /// Pre-scaled geometry/duration factors (caller's look).
+
     pub metrics: AuthFieldMetrics,
-    /// Text measuring: `(text, size) -> advance width`, supplied by the
-    /// caller (the shell's shaped-font measure; KitWM's own layout).
+
     pub measure: &'a dyn Fn(&str, f32) -> f32,
-    /// When the successful state began (ms clock of `now_ms`); drives
-    /// the icon morph + success-text slide-in. `None` with `good`
-    /// snaps straight to the settled success state.
+
     pub good_since_ms: Option<u64>,
-    /// Text slid in on success (e.g. "Authenticated"); empty hides it
-    /// (the field just empties, icons still morph).
+
     pub success_text: &'a str,
 }
 
-/// Hit geometry produced by [`draw_auth_field`].
 #[derive(Clone, Copy, Debug)]
 pub struct AuthFieldLayout {
-    /// Bounds of the input field.
+
     pub pill: Rect,
-    /// Bounds of the reveal control, when present.
+
     pub eye: Option<Rect>,
-    /// Bounds of the submit control, when present.
+
     pub submit: Option<Rect>,
 }
 
-/// Paints the shared lockscreen/polkit password input box inside `pill`.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_auth_field(
     scene: &mut Scene,
@@ -1132,7 +1052,6 @@ pub fn draw_auth_field(
         scene.round_rect(pill.x, pill.y, pill.w, pill.h, pill_radius, pill_fill);
     }
 
-    // Success morph progress: eased 0..1 since the good state began.
     let success_t = match (spec.good, spec.good_since_ms) {
         (true, Some(since)) => bezier(
             EASE_EMPHASIZED_DECEL,
@@ -1142,8 +1061,6 @@ pub fn draw_auth_field(
         (false, _) => 0.0,
     };
 
-    // Leading glyph: on success the password/lock glyph slides up and
-    // fades while the check slides in from below.
     let leading_size = m.dp(20.0);
     let leading_color = if spec.good {
         colors.success
@@ -1195,7 +1112,6 @@ pub fn draw_auth_field(
         );
     }
 
-    // Trailing buttons: submit stays at the right edge, eye sits to its left.
     let submit = spec.submit.map(|_| {
         let d = m.dp(44.0);
         Rect {
@@ -1238,8 +1154,7 @@ pub fn draw_auth_field(
     };
 
     if spec.good {
-        // Success: field content gives way to the success text sliding
-        // in from the right (empty text just clears the field).
+
         if !spec.success_text.is_empty() {
             let size = field_size;
             scene.text(
@@ -1405,7 +1320,7 @@ pub fn draw_auth_field(
             }
         }
     } else {
-        // Normal echo (PAM asked for visible text, or the eye is toggled).
+
         let size = field_size;
         let text = field.text();
         if let Some((sel_start, sel_end)) = field.selection() {
@@ -1506,7 +1421,7 @@ pub fn draw_auth_field(
             }
         } else {
             if spec.good && success_t < 1.0 {
-                // Arrow slides out downward as the check settles in.
+
                 let size = m.dp(20.0);
                 let travel = size * 0.6;
                 draw_glyph(

@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Progress, gauges, sparklines, badges, avatars and empty states.
-//!
-//! These are display widgets shared by every Glint host. They are pure
-//! scene emitters: callers own value springs, hover states and data models.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -16,23 +13,22 @@ use crate::shapes::{Cubic, ShapeGeometry};
 use crate::theme::ThemePalette;
 use crate::widgets::rgba;
 
-/// Style for a determinate horizontal progress bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinearProgressStyle {
-    /// Thickness in logical pixels.
+
     pub height: f32,
-    /// Corner radius; negative uses half the height.
+
     pub radius: f32,
-    /// Track fill.
+
     pub track: Rgba,
-    /// Active fill.
+
     pub active: Rgba,
-    /// Minimum active segment length when progress is non-zero.
+
     pub min_active: f32,
 }
 
 impl LinearProgressStyle {
-    /// Creates a pill progress bar style for the supplied theme.
+
     pub fn from_theme(theme: &ThemePalette, height: f32, track_alpha: f32) -> Self {
         Self {
             height,
@@ -44,7 +40,6 @@ impl LinearProgressStyle {
     }
 }
 
-/// Paints a determinate linear progress bar at `fraction` (`0..=1`).
 pub fn paint_linear_progress(
     scene: &mut Scene,
     rect: Rect,
@@ -71,23 +66,22 @@ pub fn paint_linear_progress(
     }
 }
 
-/// Style for a circular progress ring or gauge arc.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RingProgressStyle {
-    /// Stroke thickness in logical pixels.
+
     pub thickness: f32,
-    /// Track ring colour; use alpha `0.0` to omit the track.
+
     pub track: Rgba,
-    /// Active arc colour.
+
     pub active: Rgba,
-    /// Start angle in radians (`0` is 3 o'clock, `-PI/2` is 12 o'clock).
+
     pub start_angle: f32,
-    /// Clockwise sweep at `fraction == 1`.
+
     pub full_sweep: f32,
 }
 
 impl RingProgressStyle {
-    /// A full-circle ring starting at 12 o'clock.
+
     pub fn full(theme: &ThemePalette, thickness: f32, track_alpha: f32) -> Self {
         Self {
             thickness,
@@ -99,7 +93,6 @@ impl RingProgressStyle {
     }
 }
 
-/// Paints a circular progress ring inside the supplied square bounds.
 pub fn paint_ring_progress(
     scene: &mut Scene,
     rect: Rect,
@@ -141,34 +134,32 @@ pub fn paint_ring_progress(
     }
 }
 
-/// A compact metric gauge: progress ring with a centred value and labels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GaugeSpec<'a> {
-    /// Cell bounds (ring and labels are centred inside it).
+
     pub cell: Rect,
-    /// Ring bounds inside `cell`.
+
     pub ring: Rect,
-    /// `0..=1` progress fraction.
+
     pub value: f32,
-    /// Main value text shown in the ring centre.
+
     pub center: &'a str,
-    /// Label below the ring.
+
     pub label: &'a str,
-    /// Secondary detail below the label.
+
     pub detail: &'a str,
-    /// Ring thickness in logical pixels.
+
     pub thickness: f32,
-    /// Center text size.
+
     pub center_size: f32,
-    /// Label text size.
+
     pub label_size: f32,
-    /// Detail text size.
+
     pub detail_size: f32,
-    /// Whether the gauge is in an error state (uses theme error).
+
     pub error: bool,
 }
 
-/// Paints a [`GaugeSpec`] using the active theme palette.
 pub fn paint_gauge(scene: &mut Scene, spec: &GaugeSpec<'_>, theme: &ThemePalette) {
     let tone = if spec.error {
         theme.error
@@ -231,20 +222,18 @@ pub fn paint_gauge(scene: &mut Scene, spec: &GaugeSpec<'_>, theme: &ThemePalette
     }
 }
 
-/// Style for a sparkline / line chart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SparklineStyle {
-    /// Stroke width in logical pixels.
+
     pub width: f32,
-    /// Line colour.
+
     pub color: Rgba,
-    /// Optional area fill below the line.
+
     pub fill: Option<Rgba>,
-    /// Fraction of the plot height reserved as bottom padding (`0..=1`).
+
     pub baseline: f32,
 }
 
-/// Paints a sparkline polyline from `values`, normalised to the local min/max.
 pub fn paint_sparkline(scene: &mut Scene, rect: Rect, values: &[f32], style: &SparklineStyle) {
     let mut min = f32::INFINITY;
     let mut max = f32::NEG_INFINITY;
@@ -259,8 +248,6 @@ pub fn paint_sparkline(scene: &mut Scene, rect: Rect, values: &[f32], style: &Sp
     }
 }
 
-/// Paints a sparkline with an explicit value range (`min..=max`), for charts
-/// that share one scale across multiple series.
 pub fn paint_sparkline_range(
     scene: &mut Scene,
     rect: Rect,
@@ -348,36 +335,32 @@ pub fn paint_sparkline_range(
     }
 }
 
-/// Badge visual state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BadgeKind {
-    /// Small notification dot.
+
     Dot,
-    /// Pill showing a count or short label.
+
     Count,
 }
 
-/// Badge geometry and colours.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BadgeSpec<'a> {
-    /// Badge style.
+
     pub kind: BadgeKind,
-    /// Text shown for `Count` badges.
+
     pub label: &'a str,
-    /// Background fill.
+
     pub fill: Rgba,
-    /// Text ink.
+
     pub ink: Rgba,
-    /// Text size for count badges.
+
     pub font_size: f32,
-    /// Minimum pill height/dot diameter.
+
     pub size: f32,
-    /// Horizontal padding for count badges.
+
     pub pad_x: f32,
 }
 
-/// Returns the painted rect for a badge anchored at `anchor` (top-right of
-/// the parent). `align_right` keeps the badge inside `bounds`.
 pub fn badge_rect(
     anchor: (f32, f32),
     label: &str,
@@ -396,7 +379,6 @@ pub fn badge_rect(
     }
 }
 
-/// Paints a notification badge at its top-left rect.
 pub fn paint_badge(scene: &mut Scene, rect: Rect, spec: &BadgeSpec<'_>) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
@@ -417,24 +399,22 @@ pub fn paint_badge(scene: &mut Scene, rect: Rect, spec: &BadgeSpec<'_>) {
     }
 }
 
-/// Avatar visual: either an image asset or a generated initials disc.
 #[derive(Clone, Debug)]
 pub struct AvatarSpec<'a> {
-    /// Bounds of the avatar (square).
+
     pub rect: Rect,
-    /// Initials when no image is supplied.
+
     pub initials: &'a str,
-    /// Optional raster avatar.
+
     pub image: Option<Arc<IconAsset>>,
-    /// Background container colour.
+
     pub background: Rgba,
-    /// Initials ink colour.
+
     pub ink: Rgba,
-    /// Initials font size.
+
     pub font_size: f32,
 }
 
-/// Paints a circular avatar with image or initials fallback.
 pub fn paint_avatar(scene: &mut Scene, spec: &AvatarSpec<'_>) {
     let rect = spec.rect;
     if rect.w <= 0.0 || rect.h <= 0.0 {
@@ -468,22 +448,20 @@ pub fn paint_avatar(scene: &mut Scene, spec: &AvatarSpec<'_>) {
     }
 }
 
-/// Style for a standard empty-state illustration + copy block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EmptyStateStyle {
-    /// Icon size in logical pixels.
+
     pub icon_size: f32,
-    /// Title font size.
+
     pub title_size: f32,
-    /// Body font size.
+
     pub body_size: f32,
-    /// Text/icon ink.
+
     pub ink: Rgba,
-    /// Secondary ink.
+
     pub dim: Rgba,
 }
 
-/// Paints a centred empty-state block (icon, title, optional body) inside `area`.
 pub fn paint_empty_state(
     scene: &mut Scene,
     area: Rect,

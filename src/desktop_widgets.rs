@@ -1,241 +1,210 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Reusable desktop-widget presentation primitives.
-//!
-//! This module owns the *generic* half of Lucid-style desktop widgets:
-//! the display-list commands painters emit, the M3 colour derivations
-//! (`Theme.toneOf`/`atTone`/`containerFill`/…), and the text-advance
-//! estimates used to lay text out beside figures. It has no knowledge
-//! of any app's data model, board, configuration or live services —
-//! shell or compositor apps (Bwliss, aquaFX) supply their own data and
-//! keep their own composition, targets and scene adapters, while
-//! sharing these paint primitives and colour science.
-//!
-//! Everything here is deterministic and allocation-light: painters
-//! build a [`DrawItem`] list which the host converts to a scene.
 
 use crate::render::{Rgba, TextGlow};
 use crate::theme::ThemePalette;
 
-// ---------------------------------------------------------------------------
-// Display-list commands
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-/// Horizontal alignment used when drawing text.
+
 pub enum TextAnchor {
-    /// Align text at the leading edge.
+
     Start,
-    /// Center text on the anchor point.
+
     Center,
-    /// Align text at the trailing edge.
+
     End,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-/// One primitive in a widget draw list.
+
 pub enum DrawItem {
-    /// Rounded rectangle; radii are `[top_left, top_right, bottom_right, bottom_left]`.
+
     Rect {
-        /// Horizontal coordinate in logical pixels.
+
         x: f32,
-        /// Vertical coordinate in logical pixels.
+
         y: f32,
-        /// Width in logical pixels.
+
         w: f32,
-        /// Height in logical pixels.
+
         h: f32,
-        /// Corner radii in top-left, top-right, bottom-right, bottom-left order.
+
         radii: [f32; 4],
-        /// Fill color in RGBA order.
+
         fill: Rgba,
-        /// Optional border width and RGBA color.
+
         border: Option<(f32, Rgba)>,
     },
-    /// Filled portion of a tile indicator.
+
     TileFill {
-        /// Bounds in logical coordinates.
+
         bounds: WidgetBounds,
-        /// Corner radius in logical pixels.
+
         radius: f32,
-        /// Filled portion of the tile, from `0.0` to `1.0`.
+
         fraction: f32,
-        /// Fill color in RGBA order.
+
         fill: Rgba,
     },
-    /// Material 3 shape-morph loading indicator (Lucid LoadingIndicator).
+
     LoadingIndicator {
-        /// Horizontal center in logical pixels.
+
         cx: f32,
-        /// Vertical center in logical pixels.
+
         cy: f32,
-        /// Dimensions of the item.
+
         size: f32,
-        /// Interpolation progress.
+
         t: f32,
-        /// Color in RGBA order.
+
         color: Rgba,
-        /// Container color.
+
         container: Option<Rgba>,
     },
-    /// Native Material 3 Expressive checkbox with organic fill/shape morph and
-    /// analytic SDF stroke-drawn checkmark.
+
     Checkbox {
-        /// Horizontal center in logical pixels.
+
         cx: f32,
-        /// Vertical center in logical pixels.
+
         cy: f32,
-        /// Dimensions of the item.
+
         size: f32,
-        /// Checkbox state to draw.
+
         state: crate::checkbox::CheckboxState,
-        /// Accent color in RGBA order.
+
         accent: Rgba,
-        /// Foreground color for the accent role.
+
         on_accent: Rgba,
-        /// Outline color in RGBA order.
+
         outline: Rgba,
     },
-    /// Single line of sans text. `x` is the left edge, centre or right edge
-    /// according to `anchor`; `y` is the top of the line box.
+
     Text {
-        /// Horizontal coordinate in logical pixels.
+
         x: f32,
-        /// Vertical coordinate in logical pixels.
+
         y: f32,
-        /// Text content.
+
         text: String,
-        /// Dimensions of the item.
+
         size: f32,
-        /// Font weight for the text item.
+
         weight: u16,
-        /// Color in RGBA order.
+
         color: Rgba,
-        /// Anchor point in logical coordinates.
+
         anchor: TextAnchor,
-        /// Maximum width in logical pixels.
+
         max_width: Option<f32>,
-        /// Lucid `ShadowText` origin: the scene conversion must use the
-        /// sans family (`Theme.fontFamily`), not the mono/display
-        /// heuristics applied to plain widget text.
+
         shadow_text: bool,
-        /// Lucid `LText.tabular`: enable the `tnum` OpenType feature on
-        /// the sans family (clock figures, metric values, GitHub totals).
+
         tabular: bool,
-        /// Lucid `font.letterSpacing` in em, when a painter sets it
-        /// explicitly (stack clock: `-round(unit * 0.03)` px). `None`
-        /// keeps the renderer's role-size heuristic tracking.
+
         tracking_em: Option<f32>,
-        /// Optional glow drawn behind the text.
+
         glow: Option<TextGlow>,
     },
-    /// Material Symbols glyph name, top-left anchored square.
+
     Icon {
-        /// Material Symbols glyph name.
+
         name: &'static str,
-        /// Horizontal coordinate in logical pixels.
+
         x: f32,
-        /// Vertical coordinate in logical pixels.
+
         y: f32,
-        /// Dimensions of the item.
+
         size: f32,
-        /// Color in RGBA order.
+
         color: Rgba,
-        /// Opacity from `0.0` (transparent) to `1.0` (opaque).
+
         alpha: f32,
     },
-    /// Album art or other image. `source` is whatever the data model supplied
-    /// (a local path, `file://` URI or cached file); `shape` is the Lucid
-    /// expressive mask (`cookie9`, …) when known.
+
     Image {
-        /// Horizontal coordinate in logical pixels.
+
         x: f32,
-        /// Vertical coordinate in logical pixels.
+
         y: f32,
-        /// Width in logical pixels.
+
         w: f32,
-        /// Height in logical pixels.
+
         h: f32,
-        /// Image path or URI supplied by the caller.
+
         source: String,
-        /// Shape used for drawing.
+
         shape: Option<String>,
-        /// Corner radius in logical pixels.
+
         corner: f32,
-        /// Opacity from `0.0` (transparent) to `1.0` (opaque).
+
         alpha: f32,
     },
-    /// Album art clipped to a Material shape that is mid-transition. `morph`
-    /// runs from 0 (`shape_from`) to 1 (`shape_to`).
+
     MorphImage {
-        /// Horizontal coordinate in logical pixels.
+
         x: f32,
-        /// Vertical coordinate in logical pixels.
+
         y: f32,
-        /// Width in logical pixels.
+
         w: f32,
-        /// Height in logical pixels.
+
         h: f32,
-        /// Image path or URI supplied by the caller.
+
         source: String,
-        /// Starting shape.
+
         shape_from: String,
-        /// Target shape.
+
         shape_to: String,
-        /// Shape transition state.
+
         morph: f32,
-        /// Opacity from `0.0` (transparent) to `1.0` (opaque).
+
         alpha: f32,
     },
-    /// Convex/concave filled polygon. `fallback` is a non-polygon command with
-    /// the same visual role for adapters that only support rounded rects.
+
     Polygon {
-        /// Control points in drawing order.
+
         points: Vec<(f32, f32)>,
-        /// Fill color in RGBA order.
+
         fill: Rgba,
-        /// Optional draw item used when polygon drawing is unavailable.
+
         fallback: Option<Box<DrawItem>>,
     },
-    /// Open or filled polyline (visualiser wave).
+
     Polyline {
-        /// Control points in drawing order.
+
         points: Vec<(f32, f32)>,
-        /// Width in logical pixels.
+
         width: f32,
-        /// Color in RGBA order.
+
         color: Rgba,
-        /// Whether the transition has finished.
+
         closed: bool,
-        /// Fill color in RGBA order.
+
         fill: Option<Rgba>,
-        /// Optional draw item used when polygon drawing is unavailable.
+
         fallback: Option<Box<DrawItem>>,
     },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-/// Position and size of a widget in logical coordinates.
+
 pub struct WidgetBounds {
-    /// Horizontal coordinate in logical pixels.
+
     pub x: f32,
-    /// Vertical coordinate in logical pixels.
+
     pub y: f32,
-    /// Widget width in logical pixels.
+
     pub w: f32,
-    /// Widget height in logical pixels.
+
     pub h: f32,
 }
 
 impl WidgetBounds {
-    /// Returns whether `(px, py)` lies inside the widget bounds.
+
     pub fn contains(&self, px: f32, py: f32) -> bool {
         px >= self.x && px <= self.x + self.w && py >= self.y && py <= self.y + self.h
     }
 }
-
-// ---------------------------------------------------------------------------
-// Colour derivations (Lucid `Theme.qml` ports)
-// ---------------------------------------------------------------------------
 
 fn lin_channel(c: f32) -> f32 {
     if c <= 0.04045 {
@@ -262,7 +231,6 @@ fn y_at_tone(t: f32) -> f32 {
     }
 }
 
-/// Lucid `Theme.toneOf`: HCT-style lightness of an sRGB colour.
 pub fn lucid_tone_of(rgb: [u8; 3]) -> f32 {
     let y = {
         let [r, g, b] = rgb.map(|c| lin_channel(c as f32 / 255.0));
@@ -275,7 +243,6 @@ pub fn lucid_tone_of(rgb: [u8; 3]) -> f32 {
     }
 }
 
-/// Lucid `Theme.atTone`: the colour rescaled to the given tone, hue kept.
 pub fn lucid_at_tone(rgb: [u8; 3], tone: f32) -> [u8; 3] {
     let [r, g, b] = rgb.map(|c| lin_channel(c as f32 / 255.0));
     let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -305,8 +272,6 @@ pub fn lucid_at_tone(rgb: [u8; 3], tone: f32) -> [u8; 3] {
     [to_u8(lr), to_u8(lg), to_u8(lb)]
 }
 
-/// HSL of an sRGB colour as (hue in turns, saturation, lightness); hue is
-/// `None` for an achromatic colour (Qt reports hslHue -1 there).
 pub fn hsl_of(rgb: [u8; 3]) -> (Option<f32>, f32, f32) {
     let [r, g, b] = rgb.map(|c| c as f32 / 255.0);
     let max = r.max(g).max(b);
@@ -327,7 +292,6 @@ pub fn hsl_of(rgb: [u8; 3]) -> (Option<f32>, f32, f32) {
     (Some(hue), sat, lightness)
 }
 
-/// Converts HSL components to 8-bit RGB channels.
 pub fn rgb_of_hsl(hue: f32, sat: f32, lightness: f32) -> [u8; 3] {
     let c = (1.0 - (2.0 * lightness - 1.0).abs()) * sat;
     let hp = hue.rem_euclid(1.0) * 6.0;
@@ -345,8 +309,6 @@ pub fn rgb_of_hsl(hue: f32, sat: f32, lightness: f32) -> [u8; 3] {
     [to_u8(r1), to_u8(g1), to_u8(b1)]
 }
 
-/// Lucid `Theme.containerFill(c, tone, floor)`: hue rebuilt at the floored
-/// saturation and dropped to `tone`.
 pub fn lucid_container_fill(seed: [u8; 3], tone: f32, sat_floor: f32) -> [u8; 3] {
     match hsl_of(seed) {
         (Some(hue), sat, _) => {
@@ -357,7 +319,6 @@ pub fn lucid_container_fill(seed: [u8; 3], tone: f32, sat_floor: f32) -> [u8; 3]
     }
 }
 
-/// Lucid `Theme.withHue(c, deg)`: hue spun, tone and chroma held.
 pub fn lucid_with_hue(rgb: [u8; 3], deg: f32) -> [u8; 3] {
     match hsl_of(rgb) {
         (Some(hue), sat, lightness) if deg != 0.0 => lucid_at_tone(
@@ -368,8 +329,6 @@ pub fn lucid_with_hue(rgb: [u8; 3], deg: f32) -> [u8; 3] {
     }
 }
 
-/// Lucid `Theme.tint(c, k)`: pull a colour toward the accent hue until it
-/// carries `k` of the target chroma, tone held.
 pub fn lucid_tint(theme: &ThemePalette, rgb: [u8; 3], k: f32) -> [u8; 3] {
     if k <= 0.0 {
         return rgb;
@@ -393,8 +352,6 @@ pub fn lucid_tint(theme: &ThemePalette, rgb: [u8; 3], k: f32) -> [u8; 3] {
     lucid_at_tone(mixed.map(|c| c.round() as u8), tone)
 }
 
-/// Lucid `Theme.surface(c, tones)`: one rung of the (tinted) surface ramp.
-/// `surf_tint` is the resolved preference (see `Style::resolve`).
 pub fn lucid_surface_rung(
     theme: &ThemePalette,
     raw: [u8; 3],
@@ -413,8 +370,6 @@ pub fn lucid_surface_rung(
     lucid_tint(theme, shaded, surf_tint)
 }
 
-/// Lucid `Theme.secondary`: the primary hue walked -20 degrees, at the
-/// secondary role's own tone.
 pub fn lucid_secondary(theme: &ThemePalette) -> [u8; 3] {
     lucid_container_fill(
         lucid_with_hue(theme.primary, -20.0),
@@ -423,7 +378,6 @@ pub fn lucid_secondary(theme: &ThemePalette) -> [u8; 3] {
     )
 }
 
-/// Lucid `Theme.tertiary`: +14 degrees at tone 80 (42 in light schemes).
 pub fn lucid_tertiary(theme: &ThemePalette, is_light: bool) -> [u8; 3] {
     lucid_container_fill(
         lucid_with_hue(theme.primary, 14.0),
@@ -432,8 +386,6 @@ pub fn lucid_tertiary(theme: &ThemePalette, is_light: bool) -> [u8; 3] {
     )
 }
 
-/// Lucid `Theme.warning` (`statusHue(45)`): amber at the accent's saturation,
-/// clamped to the status band.
 pub fn lucid_warning(theme: &ThemePalette, is_light: bool) -> [u8; 3] {
     let sat = hsl_of(theme.primary).1.clamp(0.35, 0.75);
     lucid_at_tone(
@@ -442,11 +394,6 @@ pub fn lucid_warning(theme: &ThemePalette, is_light: bool) -> [u8; 3] {
     )
 }
 
-// ---------------------------------------------------------------------------
-// Text advance estimates
-// ---------------------------------------------------------------------------
-
-/// Returns the logical width assigned to a glyph.
 pub fn glyph_width(ch: char) -> f32 {
     match ch {
         ' ' => 0.23,
@@ -472,13 +419,6 @@ pub fn glyph_width(ch: char) -> f32 {
     }
 }
 
-/// Approximate advance width of Google Sans Flex text. The optical-size and
-/// weight adjustments keep adjacent elements (divider, year, tags) in place.
-/// The optical shrink is floored at `0.95`: measured against the live
-/// Flex face, shaping applies no `opsz` variation, so display-size text
-/// (clock times at 58-96dp) renders within a few percent of its full-em
-/// advances — the old 0.9 floor under-measured a `H:MM` at 74dp by ~6% and
-/// let side-by-side columns sit on top of the digits.
 pub fn text_width(text: &str, size: f32, weight: u16) -> f32 {
     let optical = (1.0 + (14.0 - size) * 0.0035).clamp(0.95, 1.06);
     let weight_factor = (1.0 + (f32::from(weight) - 500.0) * 0.00025).clamp(0.92, 1.06);
@@ -486,10 +426,6 @@ pub fn text_width(text: &str, size: f32, weight: u16) -> f32 {
     0.975 * base * size * optical * weight_factor
 }
 
-/// Tabular-figure advances measured from Google Sans Flex at 24/48/74dp
-/// (all three sizes agree in em: shaping applies no optical size, so the
-/// `tnum` advances are size-linear): every digit — including `1` — takes
-/// `0.658em` and the colon `0.329em`.
 const TABULAR_DIGIT_EM: f32 = 0.658;
 const TABULAR_COLON_EM: f32 = 0.329;
 
@@ -501,11 +437,6 @@ fn tabular_glyph_width(ch: char) -> f32 {
     }
 }
 
-/// Width estimate for tabular (`tnum`) text: every digit takes the wide
-/// tabular advance (the proportional table's `'1'` is much narrower), plus
-/// any explicit letter spacing. Used where painters lay out beside figures
-/// (the digital clock's seconds/AM-PM column), so it must not run under the
-/// rendered advance — the optical floor is held at `0.98` for that reason.
 pub fn tabular_text_width(text: &str, size: f32, weight: u16, tracking_em: f32) -> f32 {
     let base: f32 = text.chars().map(tabular_glyph_width).sum();
     let optical = (1.0 + (14.0 - size) * 0.0035).clamp(0.98, 1.06);
@@ -513,9 +444,6 @@ pub fn tabular_text_width(text: &str, size: f32, weight: u16, tracking_em: f32) 
     0.975 * base * size * optical * weight_factor + tracking_em * size * text.chars().count() as f32
 }
 
-/// Truncate `text` to `max_width` by clipping (no ellipsis): Lucid's
-/// scrolling `Marquee` clips the resting start of an overflowing title
-/// instead of eliding it.
 pub fn fit_text_clip(text: &str, size: f32, weight: u16, max_width: f32) -> String {
     if max_width <= 0.0 || size <= 0.0 {
         return String::new();
@@ -535,9 +463,6 @@ pub fn fit_text_clip(text: &str, size: f32, weight: u16, max_width: f32) -> Stri
     out
 }
 
-/// Word-wrap `text` to at most `max_width`, returning at most `max_lines`
-/// lines (the last line is elided with `…` when it overflows). Existing
-/// newlines are honoured. Empty text yields no lines.
 pub fn wrap_text(
     text: &str,
     size: f32,
@@ -585,7 +510,6 @@ pub fn wrap_text(
     lines
 }
 
-/// Shortens text until it fits within `max_width`.
 pub fn fit_text(text: &str, size: f32, weight: u16, max_width: f32) -> String {
     if max_width <= 0.0 || size <= 0.0 {
         return String::new();
@@ -613,25 +537,21 @@ pub fn fit_text(text: &str, size: f32, weight: u16, max_width: f32) -> String {
 mod tests {
     use super::*;
 
-    /// Anchors the estimates to real Google Sans Flex advances measured at
-    /// 24/48/74dp with the same shaping the renderer uses (tnum on for the
-    /// tabular rows). A regression here re-introduces the AM/PM badge
-    /// sitting on the digital clock's digits.
     #[test]
     fn width_estimates_track_measured_flex_advances() {
-        // "5:25" at 74dp/625 tabular: 170.4px real.
+
         let est = tabular_text_width("5:25", 74.0, 620, 0.0);
         assert!(
             (est - 170.4).abs() / 170.4 < 0.04,
             "tabular estimate {est} drifted from 170.4"
         );
-        // "12:34" at 74dp/625 tabular: 219.1px real (widest ordinary run).
+
         let est = tabular_text_width("12:34", 74.0, 620, 0.0);
         assert!(
             (est - 219.1).abs() / 219.1 < 0.04,
             "tabular estimate {est} drifted from 219.1"
         );
-        // "5:25" at 58dp/600 proportional: 114.8px real.
+
         let est = text_width("5:25", 58.0, 600);
         assert!(
             (est - 114.8).abs() / 114.8 < 0.06,
@@ -641,7 +561,7 @@ mod tests {
 
     #[test]
     fn tone_roundtrip_keeps_hue_family() {
-        // atTone to the colour's own tone is near-identity.
+
         let rgb = [240u8, 80, 120];
         let back = lucid_at_tone(rgb, lucid_tone_of(rgb));
         for i in 0..3 {

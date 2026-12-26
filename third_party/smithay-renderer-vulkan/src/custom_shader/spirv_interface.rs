@@ -1,7 +1,5 @@
-//! Validate compiled resources, not source spelling. The compatibility ABI has
-//! scalar sampler2D bindings, one generated std140 vec4 array UBO, and only the
-//! fixed vertex module's 80-byte push block. Unused declarations may disappear.
-//! This is an interface admission check, not a general SPIR-V validator.
+//! Validate compiled resources, not source spelling.
+
 use std::collections::{HashMap, HashSet};
 
 type Instruction<'a> = (u16, &'a [u32]);
@@ -55,8 +53,7 @@ impl<'a> Module<'a> {
                     {
                         return Err(error("invalid/duplicate type identity"));
                     }
-                    // No buffers, atomic counters, physical address pointers or
-                    // unknown storage classes can bypass descriptor admission.
+
                     if opcode == 32
                         && (args.len() != 3 || !matches!(args[1], 0 | 1 | 2 | 3 | 6 | 7 | 9))
                     {
@@ -152,7 +149,7 @@ impl<'a> Module<'a> {
         let Some(image) = self.ty(sampled[1], 25) else {
             return false;
         };
-        // Float32, Dim2D, nondepth/nonarray/nonMS, sampled image, Unknown format.
+
         image.len() == 8 && self.float32(image[1]) && image[2..] == [1, 0, 0, 0, 1, 0]
     }
     fn constant_length(&self, id: u32) -> Option<usize> {
@@ -271,8 +268,7 @@ impl<'a> Module<'a> {
                     color_output = true;
                 }
                 1 if fragment => {
-                    // Builtins are supplied by the rasterizer. User varyings
-                    // must match the fixed vertex shader's sole vec2 output.
+
                     if self.decorations.contains_key(&(variable[1], 11)) {
                         continue;
                     }

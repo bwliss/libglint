@@ -1,6 +1,5 @@
-//! Exact lattice copies must select a single texel. A mathematically centered
-//! linear sample can still perturb half-float values through hardware filtering.
-//! This gate never changes fractional crops, rescaling or an out-of-image domain.
+//! Exact lattice copies must select a single texel.
+
 pub(super) fn pixel_aligned_copy(
     source: [f64; 4],
     transformed_size: [f64; 2],
@@ -44,8 +43,7 @@ mod tests {
                             destination,
                             texture
                         ));
-                        // Orthogonal rotations/reflections only permute pixel centers;
-                        // each ideal linear sample has exactly one unit-weight tap.
+
                         for x in [0, width - 1] {
                             for y in [0, height - 1] {
                                 let u = f64::from(origin[0] + x) + 0.5;

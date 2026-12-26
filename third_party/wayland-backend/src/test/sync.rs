@@ -33,14 +33,12 @@ impl client_sys::ObjectData for SyncData {
     fn destroyed(&self, _: client_sys::ObjectId) {}
 }
 
-// send a wl_display.sync request and receive the response
 expand_test!(sync, {
     let (tx, rx) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut server = server_backend::Backend::new().unwrap();
     let _client_id = server.handle().insert_client(rx, Arc::new(())).unwrap();
     let client = client_backend::Backend::connect(tx).unwrap();
 
-    // send the request
     let client_display = client.display_id();
     let sync_data = Arc::new(SyncData(AtomicBool::new(false)));
     let sync_id = client
@@ -54,16 +52,14 @@ expand_test!(sync, {
 
     std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // process it server-side
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
     std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // ensure the answer is received client-side
     client.prepare_read().unwrap().read().unwrap();
     assert!(sync_data.0.load(Ordering::SeqCst));
-    // and the sync object should be dead
+
     assert!(client.get_data(sync_id).is_err());
 });
 
@@ -73,7 +69,6 @@ expand_test!(panic test_bad_placeholder, {
     let _client_id = server.handle().insert_client(rx, Arc::new(())).unwrap();
     let client = client_backend::Backend::connect(tx).unwrap();
 
-    // send the request
     let client_display = client.display_id();
     let sync_data = Arc::new(SyncData(AtomicBool::new(false)));
     let sync_id = client
@@ -87,16 +82,14 @@ expand_test!(panic test_bad_placeholder, {
 
     std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // process it server-side
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
     std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // ensure the answer is received client-side
     client.prepare_read().unwrap().read().unwrap();
     assert!(sync_data.0.load(Ordering::SeqCst));
-    // and the sync object should be dead
+
     assert!(client.get_data(sync_id).is_err());
 });
 
@@ -106,7 +99,6 @@ expand_test!(panic test_bad_signature, {
     let _client_id = server.handle().insert_client(rx, Arc::new(())).unwrap();
     let client = client_backend::Backend::connect(tx).unwrap();
 
-    // send the request
     let client_display = client.display_id();
     let sync_data = Arc::new(SyncData(AtomicBool::new(false)));
     let sync_id = client
@@ -116,15 +108,13 @@ expand_test!(panic test_bad_signature, {
 
     std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // process it server-side
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
     std::thread::sleep(std::time::Duration::from_millis(10));
 
-    // ensure the answer is received client-side
     client.prepare_read().unwrap().read().unwrap();
     assert!(sync_data.0.load(Ordering::SeqCst));
-    // and the sync object should be dead
+
     assert!(client.get_data(sync_id).is_err());
 });

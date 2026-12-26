@@ -1,30 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Content-aware dimming for wallpapers and backdrops.
-//!
-//! Bright or vivid images wash out overlaid text and controls at a flat
-//! dim, while dark images lose their art if dimmed too heavily. These
-//! helpers sample a bounded set of pixels from an [`IconAsset`] and derive
-//! a scrim alpha that scales with perceived luminance and chroma.
 
 use crate::icons::IconAsset;
 use crate::render::{rgb, Rgba};
 
-/// Perceptual brightness and chroma spread sampled from an image.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ImageTone {
-    /// Bright-pass luminance in `0..=1`: the 85th percentile of
-    /// linear-light Rec. 709 luminance over the sampled pixels. A
-    /// percentile (not the mean) is what legibility cares about — a
-    /// mostly-dark cover with a bright centre still washes out overlaid
-    /// text, and the mean would call it dark. Linear-light (sRGB EOTF
-    /// applied first) keeps mid-tones honest: sRGB 0.5 grey is ~0.21,
-    /// not 0.5.
+
     pub luminance: f32,
-    /// Mean chroma spread (`max(r,g,b) - min(r,g,b)`, sRGB) in `0..=1`.
+
     pub chroma: f32,
 }
 
-/// sRGB electro-optical transfer: encoded channel to linear light.
 fn linearize(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
@@ -34,10 +21,7 @@ fn linearize(c: f32) -> f32 {
 }
 
 impl ImageTone {
-    /// Samples `asset`'s premultiplied pixels on a bounded stride (at most
-    /// ~4096 samples), un-premultiplying each sample first. Transparent
-    /// pixels are ignored; an empty/fully transparent asset returns a
-    /// neutral mid-tone (linear luminance `0.18` ≈ sRGB mid-grey, `0.0`).
+
     pub fn from_asset(asset: &IconAsset) -> Self {
         const NEUTRAL: ImageTone = ImageTone {
             luminance: 0.18,
@@ -82,27 +66,15 @@ impl ImageTone {
         }
     }
 
-    /// Content-aware scrim alpha in `0.62..=0.90`: bright/vivid images
-    /// get pushed further toward the surface colour, while dark images
-    /// keep the flat baseline so their art still reads.
     pub fn dim_alpha(self) -> f32 {
         content_dim_alpha(self.luminance, self.chroma)
     }
 
-    /// Content-aware scrim colour for `surface`, with [`Self::dim_alpha`].
     pub fn dim_color(self, surface: [u8; 3]) -> Rgba {
         rgb(surface, self.dim_alpha())
     }
 }
 
-/// Content-aware dim alpha from bright-pass linear luminance and chroma.
-///
-/// The original curve (0.62 baseline → 0.90 cap): the layer-order fix
-/// made the dim actually land, and the briefly-raised 0.70–0.95 curve
-/// crushed colourful covers to near-black under the additional panel
-/// glass. Thresholds are mapped to linear-light luminance (0.07 ≈ the
-/// old sRGB 0.30 knee, 0.70 ≈ sRGB 0.85) to match
-/// [`ImageTone::luminance`]'s percentile measure.
 pub fn content_dim_alpha(luminance: f32, chroma: f32) -> f32 {
     let luminance = if luminance.is_finite() {
         luminance
@@ -137,11 +109,10 @@ mod tests {
 
     #[test]
     fn image_tone_reads_premultiplied_pixels_and_ignores_transparency() {
-        // One opaque white pixel + one half-alpha premultiplied red pixel
-        // (un-premultiplies back to pure red) + one transparent pixel.
+
         let art = asset(3, 1, vec![255, 255, 255, 255, 128, 0, 0, 128, 0, 0, 0, 0]);
         let tone = ImageTone::from_asset(&art);
-        // Bright-pass (p85) of [white=1.0, linear red=0.2126] is white.
+
         assert!(
             (tone.luminance - 1.0).abs() < 0.02,
             "lum {}",
@@ -160,9 +131,6 @@ mod tests {
         assert_eq!(neutral.luminance, 0.18);
         assert_eq!(neutral.chroma, 0.0);
 
-        // Bright-pass, not mean: a mostly-dark cover whose brightest
-        // quarter is white still measures bright (that quarter is where
-        // overlaid text fights the art).
         let mut px = Vec::new();
         for i in 0..16 {
             px.extend_from_slice(if i >= 12 {

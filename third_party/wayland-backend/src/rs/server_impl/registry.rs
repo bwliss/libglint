@@ -12,11 +12,6 @@ use super::{
     ClientId, GlobalHandler, GlobalId, InnerGlobalId, InnerObjectId, ObjectId,
 };
 
-/*
-    GlobalId.id is the global protocol name (starting at 1), hence
-    we must subtract 1 to it before indexing the vec
-*/
-
 #[derive(Debug)]
 pub(crate) struct Global<D: 'static> {
     id: InnerGlobalId,
@@ -133,8 +128,7 @@ impl<D> Registry<D> {
         dead_clients: &[Client<D>],
         pending_destructors: &[PendingDestructor<D>],
     ) {
-        // Remote registries with client id matching any dead clients, or object
-        // id matching pending destructors.
+
         self.known_registries.retain(|obj_id| {
             !dead_clients.iter().any(|cid| cid.id == obj_id.client_id)
                 && !pending_destructors.iter().any(|(_, _, id)| id == obj_id)
@@ -147,10 +141,9 @@ impl<D> Registry<D> {
             _ => return,
         };
 
-        // Do nothing if the global is already disabled
         if !global.disabled {
             global.disabled = true;
-            // send the global_remove
+
             for registry in self.known_registries.iter().cloned() {
                 if let Ok(client) = clients.get_client_mut(registry.client_id.clone()) {
                     let _ =
@@ -165,9 +158,9 @@ impl<D> Registry<D> {
         id: InnerGlobalId,
         clients: &mut ClientStore<D>,
     ) -> Option<Global<D>> {
-        // disable the global if not already disabled
+
         self.disable_global(id.clone(), clients);
-        // now remove it if the id is still valid
+
         if let Some(place) = self.globals.get_mut(id.id as usize - 1) {
             if place.as_ref().map(|g| g.id == id).unwrap_or(false) {
                 place.take()
@@ -202,7 +195,7 @@ impl<D> Registry<D> {
                     GlobalId { id: global.id.clone() },
                 )
             {
-                // fail the whole send on error, there is no point in trying further on a failing client
+
                 send_global_to(client, global, ObjectId { id: registry.clone() })?;
             }
         }
@@ -227,7 +220,7 @@ impl<D> Registry<D> {
                         GlobalId { id: global.id.clone() },
                     )
                 {
-                    // don't fail the whole send for a single erroring client
+
                     let _ = send_global_to(client, global, ObjectId { id: registry.clone() });
                 }
             }
@@ -245,14 +238,14 @@ fn send_global_to<D>(
     client.send_event(
         message!(
             registry,
-            0, // wl_registry.global
+            0,
             [
                 Argument::Uint(global.id.id),
                 Argument::Str(Some(Box::new(CString::new(global.interface.name).unwrap()))),
                 Argument::Uint(global.version),
             ],
         ),
-        // This is not a destructor event
+
         None,
     )
 }
@@ -266,10 +259,10 @@ fn send_global_remove_to<D>(
     client.send_event(
         message!(
             registry,
-            1, // wl_registry.global_remove
+            1,
             [Argument::Uint(global.id.id)],
         ),
-        // This is not a destructor event
+
         None,
     )
 }

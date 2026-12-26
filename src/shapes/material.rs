@@ -1,91 +1,86 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The 35 Material 3 Expressive shape definitions and their AndroidX outlines.
+//! The 35 Material 3 Expressive shape definitions and their.
 
 use super::*;
 
 use super::radii::radii_table;
 
-// ---------------------------------------------------------------------------
-// Material shape library (35 shapes)
-// ---------------------------------------------------------------------------
-
-/// All 35 Material 3 Expressive shapes from `MaterialShapes.kt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MaterialShape {
-    /// Circular outline.
+
     Circle,
-    /// Square outline.
+
     Square,
-    /// Slanted-sided outline.
+
     Slanted,
-    /// Arch-shaped outline.
+
     Arch,
-    /// Fan-shaped outline.
+
     Fan,
-    /// Arrow-shaped outline.
+
     Arrow,
-    /// Half-circle outline.
+
     SemiCircle,
-    /// Oval outline.
+
     Oval,
-    /// Pill-shaped outline.
+
     Pill,
-    /// Triangle outline.
+
     Triangle,
-    /// Diamond outline.
+
     Diamond,
-    /// Clamshell outline.
+
     ClamShell,
-    /// Pentagon outline.
+
     Pentagon,
-    /// Gem-shaped outline.
+
     Gem,
-    /// Sunny outline.
+
     Sunny,
-    /// Many-pointed sunny outline.
+
     VerySunny,
-    /// Four-sided cookie outline.
+
     Cookie4Sided,
-    /// Six-sided cookie outline.
+
     Cookie6Sided,
-    /// Seven-sided cookie outline.
+
     Cookie7Sided,
-    /// Nine-sided cookie outline.
+
     Cookie9Sided,
-    /// Twelve-sided cookie outline.
+
     Cookie12Sided,
-    /// Ghost-shaped outline.
+
     Ghostish,
-    /// Four-leaf clover outline.
+
     Clover4Leaf,
-    /// Eight-leaf clover outline.
+
     Clover8Leaf,
-    /// Burst outline.
+
     Burst,
-    /// Soft burst outline.
+
     SoftBurst,
-    /// Boom-shaped outline.
+
     Boom,
-    /// Soft boom outline.
+
     SoftBoom,
-    /// Flower outline.
+
     Flower,
-    /// Puffy outline.
+
     Puffy,
-    /// Puffy diamond outline.
+
     PuffyDiamond,
-    /// Pixelated circle outline.
+
     PixelCircle,
-    /// Pixelated triangle outline.
+
     PixelTriangle,
-    /// Bun-shaped outline.
+
     Bun,
-    /// Heart outline.
+
     Heart,
 }
 
 impl MaterialShape {
-    /// All supported material shape values.
+
     pub const ALL: [MaterialShape; 35] = [
         MaterialShape::Circle,
         MaterialShape::Square,
@@ -124,7 +119,6 @@ impl MaterialShape {
         MaterialShape::Heart,
     ];
 
-    /// Stable id matching Lucid's `ShapeRadii.js` keys / AndroidX names.
     pub const fn id(self) -> &'static str {
         match self {
             MaterialShape::Circle => "circle",
@@ -165,7 +159,6 @@ impl MaterialShape {
         }
     }
 
-    /// Human-facing Material name.
     pub const fn label(self) -> &'static str {
         match self {
             MaterialShape::Circle => "Circle",
@@ -206,7 +199,6 @@ impl MaterialShape {
         }
     }
 
-    /// Parses `id()` plus snake_case aliases (e.g. `semi_circle`, `clam_shell`).
     pub fn from_id(id: &str) -> Option<Self> {
         let normalized: String = id
             .chars()
@@ -222,27 +214,22 @@ impl MaterialShape {
         })
     }
 
-    /// Builds this shape's exact normalized AndroidX polygon.
     pub fn polygon(self) -> RoundedPolygon {
         material_polygon(self).normalized()
     }
 
-    /// Exact normalized cubic outline from the AndroidX rounded polygon.
     pub fn outline(self) -> ShapeGeometry {
         self.polygon().outline()
     }
 
-    /// Exact normalized cubic outline rotated around its centroid.
     pub fn outline_rotated(self, start_angle_deg: f32) -> ShapeGeometry {
         self.outline().rotated(start_angle_deg)
     }
 
-    /// The authoritative 144-sample polar radii (half-size normalized).
     pub fn radii(self) -> [f32; RADIAL_SAMPLES] {
         *radii_table(self)
     }
 
-    /// Lucid-compatible Catmull-Rom outline from the radial table.
     pub fn radial_outline(self, rotation_radians: f32) -> ShapeGeometry {
         radial_outline(&self.radii(), rotation_radians)
     }

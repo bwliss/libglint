@@ -1,34 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Text, search, number and password field painting helpers.
-//!
-//! [`crate::text_input::TextEdit`] owns the editing model (text, selection,
-//! undo/redo, keyboard commands). This module owns the matching visual
-//! contract: the pill/track surface, leading and trailing icons, selection
-//! highlight, placeholder, ellipsis scrolling when the caret outgrows the
-//! field, and the blinking caret. Hosts should not hand-paint editable text.
 
 use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::widgets::text_caret;
 
-/// Colours used while painting an editable text line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextFieldColors {
-    /// Text ink.
+
     pub text: Rgba,
-    /// Placeholder ink when the field is empty.
+
     pub placeholder: Rgba,
-    /// Selection highlight behind selected text.
+
     pub selection: Rgba,
-    /// Caret bar ink.
+
     pub caret: Rgba,
-    /// Leading icon ink.
+
     pub leading: Rgba,
-    /// Trailing icon ink.
+
     pub trailing: Rgba,
 }
 
 impl TextFieldColors {
-    /// Derives field colours from a Material theme palette.
+
     pub fn from_theme(theme: &crate::theme::ThemePalette, enabled: bool) -> Self {
         let alpha = if enabled { 1.0 } else { 0.6 };
         let rgba = |rgb: [u8; 3], a: f32| {
@@ -50,37 +43,36 @@ impl TextFieldColors {
     }
 }
 
-/// Visual style for a single-line field surface.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextFieldStyle {
-    /// Background fill; use alpha `0.0` to skip painting a surface.
+
     pub background: Rgba,
-    /// Outline colour.
+
     pub border: Rgba,
-    /// Outline width in logical pixels; `0.0` disables the outline.
+
     pub border_width: f32,
-    /// Corner radius in logical pixels.
+
     pub radius: f32,
-    /// Font size in logical pixels.
+
     pub font_size: f32,
-    /// Font weight.
+
     pub weight: u16,
-    /// Horizontal padding from the field edge to text/icons.
+
     pub pad_x: f32,
-    /// Optional leading Material symbol glyph.
+
     pub leading_icon: Option<&'static str>,
-    /// Optional trailing Material symbol glyph.
+
     pub trailing_icon: Option<&'static str>,
-    /// Icon box size in logical pixels.
+
     pub icon_size: f32,
-    /// Gap between an icon and the text line.
+
     pub icon_gap: f32,
-    /// Whether the field is enabled.
+
     pub enabled: bool,
 }
 
 impl TextFieldStyle {
-    /// A plain Material 3 filled field style with sensible defaults.
+
     pub fn filled(size: f32, weight: u16, background: Rgba, border: Rgba, radius: f32) -> Self {
         Self {
             background,
@@ -98,7 +90,6 @@ impl TextFieldStyle {
         }
     }
 
-    /// Draws the field surface, optional icons and returns the inner text box.
     pub fn inner_rect(&self, rect: Rect) -> Rect {
         let mut left = rect.x + self.pad_x;
         let mut right = rect.right() - self.pad_x;
@@ -117,23 +108,20 @@ impl TextFieldStyle {
     }
 }
 
-/// State passed to [`paint_inline_edit`] and [`paint_text_field`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextFieldSpec<'a> {
-    /// Text content.
+
     pub text: &'a str,
-    /// Caret byte index.
+
     pub cursor: usize,
-    /// Selection anchor byte index.
+
     pub anchor: usize,
-    /// Placeholder shown when text is empty.
+
     pub placeholder: &'a str,
-    /// Whether the caret is currently visible.
+
     pub caret_visible: bool,
 }
 
-/// Measured advance width tuned to the shell's UI face (`Google Sans Flex`),
-/// shared by caret placement, selection highlights, and pointer hit testing.
 pub fn advance_width(text: &str, size: f32) -> f32 {
     if text.is_empty() || size <= 0.0 {
         return 0.0;
@@ -141,7 +129,6 @@ pub fn advance_width(text: &str, size: f32) -> f32 {
     crate::desktop_widgets::text_width(text, size, 450).max(0.0)
 }
 
-/// Truncates `text` with an ellipsis so its estimated width fits `max_w`.
 pub fn fit_inline_text(text: &str, max_w: f32, size: f32) -> String {
     if max_w <= 0.0 || advance_width(text, size) <= max_w {
         return text.to_owned();
@@ -160,8 +147,6 @@ pub fn fit_inline_text(text: &str, max_w: f32, size: f32) -> String {
     out
 }
 
-/// Paints one editable single-line text run with selection, placeholder,
-/// left-elision scroll-follow, and caret.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_inline_edit(
     scene: &mut Scene,
@@ -188,8 +173,6 @@ pub fn paint_inline_edit(
     );
 }
 
-/// Same as [`paint_inline_edit`] with explicit caret height/width (for hosts
-/// whose caret size is a type-role token rather than a font-size multiple).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_inline_edit_with_caret(
     scene: &mut Scene,
@@ -216,8 +199,6 @@ pub fn paint_inline_edit_with_caret(
     let sel_start = anchor.min(cursor);
     let sel_end = anchor.max(cursor);
 
-    // Scroll-follow window: when the text outgrows the box, elide from the
-    // left far enough that the caret's prefix still fits.
     let total_w = advance_width(spec.text, size);
     let mut start = 0usize;
     if total_w > max_w && !spec.text.is_empty() {
@@ -311,8 +292,6 @@ pub fn paint_inline_edit_with_caret(
     }
 }
 
-/// Paints a complete single-line field surface, optional icons and editable
-/// text. Returns the inner text rect so callers can share caret geometry.
 pub fn paint_text_field(
     scene: &mut Scene,
     rect: Rect,

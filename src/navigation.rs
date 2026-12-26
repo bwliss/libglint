@@ -1,54 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Shared navigation and chrome widgets: tab bars, navigation rails,
-//! sidebars, top app bars and toolbars.
-//!
-//! Layout helpers return plain [`Rect`]s and painters emit only scene
-//! primitives, so hosts keep their data models and motion while sharing one
-//! visual and hit-testing contract.
+//! Shared navigation and chrome widgets: tab bars, navigation.
 
 use crate::desktop_widgets::{fit_text, text_width};
 use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::theme::ThemePalette;
 use crate::widgets::rgba;
 
-/// One tab in a tab bar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabItem<'a> {
-    /// Visible label.
+
     pub label: &'a str,
-    /// Optional leading Material symbol.
+
     pub icon: Option<&'static str>,
 }
 
-/// Visual style for an individual tab or icon-tab button.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TabStyle {
-    /// Label font size.
+
     pub font_size: f32,
-    /// Label font weight.
+
     pub weight: f32,
-    /// Selected label weight.
+
     pub selected_weight: f32,
-    /// Icon size.
+
     pub icon_size: f32,
-    /// Gap between icon and label.
+
     pub icon_gap: f32,
-    /// Horizontal padding from the pill edge to content.
+
     pub leading_pad: f32,
-    /// Trailing padding from content to the pill edge.
+
     pub trailing_pad: f32,
-    /// Resting ink.
+
     pub idle_ink: Rgba,
-    /// Selected ink.
+
     pub selected_ink: Rgba,
-    /// Selected pill fill.
+
     pub active_fill: Rgba,
-    /// Hover/pressed state tint.
+
     pub state_tint: Rgba,
 }
 
 impl TabStyle {
-    /// Derives a tab style from a theme palette.
+
     pub fn from_theme(theme: &ThemePalette, font_size: f32, icon_size: f32) -> Self {
         Self {
             font_size,
@@ -66,7 +59,6 @@ impl TabStyle {
     }
 }
 
-/// Natural width of a tab at rest/selected expansion.
 pub fn tab_item_width(item: &TabItem<'_>, selected: bool, style: &TabStyle) -> f32 {
     let label = text_width(
         item.label,
@@ -85,7 +77,6 @@ pub fn tab_item_width(item: &TabItem<'_>, selected: bool, style: &TabStyle) -> f
     (style.leading_pad + icon + label + style.trailing_pad).max(style.icon_size)
 }
 
-/// Equal-width tab rects inside `area`.
 pub fn equal_tab_rects(area: Rect, count: usize) -> Vec<Rect> {
     if count == 0 {
         return Vec::new();
@@ -96,9 +87,6 @@ pub fn equal_tab_rects(area: Rect, count: usize) -> Vec<Rect> {
         .collect()
 }
 
-/// Paints one tab with animated selection (`selected_t` 0..=1), hover/press
-/// state layer and optional icon. `alpha` fades the whole tab; `scale` is
-/// applied by the caller's rect when entrance motion is used.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_tab_item(
     scene: &mut Scene,
@@ -124,9 +112,6 @@ pub fn paint_tab_item(
     );
 }
 
-/// Same as [`paint_tab_item`] with animated hover/press progress (`0..=1`).
-/// Composite hover states on the parent tab stay continuous while a child
-/// control (close button) is hovered or pressed.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_tab_item_progress(
     scene: &mut Scene,
@@ -233,8 +218,6 @@ pub fn paint_tab_item_progress(
     );
 }
 
-/// Paints just a tab's icon and label at explicit positions (for hosts with
-/// custom sliding-icon/pill motion that still want shared typography).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_tab_glyph_label(
     scene: &mut Scene,
@@ -275,53 +258,50 @@ pub fn paint_tab_glyph_label(
     }
 }
 
-/// One item in a navigation rail or sidebar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NavItem<'a> {
-    /// Visible label.
+
     pub label: &'a str,
-    /// Material symbol icon.
+
     pub icon: &'static str,
-    /// Optional right-aligned count/badge text.
+
     pub badge: Option<&'a str>,
-    /// Whether the item is the active destination.
+
     pub selected: bool,
-    /// Whether the glyph always uses its filled variant (hover/selected
-    /// filled state still applies on top for unfilled items).
+
     pub filled: bool,
 }
 
-/// Style for navigation-rail rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NavRailStyle {
-    /// Row height.
+
     pub row_h: f32,
-    /// Row corner radius.
+
     pub radius: f32,
-    /// Icon size.
+
     pub icon_size: f32,
-    /// Label font size.
+
     pub font_size: f32,
-    /// Label font weight.
+
     pub weight: f32,
-    /// Selected label weight.
+
     pub selected_weight: f32,
-    /// Selection indicator fill.
+
     pub selected_fill: Rgba,
-    /// Selected icon/label ink.
+
     pub selected_ink: Rgba,
-    /// Idle icon/label ink.
+
     pub idle_ink: Rgba,
-    /// Hover state tint.
+
     pub state_tint: Rgba,
-    /// Inset from the row's left edge to the expanded icon box.
+
     pub icon_inset: f32,
-    /// Gap between the icon box and the label.
+
     pub icon_gap: f32,
 }
 
 impl NavRailStyle {
-    /// Standard Material navigation rail row style.
+
     pub fn from_theme(theme: &ThemePalette) -> Self {
         Self {
             row_h: 44.0,
@@ -340,10 +320,6 @@ impl NavRailStyle {
     }
 }
 
-/// Icon size under hover grow (`1.12` on hover, `0.92` on press),
-/// quantized to half-pixel steps. A continuous fractional size makes
-/// the glyph cache re-rasterize a slightly different outline every
-/// frame, which reads as shivering; half-pixel steps settle cleanly.
 pub fn hover_grown_icon_size(base: f32, hover_t: f32, press_t: f32) -> f32 {
     let hover = if hover_t.is_finite() {
         hover_t.clamp(0.0, 1.0)
@@ -358,7 +334,6 @@ pub fn hover_grown_icon_size(base: f32, hover_t: f32, press_t: f32) -> f32 {
     quantize_icon_size(base * (1.0 + 0.12 * hover - 0.08 * press))
 }
 
-/// Snaps an icon pixel size to the nearest half pixel for stable rasterization.
 pub fn quantize_icon_size(size: f32) -> f32 {
     if size.is_finite() && size > 0.0 {
         (size * 2.0).round() / 2.0
@@ -367,12 +342,6 @@ pub fn quantize_icon_size(size: f32) -> f32 {
     }
 }
 
-/// Paints one navigation rail/sidebar row.
-///
-/// `hovered` / `pressed` are convenience booleans for hosts without motion
-/// springs; hosts with animated state should call
-/// [`paint_nav_item_progress`] so fading highlights stay continuous and
-/// multiple rows never ghost at full strength.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_nav_item(
     scene: &mut Scene,
@@ -394,10 +363,6 @@ pub fn paint_nav_item(
     );
 }
 
-/// Paints one navigation rail/sidebar row with explicit animated hover and
-/// press progress (`0..=1`). Hover and press use independent smooth blends
-/// and `max` composition, so moving through rows or pressing a child control
-/// never snaps or drops the highlight.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_nav_item_progress(
     scene: &mut Scene,
@@ -455,8 +420,7 @@ pub fn paint_nav_item_progress(
     };
     let open_icon_cx = rect.x + style.icon_inset + style.icon_size * 0.5;
     let icon_cx = rect.cx() + (open_icon_cx - rect.cx()) * label_fade.clamp(0.0, 1.0);
-    // Lucid sidebar glyphs swell under the pointer (1.12 hover, 0.92 pressed)
-    // and fill in as they do; selected rows stay filled.
+
     let hover_t = if hover_t.is_finite() {
         hover_t.clamp(0.0, 1.0)
     } else {
@@ -520,22 +484,20 @@ pub fn paint_nav_item_progress(
     }
 }
 
-/// A section header row for sidebars.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SectionHeaderStyle {
-    /// Font size.
+
     pub font_size: f32,
-    /// Font weight.
+
     pub weight: u16,
-    /// Text ink.
+
     pub ink: Rgba,
-    /// Disclosure icon.
+
     pub disclosure: Option<&'static str>,
-    /// Disclosure glyph size.
+
     pub disclosure_size: f32,
 }
 
-/// Paints a sidebar/app-bar section heading with optional disclosure glyph.
 pub fn paint_section_header(
     scene: &mut Scene,
     rect: Rect,
@@ -580,24 +542,22 @@ pub fn paint_section_header(
     );
 }
 
-/// Top app bar title layout and style.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AppBarStyle {
-    /// Title font size.
+
     pub title_size: f32,
-    /// Title font weight.
+
     pub title_weight: u16,
-    /// Subtitle/blurb font size.
+
     pub subtitle_size: f32,
-    /// Subtitle font weight.
+
     pub subtitle_weight: u16,
-    /// Title ink.
+
     pub title_ink: Rgba,
-    /// Subtitle ink.
+
     pub subtitle_ink: Rgba,
 }
 
-/// Paints a top app bar's title block at `rect.x` with vertical centring.
 pub fn paint_app_bar_title(
     scene: &mut Scene,
     rect: Rect,
@@ -647,40 +607,38 @@ pub fn paint_app_bar_title(
     }
 }
 
-/// A toolbar action button.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolbarButton<'a> {
-    /// Material symbol glyph.
+
     pub icon: &'static str,
-    /// Accessible label / optional tooltip text.
+
     pub label: &'a str,
-    /// Active / pressed-in toggle state.
+
     pub active: bool,
-    /// Disabled state.
+
     pub disabled: bool,
 }
 
-/// Visual style for toolbar buttons.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToolbarStyle {
-    /// Button box size.
+
     pub button_size: f32,
-    /// Icon size.
+
     pub icon_size: f32,
-    /// Hover/pressed tint.
+
     pub state_tint: Rgba,
-    /// Active/pressed-in fill.
+
     pub active_fill: Rgba,
-    /// Idle ink.
+
     pub idle_ink: Rgba,
-    /// Active ink.
+
     pub active_ink: Rgba,
-    /// Disabled ink.
+
     pub disabled_ink: Rgba,
 }
 
 impl ToolbarStyle {
-    /// Derives toolbar colours from `theme`.
+
     pub fn from_theme(theme: &ThemePalette) -> Self {
         Self {
             button_size: 36.0,
@@ -694,7 +652,6 @@ impl ToolbarStyle {
     }
 }
 
-/// Paints a toolbar action button inside `rect`.
 pub fn paint_toolbar_button(
     scene: &mut Scene,
     rect: Rect,
@@ -748,8 +705,6 @@ pub fn paint_toolbar_button(
     );
 }
 
-/// Paints a toolbar button with explicit animated hover/press progress
-/// (0..=1), preserving host spring animation.
 pub fn paint_toolbar_button_progress(
     scene: &mut Scene,
     rect: Rect,
@@ -799,8 +754,7 @@ pub fn paint_toolbar_button_progress(
     } else {
         style.idle_ink
     };
-    // Grow in place under the pointer and fill in with it; active (toggled)
-    // buttons stay filled.
+
     let icon_size = hover_grown_icon_size(style.icon_size, hover, press);
     scene.text_anchored(
         rect.cx(),
@@ -816,7 +770,6 @@ pub fn paint_toolbar_button_progress(
     scene.icon_fill((fill * 8.0).round() / 8.0);
 }
 
-/// Horizontally packs toolbar button rects from the left edge of `area`.
 pub fn toolbar_button_rects(area: Rect, count: usize, button_size: f32, gap: f32) -> Vec<Rect> {
     (0..count)
         .map(|index| {

@@ -1,4 +1,5 @@
-//! Exact FP16 image replay is a texel permutation, including reflected turns.
+//! Exact FP16 image replay is a texel permutation, including.
+
 use super::*;
 
 #[test]
@@ -12,8 +13,7 @@ fn exact_fp16_replay_keeps_half_values_at_all_orthogonal_pixel_centers() {
     let size: Size<i32, Buffer> = (640, 400).into();
     let mut bytes = Vec::with_capacity((size.w * size.h * 8) as usize);
     let mut expected = Vec::with_capacity((size.w * size.h * 4) as usize);
-    // Positive binary16 values throughout [0,1], including every mantissa and
-    // values near UNORM thresholds. Decode independently in f64 for the oracle.
+
     let decode = |bits: u16| {
         let exponent = (bits >> 10) & 31;
         let fraction = f64::from(bits & 1023);
@@ -88,8 +88,7 @@ fn exact_fp16_replay_keeps_half_values_at_all_orthogonal_pixel_centers() {
         let mut first = None;
         for y in 0..size.h {
             for x in 0..size.w {
-                // Integer source->destination permutation, independent of the
-                // renderer's floating unit-square matrices and normalized UVs.
+
                 let (dx, dy) = match transform {
                     Transform::Normal => (x, y),
                     Transform::_90 => (size.h - 1 - y, x),
@@ -150,8 +149,7 @@ fn fp16_source_over_preserves_opaque_coverage_and_fractional_alpha() {
                 )
                 .unwrap();
         }
-        // Three independent source-over passes make alpha drift visible while
-        // retaining a f64 oracle with a bounded FP16 accumulation error.
+
         for _ in 0..3 {
             frame
                 .render_texture_from_to(
@@ -205,9 +203,7 @@ fn fp16_source_over_preserves_opaque_coverage_and_fractional_alpha() {
                     pixel % 256
                 );
             }
-            // At most three FP16 stores plus fixed-function factor rounding.
-            // This bound applies only to fractional arithmetic, never the
-            // exact opaque invariant above or the Stage whole-frame assertion.
+
             assert!(
                 (half(bits) - expected).abs() <= 0.0015,
                 "row={row} source={} channel={channel}: {} vs {}",

@@ -10,20 +10,18 @@ use super::{with_alpha, Rect, Rgba, Scene};
 
 const CAP_STEPS: usize = 8;
 
-/// Parameters for a flowing wavy active track with optional end stop dot.
 #[derive(Clone, Copy, Debug)]
 pub struct WaveSpec {
-    /// Animation phase in radians.
+
     pub phase: f32,
-    /// Wave height in logical pixels.
+
     pub amplitude: f32,
-    /// Wave period in logical pixels.
+
     pub wavelength: f32,
-    /// Optional end stop dot `(diameter, alpha)`.
+
     pub stop: Option<(f32, f32)>,
 }
 
-/// Returns the slider fraction at the supplied horizontal position.
 pub fn fraction_at(track: Rect, handle: f32, x: f32) -> f32 {
     if !x.is_finite() || track.w <= handle {
         return 0.0;
@@ -89,8 +87,7 @@ fn wave_ribbon(
         return None;
     }
     let period = spec.wavelength.max(1.0);
-    // Persistently wavy: full amplitude along the whole ribbon (no
-    // flat ease-in at the ends); the round caps close the ribbon.
+
     let step = (period / 24.0).clamp(0.5, 1.0);
     let mut centers = Vec::with_capacity((span / step).ceil() as usize + 2);
     let mut x = start;
@@ -158,30 +155,28 @@ fn wave_ribbon(
     normalized_polygon(&outline)
 }
 
-/// Geometry and colors used to paint a slider.
 pub struct Slider {
-    /// Slider track bounds.
+
     pub track: Rect,
-    /// Handle width in logical pixels.
+
     pub handle_w: f32,
-    /// Handle height in logical pixels.
+
     pub handle_h: f32,
-    /// Space between the handle and track.
+
     pub gap: f32,
-    /// Color or state used for the active part.
+
     pub active: Rgba,
-    /// Color or state used for the inactive part.
+
     pub inactive: Rgba,
 }
 
 impl Slider {
-    /// Returns the handle center for the supplied fraction.
+
     pub fn center(&self, fraction: f32) -> f32 {
         let w = self.handle_w.min(self.track.w);
         self.track.x + w * 0.5 + (self.track.w - w) * fraction.clamp(0.0, 1.0)
     }
 
-    /// Adds the track and handle to the scene at the supplied fraction.
     pub fn paint(&self, scene: &mut Scene, fraction: f32, wave: Option<WaveSpec>) {
         let r = self.track;
         if !(r.x.is_finite() && r.y.is_finite() && r.w.is_finite() && r.h.is_finite()) || r.h <= 0.0
@@ -328,8 +323,7 @@ mod tests {
             wave.h > slider.track.h + 2.0,
             "expected visible wave amplitude"
         );
-        // Full amplitude reaches the ribbon ends: bbox height covers
-        // nearly the whole stroke + 2*amplitude swing.
+
         assert!(
             wave.h > slider.track.h + 2.0 * spec.amplitude * 0.9,
             "wave tapered at ends: h={}",

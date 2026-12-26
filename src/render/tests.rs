@@ -60,7 +60,7 @@ fn embedded_mark_rasterizes_with_transparency_and_cutouts() {
 
 #[test]
 fn mip_chain_halves_to_one_by_one_with_wgpu_level_extents() {
-    // Power-of-two mark raster: 128 -> 1 in 8 levels.
+
     let pixels = rasterize_mark(128).unwrap();
     let chain = mip_chain(&pixels, 128, 128);
     assert_eq!(chain.len(), 8);
@@ -70,7 +70,7 @@ fn mip_chain_halves_to_one_by_one_with_wgpu_level_extents() {
         assert_eq!((mip.width, mip.height), (expect, expect), "level {level}");
         assert_eq!(mip.pixels.len(), (expect * expect * 4) as usize);
     }
-    // Compact glyph raster size: 440x520 follows max(1, base >> level).
+
     assert_eq!(mip_level_count(COMPACT_TEX_W, COMPACT_TEX_H), 10);
     let odd = vec![255u8; (440 * 520 * 4) as usize];
     let chain = mip_chain(&odd, COMPACT_TEX_W, COMPACT_TEX_H);
@@ -95,10 +95,7 @@ fn mip_chain_halves_to_one_by_one_with_wgpu_level_extents() {
 
 #[test]
 fn mip_chain_preserves_premultiplied_coverage() {
-    // Alpha mass (coverage) is conserved by box filtering: each level
-    // holds ~1/4^(level) of the previous level's mass, and the tiny
-    // levels sampled at bar size carry smooth partial coverage
-    // instead of the binary aliasing of the base level.
+
     let pixels = rasterize_mark(128).unwrap();
     let alpha_mass = |data: &[u8]| -> u64 { data.chunks_exact(4).map(|p| p[3] as u64).sum() };
     let chain = mip_chain(&pixels, 128, 128);
@@ -112,7 +109,7 @@ fn mip_chain_preserves_premultiplied_coverage() {
             (mass - expected).abs() <= tolerance,
             "level {level} mass {mass} vs expected {expected}"
         );
-        // Premultiplied invariant survives averaging.
+
         for p in mip.pixels.chunks_exact(4) {
             let a = p[3] as u16 + 1;
             assert!(
@@ -121,8 +118,7 @@ fn mip_chain_preserves_premultiplied_coverage() {
             );
         }
     }
-    // At the 16x16 level the stroke edges are graded, not binary:
-    // a good share of texels sit strictly between 0 and 255 alpha.
+
     let tiny = &chain[3];
     assert_eq!((tiny.width, tiny.height), (16, 16));
     let graded = tiny
@@ -131,7 +127,7 @@ fn mip_chain_preserves_premultiplied_coverage() {
         .filter(|p| p[3] > 0 && p[3] < 255)
         .count();
     assert!(graded >= 8, "expected graded edge coverage, got {graded}");
-    // The 1x1 level is the mark's average coverage.
+
     let last = &chain[7];
     assert_eq!((last.width, last.height), (1, 1));
     assert!(last.pixels[3] > 0 && last.pixels[3] < 255);
@@ -190,11 +186,9 @@ fn image_atlas_allocator_fits_15x15_128px_icons_and_rejects_overflow() {
     }
     assert!(alloc.alloc(128, 128).is_none());
 
-    // A single oversized asset cannot fit at all.
     let mut too_big = AtlasAlloc::new(IMAGE_ATLAS_SIZE);
     assert!(too_big.alloc(IMAGE_ATLAS_SIZE, 8).is_none());
 
-    // Small icons pack many per row with one-pixel padding.
     let mut small = AtlasAlloc::new(IMAGE_ATLAS_SIZE);
     assert_eq!(small.alloc(32, 32), Some((0, 0)));
     assert_eq!(small.alloc(32, 32), Some((33, 0)));
@@ -202,13 +196,12 @@ fn image_atlas_allocator_fits_15x15_128px_icons_and_rejects_overflow() {
 
 #[test]
 fn backdrop_draw_rect_scales_placement_and_defaults_to_full_target() {
-    // No placement: the frozen frame covers the whole physical target.
+
     assert_eq!(
         backdrop_draw_rect(3840, 2160, 2.0, None),
         ([0.0, 0.0, 3840.0, 2160.0], 0.0)
     );
-    // A logical placement is multiplied by the output scale, and the
-    // radius follows (clamped to half the shorter side).
+
     assert_eq!(
         backdrop_draw_rect(3840, 2160, 2.0, Some(([240.0, 120.0, 800.0, 400.0], 16.0))),
         ([480.0, 240.0, 1600.0, 800.0], 32.0)
@@ -217,7 +210,7 @@ fn backdrop_draw_rect_scales_placement_and_defaults_to_full_target() {
         backdrop_draw_rect(3840, 2160, 1.0, Some(([0.0, 0.0, 100.0, 40.0], 99.0))),
         ([0.0, 0.0, 100.0, 40.0], 20.0)
     );
-    // Degenerate placements fall back to the full target.
+
     assert_eq!(
         backdrop_draw_rect(1920, 1080, 1.0, Some(([0.0, 0.0, 0.0, 10.0], 4.0))),
         ([0.0, 0.0, 1920.0, 1080.0], 0.0)
@@ -438,7 +431,7 @@ fn emoji_shaping_resolves_to_a_color_glyph() {
         "emoji text shaped only {} glyphs",
         glyphs.len()
     );
-    // The emoji cluster starts at byte 1 (after ASCII 'A').
+
     let emoji = glyphs
         .iter()
         .find(|glyph| glyph.start == 1)
@@ -486,9 +479,7 @@ fn emoji_shaping_resolves_to_a_color_glyph() {
         SwashContent::Color,
         "emoji glyph from {families:?} is not a colour bitmap"
     );
-    // Inspect premultiplication: count texels where a channel
-    // exceeds alpha (impossible in premultiplied data), split by
-    // alpha=0 (padding/garbage) vs partial alpha (real edges).
+
     let mut colored = 0usize;
     let mut over_opaque = 0usize;
     let mut over_partial = 0usize;
@@ -515,9 +506,7 @@ fn emoji_shaping_resolves_to_a_color_glyph() {
         colored > 20,
         "emoji bitmap has almost no colour: {colored}px"
     );
-    // Swash hands us straight alpha (partial-coverage texels
-    // exceed alpha); the upload path premultiplies, after which
-    // no channel may exceed alpha by more than rounding.
+
     assert!(
         over_partial > 0 || over_opaque > 0,
         "expected straight-alpha swash data (over_clear={over_clear})"
@@ -654,7 +643,7 @@ fn cover_crop_samples_the_centre_subrect_matching_box_aspect() {
     let mut scene = Scene::default();
     scene.image_rounded(0.0, 0.0, 50.0, 50.0, 0.0, Arc::clone(&wide), 1.0);
     scene.cover_crop_last_image();
-    // Square box, 2:1 asset: sample the centred half-width slice.
+
     assert_eq!(scene.images[0].crop, Some([0.25, 0.0, 0.75, 1.0]));
 
     let tall = Arc::new(
@@ -672,15 +661,13 @@ fn cover_crop_in_frame_samples_the_visible_slice_of_the_full_tile() {
     let wide = Arc::new(
         IconAsset::from_premultiplied_rgba(200, 100, vec![0u8; 200 * 100 * 4]).expect("wide asset"),
     );
-    // Full tile 100x50; only its right half (x 50..100) is visible.
+
     let mut scene = Scene::default();
     scene.image_rounded(50.0, 0.0, 50.0, 50.0, 0.0, Arc::clone(&wide), 1.0);
     scene.cover_crop_last_image_in(Rect::new(0.0, 0.0, 100.0, 50.0));
-    // Frame cover window is the full 2:1 asset; visible right half.
+
     assert_eq!(scene.images[0].crop, Some([0.5, 0.0, 1.0, 1.0]));
 
-    // Left sliver of a wide tile: frame 100x50, visible x -60..0 of a
-    // tile at x=-60 (40px showing).
     let mut scene = Scene::default();
     scene.image_rounded(-60.0, 0.0, 40.0, 50.0, 0.0, wide, 1.0);
     scene.cover_crop_last_image_in(Rect::new(-60.0, 0.0, 100.0, 50.0));
@@ -728,13 +715,13 @@ fn ring_arc_builder_encodes_mask_and_scales_stroke() {
     assert!(matches!(rect.mask, RectMask::RingArc { .. }));
     assert_eq!(rect.border, Some((6.0, hex(0xffffff, 1.0))));
     assert_eq!(rect.radii, [20.0; 4]);
-    // Invalid geometry/angles/colour draw nothing.
+
     scene.ring_arc(0.0, 0.0, 0.0, 10.0, 2.0, 0.0, 1.0, hex(0xffffff, 1.0));
     scene.ring_arc(0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 1.0, hex(0xffffff, 1.0));
     scene.ring_arc(0.0, 0.0, 10.0, 10.0, 2.0, 0.0, f32::NAN, hex(0xffffff, 1.0));
     scene.ring_arc(0.0, 0.0, 10.0, 10.0, 2.0, 0.0, 1.0, hex(0xffffff, 0.0));
     assert_eq!(scene.rects.len(), 1);
-    // Scaled append scales the stroke width and keeps the angles.
+
     let mut scaled = Scene::new(hex(0x000000, 0.0));
     scaled.append_scaled_transformed(&scene, (0.0, 0.0), 0.5, (0.0, 0.0), 1.0);
     assert!(matches!(scaled.rects[0].border, Some((w, _)) if (w - 3.0).abs() < 1e-6));
@@ -817,7 +804,7 @@ fn scene_builders_clamp_radii_and_skip_invisible_shapes() {
 fn soft_shadow_builder_validates_scales_and_mirrors() {
     let mut scene = Scene::new(hex(0x000000, 0.0));
     scene.soft_shadow_round_rect(10.0, 20.0, 100.0, 80.0, 12.0, 8.0, hex(0x000000, 0.24));
-    // Invalid sigma/geometry/fill draws nothing; huge sigma clamps.
+
     scene.soft_shadow_round_rect(0.0, 0.0, 10.0, 10.0, 4.0, 0.0, hex(0x000000, 0.5));
     scene.soft_shadow_round_rect(0.0, 0.0, 10.0, 10.0, 4.0, f32::NAN, hex(0x000000, 0.5));
     scene.soft_shadow_round_rect(0.0, 0.0, 0.0, 10.0, 4.0, 4.0, hex(0x000000, 0.5));
@@ -827,15 +814,14 @@ fn soft_shadow_builder_validates_scales_and_mirrors() {
     assert!(matches!(scene.rects[0].mask, RectMask::SoftShadow(s) if (s - 8.0).abs() < 1e-6));
     assert!(matches!(scene.rects[1].mask, RectMask::SoftShadow(s) if (s - 256.0).abs() < 1e-6));
     assert_eq!(scene.rects[1].radii, [5.0; 4]);
-    // Shader encoding: scaled sigma in x, sentinel -10 in z.
+
     let [sx, sy, sz] = scene.rects[0].mask.shader_values(100.0, 80.0, 2.0);
     assert_eq!((sx, sy, sz), (16.0, 0.0, -10.0));
-    // Scaled append scales sigma with geometry; plain append keeps it.
+
     let mut scaled = Scene::new(hex(0x000000, 0.0));
     scaled.append_scaled_transformed(&scene, (10.0, 20.0), 0.5, (0.0, 0.0), 1.0);
     assert!(matches!(scaled.rects[0].mask, RectMask::SoftShadow(s) if (s - 4.0).abs() < 1e-6));
-    // Mirroring moves the rect (flipping the shadow offset with the
-    // card) and keeps sigma.
+
     let mirrored = scene.clone().mirrored_y(200.0);
     assert!(matches!(mirrored.rects[0].mask, RectMask::SoftShadow(s) if (s - 8.0).abs() < 1e-6));
     assert_eq!(mirrored.rects[0].y, 200.0 - 20.0 - 80.0);
@@ -964,7 +950,7 @@ fn scene_shape_builders_validate_and_source_morphs() {
         0.5,
         hex(0x00ff00, 0.5),
     );
-    // Invalid boxes, alpha, progress and non-finite values are dropped.
+
     scene.material_shape(
         0.0,
         0.0,
@@ -1011,7 +997,7 @@ fn scene_shape_builders_validate_and_source_morphs() {
     let mid = scene.shapes[1].source.geometry();
     let expected = shapes::Morph::new(MaterialShape::Circle, MaterialShape::Square).outline(0.5);
     assert_eq!(mid.cubics, expected.cubics);
-    // Out-of-range progress is allowed for spring overshoot.
+
     let mut overshoot = Scene::new(hex(0x000000, 0.0));
     overshoot.shape_morph(
         0.0,
@@ -1057,7 +1043,7 @@ fn scene_shape_builders_validate_and_source_morphs() {
     assert_eq!(extras.shapes[0].rotation, 30.0);
     assert_eq!(extras.shapes[1].rotation, -15.0);
     assert!(matches!(extras.shapes[2].source, ShapeSource::Outline(_)));
-    // Border on an invisible fill is retained; border width zero is dropped.
+
     let mut border_only = Scene::new(hex(0x000000, 0.0));
     border_only.material_shape_bordered(
         0.0,
@@ -1110,7 +1096,6 @@ fn shape_items_tessellate_to_pixels_and_linearize_colors() {
         .all(|v| (v.color[0] - expected[0]).abs() < 1e-6));
     assert!((((0.5f32 + 0.055) / 1.055).powf(2.4) - expected[0]).abs() < 1e-6);
 
-    // Border adds stroke triangles after fill vertices.
     let mut bordered = Scene::new(hex(0x000000, 0.0));
     bordered.material_shape_bordered(
         0.0,
@@ -1132,7 +1117,6 @@ fn shape_items_tessellate_to_pixels_and_linearize_colors() {
         .iter()
         .all(|v| v.color[0] > 0.9 && v.color[1] < 0.1));
 
-    // Morph progress changes the tessellated geometry, endpoints differ.
     let mut morph0 = Scene::new(hex(0x000000, 0.0));
     morph0.shape_morph(
         0.0,
@@ -1175,7 +1159,6 @@ fn shape_items_tessellate_to_pixels_and_linearize_colors() {
     });
     assert!(outer_bounds.0 <= 50.76 && outer_bounds.1 <= 50.76);
 
-    // Invisible / invalid items are skipped by the frame builder too.
     let mut hidden = Scene::new(hex(0x000000, 0.0));
     hidden.shapes.push(ShapeItem {
         x: 0.0,
@@ -1247,7 +1230,7 @@ fn icon_scene_builder_sets_variant_and_fill() {
         },
         TextAnchor::Start,
     );
-    // Builder methods clamp values to the font axes immediately.
+
     assert_eq!(scene.texts[2].icon_fill, Some(1.0));
     assert_eq!(scene.texts[2].icon_grad, 200.0);
     assert_eq!(scene.texts[2].icon_opsz, Some(30.0));
@@ -1342,11 +1325,7 @@ fn allo_variable_shapes_with_its_own_glyphs() {
 
 #[test]
 fn variable_text_raster_matches_unhinted_outline_at_live_sizes() {
-    // Regression (item 17): at the live-prefs combos (type_scale
-    // ~0.803: 13.5px/400, 13.5px/600, 15px/600) TrueType hinting
-    // shrank some Allo Variable glyphs by 2px while neighbours
-    // stayed put. Production keys must now rasterize within 1px
-    // of the unhinted outline at every size/weight.
+
     let mut fonts = Fonts::new();
     if !fonts.system.db().faces().any(|f| {
         f.families
@@ -1381,7 +1360,7 @@ fn variable_text_raster_matches_unhinted_outline_at_live_sizes() {
                     .as_ref()
                     .map(|i| (i.placement.width, i.placement.height))
                     .unwrap_or((0, 0));
-                // Unhinted outline reference for the same glyph.
+
                 let mut ref_key = key;
                 ref_key.flags |= cosmic_text::CacheKeyFlags::DISABLE_HINTING;
                 let reference = fresh
@@ -1409,8 +1388,7 @@ fn variable_text_raster_matches_unhinted_outline_at_live_sizes() {
             }
         }
     }
-    // Golden anchor at the worst pre-fix cell: 'S' at 15px/600
-    // hinted to 11px; the outline (0.75em cap+overshoot) is 13px.
+
     let s15 = s_heights
         .iter()
         .find(|(size, weight, _)| *size == 15.0 && *weight == 600)
@@ -1544,7 +1522,6 @@ fn icon_vcenter_and_mirrored_y_use_em_box() {
     assert_eq!(mirrored.texts[0].y, 58.0);
     assert!((mirrored.texts[0].y + mirrored.texts[0].size * 0.5 - 70.0).abs() < 1e-4);
 
-    // Regular text keeps the 1.32 line-box mirroring convention.
     let mut text = Scene::new(hex(0x000000, 0.0));
     text.text(
         10.0,

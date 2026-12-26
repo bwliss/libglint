@@ -1,9 +1,5 @@
 //! Process-wide ownership of Vulkan worker termination.
-//!
-//! Renderer Drop never joins. Before libc teardown, the process boundary closes
-//! admission, cancels queued work, and waits for worker *join* (including TLS and
-//! captured-resource destruction). A deadline skips loader/layer atexit with
-//! _exit if a driver is stuck; the atexit fallback only verifies prior draining.
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
@@ -14,11 +10,6 @@ static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 static REGISTRY: OnceLock<Arc<Registry>> = OnceLock::new();
 const MAX_WORKERS: usize = 64;
 
-/// Cache a service only after it actually starts. Admission/thread-creation
-/// failure leaves the cell empty so a later capacity recovery can retry.
-/// Once published, the service is never replaced: a disconnected live worker
-/// still follows its existing quarantine policy instead of spawning a successor.
-/// The factory must return Err only when it has not left a service running.
 pub(super) struct ServiceCell<T> {
     value: OnceLock<T>,
     initializing: Mutex<()>,
@@ -42,7 +33,7 @@ impl<T> ServiceCell<T> {
             return Ok(service);
         }
         let service = initialize()?;
-        // This private cell has one writer, serialized by initializing.
+
         Ok(self.value.get_or_init(|| service))
     }
 }
@@ -118,9 +109,7 @@ impl Registry {
                         })
                         .collect();
                     for id in ready {
-                        // Never join a persistent idle worker merely because it was
-                        // registered first. A native TLS tail can still delay this
-                        // background join; admission remains hard-bounded then.
+
                         let panicked = handles.remove(&id).unwrap().join().is_err();
                         finished.remove(&id);
                         let Some(owner) = owner.upgrade() else {
@@ -205,8 +194,7 @@ impl Registry {
             },
         );
         let stop = WorkerStop(self.clone());
-        // The reservation is visible to shutdown before spawning. Do not hold
-        // the registry mutex while spawn failure drops its captured GPU owners.
+
         drop(state);
         let finished = self.reaper.clone();
         let result = spawn(Box::new(move || {
@@ -298,9 +286,7 @@ fn registry() -> &'static Arc<Registry> {
 }
 #[cfg(any(clarion_exit_trampoline, test))]
 fn close_admission_after_publication(cell: &OnceLock<Arc<Registry>>) -> bool {
-    // Join a concurrent first initializer before inspecting admission. A separate
-    // atomic CLOSING check cannot synchronize an empty OnceLock snapshot with a
-    // producer's publication; both sides could otherwise observe stale values.
+
     cell.get_or_init(Registry::new).close_if_drained()
 }
 fn closing_error() -> io::Error {
@@ -313,23 +299,20 @@ impl WorkerStop {
     pub fn is_closing(&self) -> bool {
         self.0.lock().closing
     }
-    /// Existing external readbacks may still enqueue retirement after close.
-    /// Their lease must finish before a persistent retirement queue can stop.
+
     pub fn should_exit(&self) -> bool {
         let state = self.0.lock();
         state.closing && state.external_tasks == 0
     }
 }
 
-/// No native/desktop/Rc value is made Send by this API. Rust checks every capture.
 pub fn spawn_worker(
     name: &str,
     wake: impl Fn() + Send + Sync + 'static,
     run: impl FnOnce(WorkerStop) + Send + 'static,
 ) -> io::Result<()> {
     let owner = registry();
-    // Check after registry initialization: an exit boundary that observed an
-    // empty OnceLock has already closed admission before it may return to libc.
+
     if is_closing() {
         return Err(closing_error());
     }
@@ -342,7 +325,6 @@ pub fn is_closing() -> bool {
     CLOSING.load(std::sync::atomic::Ordering::Acquire)
 }
 
-/// A coalesced queue wake occupies its reserved control slot until consumed.
 pub(crate) struct Wake(Arc<std::sync::atomic::AtomicBool>);
 impl Drop for Wake {
     fn drop(&mut self) {
@@ -378,8 +360,6 @@ pub(crate) fn unbounded_queue_waker<T: Send + 'static>(
     }
 }
 
-/// Covers GPU-bearing jobs handed to other executors, including portal readback.
-/// Keep this field after the GPU resources it protects so its Drop is last.
 pub(crate) struct TaskLease(Arc<Registry>);
 impl TaskLease {
     pub fn acquire() -> io::Result<Self> {
@@ -417,8 +397,6 @@ impl Drop for TaskLease {
     }
 }
 
-/// Admitted initialization and every context owner remain counted through the
-/// last field, after vkDestroyDevice, vkDestroyInstance and Entry/library release.
 pub(super) struct ContextLease(Arc<Registry>);
 impl ContextLease {
     pub fn acquire() -> io::Result<Self> {
@@ -467,8 +445,6 @@ pub struct ShutdownTimeout {
     pub quarantined: usize,
 }
 
-/// Exit-only ownership diagnostics. Release the registry lock before logging;
-/// no driver calls or event dispatch are needed to identify a retained owner.
 pub fn log_shutdown_state(stage: &'static str) {
     let (workers, external_tasks, live_contexts, quarantined, notifications, worker_panics) = {
         let state = registry().lock();
@@ -504,7 +480,7 @@ pub fn shutdown_workers(timeout: Duration) -> Result<ShutdownReport, ShutdownTim
 }
 
 fn terminate() -> ! {
-    // No Rust formatting/logger locks and no libc exit/layer atexit on this path.
+
     let message = b"Clarion: Vulkan shutdown deadline/quarantine; skipping unsafe loader teardown (exit 124)\n";
     let mut descriptor = libc::pollfd {
         fd: libc::STDERR_FILENO,
@@ -532,10 +508,6 @@ pub fn shutdown_or_terminate(timeout: Duration) {
     registry().changed.notify_all();
 }
 
-/// The executable's C startup references main from a separate crt object, and
-/// Rust's process::exit references libc exit. GNU ld --wrap redirects both before
-/// libc begins any layer/global atexit teardown. This also covers default libtest
-/// success (main returns) and failure/explicit exit (main never returns).
 #[cfg(clarion_exit_trampoline)]
 mod process_boundary {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -553,13 +525,11 @@ mod process_boundary {
     }
     fn drain() {
         if ENTERED.swap(true, Ordering::AcqRel) {
-            // A second exit during process cleanup must not race or recursively
-            // join the first exit's worker. Preserve safety through OS teardown.
+
             terminate();
         }
         CLOSING.store(true, Ordering::Release);
-        // Even an empty registry must be published and closed under the same
-        // state mutex used by producer admission. Empty CLI exits need no watchdog.
+
         if close_admission_after_publication(&REGISTRY) {
             return;
         }
@@ -567,8 +537,7 @@ mod process_boundary {
             terminate();
         }
     }
-    /// # Safety
-    /// Called only by the linked C startup object with its original main argv/envp.
+
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn __wrap_main(
         argc: libc::c_int,
@@ -644,10 +613,6 @@ pub fn arm_exit_deadline(timeout: Duration) {
     registry().changed.notify_all();
 }
 
-/// Last-resort validation only: never start GPU destruction from atexit.
-/// VVL registers another ApplicationAtExit on every vkCreateInstance, so a
-/// once-registered callback cannot precede all future layer cleanup. Main and
-/// the linked main/exit trampolines must drain before libc starts its callbacks.
 pub(super) fn install_exit_hook_after_driver_initialization() {
     #[cfg(not(test))]
     {
@@ -661,8 +626,7 @@ pub(super) fn install_exit_hook_after_driver_initialization() {
                         registry().lock().deadline = None;
                         registry().changed.notify_all();
                     } else {
-                        // A layer may already have erased its dispatch tables. Waking
-                        // a pending worker here would turn safe retention into a crash.
+
                         terminate();
                     }
                 });
@@ -937,8 +901,7 @@ mod tests {
                 publication_gate.recv().unwrap();
                 Registry::new()
             });
-            // Deliberately bypass any front-door AtomicBool check, modelling
-            // a producer that already observed its old false value.
+
             admission_gate.recv().unwrap();
             ContextLease::acquire_from(owner.clone()).is_err()
         });
@@ -969,7 +932,6 @@ mod tests {
         boundary.join().unwrap();
         cell.get().unwrap().shutdown(WAIT).unwrap();
 
-        // The opposite ordering retains already admitted owners in the barrier.
         let published = OnceLock::new();
         let owner = Registry::new();
         let lease = ContextLease::acquire_from(owner.clone()).unwrap();
@@ -1052,7 +1014,7 @@ mod tests {
                 drop(captured);
             },
             |run| {
-                // Builder::spawn owns and drops the closure on failure too.
+
                 drop(run);
                 Err(io::Error::other("injected thread creation failure"))
             },

@@ -1,4 +1,5 @@
 //! Compatibility renderer for the existing animation GLSL interface.
+
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -27,7 +28,6 @@ pub(crate) use gpu_preparation::Event as GpuPreparationEvent;
 pub(crate) use provider::{CompileCompletion, CompileData};
 pub(super) type CompilerEndpoint = provider::Endpoint<PreparedShader>;
 
-/// Pure owned translation/SPIR-V, with no Vulkan, renderer, Wayland or desktop handle.
 pub(crate) struct PreparedShader {
     interface: Interface,
     vert: Vec<u32>,
@@ -127,9 +127,7 @@ pub fn translate(source: &str) -> anyhow::Result<Interface> {
             out.push('\n');
         }
     }
-    // The block must precede functions that use the uniform macros.
-    // Keep the built-in shaders' binding 2 ABI, while custom shaders with
-    // additional samplers place their uniform block after the last sampler.
+
     let uniform_binding = u32::try_from(samplers.len().max(2))
         .context("animation sampler binding count exceeds Vulkan's u32 range")?;
     let header = format!(
@@ -203,8 +201,6 @@ pub struct Program {
     idle_descriptors: Mutex<Vec<DescriptorSlot>>,
 }
 
-// Each draw owns a distinct slot until its last CPU/GPU owner releases it.
-// A small idle cache avoids driver pool allocation on every animation frame.
 const MAX_IDLE_DESCRIPTOR_SLOTS: usize = 32;
 
 struct DescriptorSlot {
@@ -218,12 +214,11 @@ impl std::fmt::Debug for Program {
     }
 }
 impl Program {
-    /// Initial embedded fallback modules have no external compiler or format pipelines.
+
     pub fn new(ctx: Arc<VulkanContext>, source: &str) -> anyhow::Result<Arc<Self>> {
         Self::from_prepared(ctx, PreparedShader::embedded(source)?)
     }
-    /// Build device objects on the bounded GPU worker; only initial embedded fallback
-    /// module/layout creation is permitted during renderer bootstrap.
+
     pub(crate) fn from_prepared(
         ctx: Arc<VulkanContext>,
         prepared: PreparedShader,
@@ -233,8 +228,7 @@ impl Program {
             vert,
             frag,
         } = prepared;
-        // Source-size limits bound compiler work; they do not establish device
-        // descriptor validity. Reject before creating any shader/device object.
+
         interface_limits::validate(
             interface.slots,
             interface.uniform_binding,
@@ -309,8 +303,6 @@ impl Program {
         Ok(Arc::new(program))
     }
 
-    /// Prepare a format on the device worker before publishing it to the render path.
-    /// Drawing only looks up an already prepared pipeline.
     pub(crate) fn prepare_format(&self, format: vk::Format) -> Result<vk::Pipeline, vk::Result> {
         {
             let pipelines = self.pipelines.lock().unwrap();
@@ -331,7 +323,7 @@ impl Program {
             std::collections::hash_map::Entry::Vacant(entry) => (*entry.insert(pipeline), true),
         };
         if !published {
-            // A concurrent worker won publication; the unused duplicate has no GPU owner.
+
             unsafe {
                 self.ctx.device.destroy_pipeline(pipeline, None);
             }
@@ -349,8 +341,7 @@ impl Program {
         textures: &HashMap<String, VulkanTexture>,
         uniforms: &[Uniform<'_>],
     ) -> anyhow::Result<Arc<ShaderDraw>> {
-        // Runtime draw never invokes a driver compiler. The owner publishes only programs
-        // prepared for the target; an unprepared standalone caller receives a retryable error.
+
         let pipeline = self
             .pipelines
             .lock()
@@ -400,8 +391,7 @@ impl Program {
             bail!("shader textures belong to a different Vulkan device");
         }
         if textures.iter().any(|t| t.inner.yuv_pipeline.is_some()) {
-            // These shaders use ordinary, mutable samplers. Vulkan requires an
-            // immutable sampler matching the YCbCr image view conversion.
+
             bail!("animation shader cannot bind a YCbCr texture directly");
         }
         let mut draw = ShaderDraw {
@@ -698,7 +688,6 @@ void main() { gl_FragColor = hidden; }"###,
 
     const TEST_SHADER: &str = "uniform sampler2D color;\nuniform float amount;\nvoid main() { gl_FragColor = texture2D(color, clarion_v_coords) * amount; }";
 
-    /// Explicit fixture wait for the real CPU and GPU workers; production never calls it.
     fn prepared_test_program(ctx: Arc<VulkanContext>, source: &str) -> Arc<Program> {
         let (cpu, results) = compiler_endpoint().unwrap();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -783,9 +772,7 @@ void main() { gl_FragColor = hidden; }"###,
             (over_slots, 2, "maxUniformBufferRange"),
             (1, over_samplers, "descriptor layout"),
         ] {
-            // Private metadata avoids a giant source/vector allocation. Empty
-            // modules deliberately cannot produce a valid driver program: the
-            // limit admission must reject them before any Vulkan object call.
+
             let prepared = PreparedShader {
                 interface: Interface {
                     source: String::new(),
@@ -808,7 +795,7 @@ void main() { gl_FragColor = hidden; }"###,
                 "{name}: {error:#}"
             );
         }
-        // A rejected configuration must not poison the device or fixed workers.
+
         let program = prepared_test_program(ctx.clone(), TEST_SHADER);
         let texture = renderer
             .import_memory_texture(
@@ -935,8 +922,7 @@ void main() { gl_FragColor = hidden; }"###,
         )
         .unwrap();
         let colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
-        // Match source and target pixel centers. A 1x1 texture sampled over
-        // unit UVs intentionally filters against the animation's border color.
+
         let textures = colors.map(|color| {
             renderer
                 .import_memory_texture(

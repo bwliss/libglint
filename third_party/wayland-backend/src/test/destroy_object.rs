@@ -68,7 +68,6 @@ macro_rules! impl_client_objectdata {
 impl_client_objectdata!(client_rs);
 impl_client_objectdata!(client_sys);
 
-// create a global and destroy it
 expand_test!(destroy_global, {
     let (tx, rx) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut server = server_backend::Backend::new().unwrap();
@@ -78,10 +77,8 @@ expand_test!(destroy_global, {
     let server_data = Arc::new(ServerData(()));
     let client_data = Arc::new(ClientData(()));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -90,7 +87,7 @@ expand_test!(destroy_global, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -126,10 +123,8 @@ expand_test!(destroy_twice, {
     let server_data = Arc::new(ServerData(()));
     let client_data = Arc::new(ClientData(()));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -138,7 +133,7 @@ expand_test!(destroy_twice, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -175,10 +170,8 @@ expand_test!(destroy_flush_destroy, {
     let server_data = Arc::new(ServerData(()));
     let client_data = Arc::new(ClientData(()));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -187,7 +180,7 @@ expand_test!(destroy_flush_destroy, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -231,10 +224,8 @@ expand_test!(destroy_then_message, {
     let server_data = Arc::new(ServerData(()));
     let client_data = Arc::new(ClientData(()));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -243,7 +234,7 @@ expand_test!(destroy_then_message, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(

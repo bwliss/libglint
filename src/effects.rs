@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Effect-geometry provider used by the Glint renderer.
-//!
-//! Glint can fit radii in-process (used by standalone tools and tests) or
-//! through an explicitly loaded `libglint.so` shared object (used by Bwliss
-//! to validate the shared C ABI at startup).
 
 use std::env;
 use std::fmt;
@@ -12,30 +8,29 @@ use std::path::{Path, PathBuf};
 use crate::loader::{Error as LoaderError, Library};
 use crate::CornerRadius;
 
-/// Default installed shared-library path.
 pub const DEFAULT_LIBRARY: &str = "/usr/local/lib/bwliss/libglint.so";
-/// Environment variable naming an explicit absolute shared library path.
+
 pub const LIBRARY_ENV: &str = "BWLISS_GLINT_LIBRARY";
 
 #[derive(Debug)]
-/// Errors raised while loading effect shaders or computing their geometry.
+
 pub enum EffectsError {
-    /// The shader library could not be loaded.
+
     Load {
-        /// Path of the shared library that failed to load.
+
         path: PathBuf,
-        /// Underlying loader error.
+
         source: LoaderError,
     },
-    /// The requested effect geometry is invalid.
+
     Geometry {
-        /// Corner radii in top-left, top-right, bottom-right, bottom-left order.
+
         radii: [f32; 4],
-        /// Width in logical pixels.
+
         width: f32,
-        /// Height in logical pixels.
+
         height: f32,
-        /// Underlying loader error.
+
         source: LoaderError,
     },
 }
@@ -70,20 +65,16 @@ impl std::error::Error for EffectsError {
     }
 }
 
-/// Radius fitter backed either by an in-process implementation or a loaded
-/// `libglint.so`.
 pub struct EffectsGeometry {
     library: Option<Library>,
 }
 
 impl EffectsGeometry {
-    /// Fits radii in process without loading a shared object.
+
     pub fn in_process() -> Self {
         Self { library: None }
     }
 
-    /// Loads the shared library named by `BWLISS_GLINT_LIBRARY`, or probes
-    /// executable-relative, user, and standard distro install directories.
     pub fn from_env() -> Result<Self, EffectsError> {
         if let Some(explicit) = env::var_os(LIBRARY_ENV) {
             return Self::load(Path::new(&explicit));
@@ -92,7 +83,6 @@ impl EffectsGeometry {
         Self::load(&path)
     }
 
-    /// Loads an explicit absolute shared-library path.
     pub fn load(path: &Path) -> Result<Self, EffectsError> {
         let library = Library::load(path).map_err(|source| EffectsError::Load {
             path: path.to_path_buf(),
@@ -103,12 +93,10 @@ impl EffectsGeometry {
         })
     }
 
-    /// ABI revision of the loaded shared library, when one is loaded.
     pub fn abi_version(&self) -> Option<u32> {
         self.library.as_ref().map(Library::abi_version)
     }
 
-    /// Fits per-corner radii using the shared CSS overlap rule.
     pub fn fit_radii(
         &self,
         radii: [f32; 4],

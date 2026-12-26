@@ -63,10 +63,6 @@ mod protocol_error;
 mod server_created_objects;
 mod sync;
 
-/*
- * Assertion of Send/Sync for all relevant objects
- */
-
 fn ensure_both<I: Send + Sync>() {}
 
 #[allow(dead_code)]
@@ -97,12 +93,7 @@ fn send_sync_server_sys() {
     ensure_both::<server_sys::ClientId>();
 }
 
-/*
- * A "do nothing" data as a helper
- */
 struct DoNothingData;
-
-// Server Global Handler
 
 impl<D> server_rs::GlobalHandler<D> for DoNothingData {
     fn bind(
@@ -129,8 +120,6 @@ impl<D> server_sys::GlobalHandler<D> for DoNothingData {
         self
     }
 }
-
-// Server Object Data
 
 impl<D> server_rs::ObjectData<D> for DoNothingData {
     fn request(
@@ -173,8 +162,6 @@ impl<D> server_sys::ObjectData<D> for DoNothingData {
     ) {
     }
 }
-
-// Client Object Data
 
 impl client_rs::ObjectData for DoNothingData {
     fn event(

@@ -1,4 +1,5 @@
-/// An error type representing the failure to load libwayland
+//! An error type representing the failure to load libwayland.
+
 #[derive(Debug)]
 pub struct NoWaylandLib;
 
@@ -11,12 +12,11 @@ impl std::fmt::Display for NoWaylandLib {
     }
 }
 
-/// An error that can occur when using a Wayland connection
 #[derive(Debug)]
 pub enum WaylandError {
-    /// The connection encountered an IO error
+
     Io(std::io::Error),
-    /// The connection encountered a protocol error
+
     Protocol(crate::protocol::ProtocolError),
 }
 
@@ -70,7 +70,6 @@ impl From<std::io::Error> for WaylandError {
     }
 }
 
-/// An error generated when trying to act on an invalid `ObjectId`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InvalidId;
 

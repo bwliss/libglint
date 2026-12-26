@@ -82,7 +82,6 @@ struct SymbolCacheEntry {
     last_used: u64,
 }
 
-/// Bounded LRU cache for rasterized Material Symbols masks, with stats.
 struct SymbolCache {
     entries: HashMap<symbols::SymbolKey, SymbolCacheEntry>,
     clock: u64,
@@ -331,9 +330,6 @@ impl Gpu {
             ],
         });
 
-        // Native application icons use a dedicated 1024² RGBA8 atlas. Texels
-        // are premultiplied sRGB bytes uploaded as Rgba8Unorm, matching the
-        // mark path and the non-sRGB surface targets Bwliss requests.
         let image_atlas_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("bwliss image atlas"),
             size: wgpu::Extent3d {
@@ -366,9 +362,6 @@ impl Gpu {
             ],
         });
 
-        // Colour-emoji glyphs get their own RGBA atlas + bind group
-        // (same layout/sampler as the mask atlas). Texels are swash's
-        // premultiplied RGBA bitmaps, uploaded as Rgba8Unorm.
         let color_atlas_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("bwliss color glyph atlas"),
             size: wgpu::Extent3d {
@@ -401,12 +394,6 @@ impl Gpu {
             ],
         });
 
-        // The mark is rasterized once from the embedded SVG. resvg emits
-        // premultiplied RGBA; tinting reads only its alpha, Original samples
-        // the exact gradient. Both mark textures carry full mip chains
-        // (sampled with the linear mipmap sampler below): they are drawn
-        // at bar/launcher sizes far below their raster size, and without
-        // mips plain linear sampling aliases the thin strokes badly.
         let mark_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("bwliss mark sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -543,9 +530,6 @@ impl Gpu {
             mapped_at_creation: false,
         });
 
-        // Compile pipelines for the two common non-sRGB swapchain formats right
-        // away so shader or layout errors surface during renderer bring-up, not
-        // on the first frame the compositor asks for.
         let mut pipelines = HashMap::new();
         for format in [
             wgpu::TextureFormat::Bgra8Unorm,
@@ -933,11 +917,7 @@ impl Gpu {
                                 TextAnchor::End => icon_size,
                             })
                         .round();
-                        // Icons-family y is the em-box top (see TextItem):
-                        // Material Symbols glyphs are centred in the em,
-                        // so the instance box sits at y with no line-height
-                        // inset. Text families keep the line-box convention
-                        // via cosmic-text shaping below.
+
                         let y = (item.y * scale).round();
                         frame.glyphs.push(GlyphInstance {
                             rect: [x, y, icon_size, icon_size],
@@ -1052,9 +1032,7 @@ impl Gpu {
                         let physical_glyph = glyph.physical((line_x, line_y), 1.0);
                         let is_scaled = (gs - 1.0).abs() > 0.0005;
                         let mut key = physical_glyph.cache_key;
-                        // Pin subpixel bin to Zero for GPU-scaled/animated
-                        // items so the bitmap never swaps mid-flight (kills
-                        // subpixel shimmer during scale and smooth lift).
+
                         if is_scaled || item.pin_subpixel {
                             key.x_bin = cosmic_text::SubpixelBin::Zero;
                             key.y_bin = cosmic_text::SubpixelBin::Zero;
@@ -1081,8 +1059,7 @@ impl Gpu {
                                 continue 'text_pass;
                             }
                         };
-                        // Preserve exact subpixel float position instead of
-                        // snapping every glyph to integer i32 pixels.
+
                         let x_bin = match key.x_bin {
                             cosmic_text::SubpixelBin::Zero => 0.0,
                             cosmic_text::SubpixelBin::One => 0.25,
@@ -1098,9 +1075,7 @@ impl Gpu {
                         let base_x = (line_x + glyph.x) - x_bin + entry.left as f32;
                         let base_y = (line_y + glyph.y) - y_bin - entry.top as f32;
                         let (x, y, gw, gh) = if is_scaled {
-                            // Scale around the glyph's own vertical ink center
-                            // for single-glyph items so letters expand purely
-                            // in place with zero upward lift.
+
                             let cy = if run.glyphs.len() == 1 && item.family != FontFamily::Icons {
                                 base_y + entry.h * 0.5
                             } else {
@@ -1119,8 +1094,7 @@ impl Gpu {
                             frame.color_glyphs.push(GlyphInstance {
                                 rect: [x, y, gw, gh],
                                 uv: entry.uv,
-                                // Colour bitmaps carry their own RGB;
-                                // only the item alpha applies.
+
                                 color: [1.0, 1.0, 1.0, color[3]],
                                 fade,
                             });
@@ -1174,11 +1148,6 @@ impl Gpu {
         Ok(frame)
     }
 
-    /// Uploads any new icon assets into the fixed-size image atlas and builds
-    /// this frame's image instances. If the atlas is full, it is cleared once
-    /// and the current frame's images are repacked from scratch; if a single
-    /// frame's images still do not fit, the overflowing items are skipped
-    /// rather than looping forever.
     fn prepare_images_and_cards(
         &mut self,
         scene: &Scene,
@@ -1230,9 +1199,7 @@ impl Gpu {
             return Some(None);
         }
         let source_max = asset.width.max(asset.height);
-        // Upload thumbnails up to 768px directly (0 CPU resize stall during bulk
-        // scroll; GPU bilinear/box filtering handles minification). Only resize
-        // oversized originals, using fast Triangle filtering instead of Lanczos3.
+
         let (width, height, pixels) = if source_max > bucket && source_max > 768 {
             let ratio = bucket as f32 / source_max as f32;
             let width = ((asset.width as f32 * ratio).round() as u32).max(1);
@@ -1259,9 +1226,7 @@ impl Gpu {
                 std::borrow::Cow::Borrowed(&asset.pixels[..needed]),
             )
         };
-        // Wrap the uploaded image in a 1px transparent gutter on all four
-        // sides so bilinear sampling / fractional dock icon scales can never
-        // pick up stale pixels when the atlas resets without a 16 MiB clear.
+
         let pw = width.saturating_add(2);
         let ph = height.saturating_add(2);
         let Some((ax, ay)) = self.image_atlas_alloc.alloc(pw, ph) else {
@@ -1468,8 +1433,7 @@ impl Gpu {
     }
 
     fn reset_image_atlas(&mut self) {
-        // Every entry is padded and sampled strictly within its own UV rect, so
-        // skip reallocating/uploading a 16 MiB zero buffer on atlas wrap.
+
         self.image_atlas_alloc = AtlasAlloc::new(IMAGE_ATLAS_SIZE);
         self.image_cache.clear();
     }
@@ -1762,10 +1726,7 @@ impl Gpu {
                 }
                 raster
             }
-            // Colour emoji (Noto Color Emoji via cosmic-text's Unix
-            // fallback list): swash returns a premultiplied RGBA
-            // bitmap; upload it to the colour atlas instead of
-            // dropping the glyph (it previously rendered as nothing).
+
             SwashContent::Color => {
                 let raster = self.upload_glyph_color(
                     placement.width,
@@ -1804,14 +1765,12 @@ impl Gpu {
         if rgba.len() < needed {
             return GlyphRaster::Skip;
         }
-        // Swash colour bitmaps are straight-alpha; the atlas and
-        // blend state are premultiplied, so convert once here.
+
         let mut premultiplied = rgba[..needed].to_vec();
         premultiply_rgba(&mut premultiplied);
         let rgba = premultiplied.as_slice();
         let Some((ax, ay)) = self.color_atlas_alloc.alloc(w, h) else {
-            // One reset-and-retry here: the caller cannot tell which
-            // atlas filled, and colour strikes are few but large.
+
             self.reset_color_atlas();
             let Some((ax, ay)) = self.color_atlas_alloc.alloc(w, h) else {
                 return GlyphRaster::Skip;
@@ -1973,9 +1932,6 @@ impl Gpu {
         }
     }
 
-    /// Runs all separable H/V Gaussian blur passes inside a single command
-    /// encoder and queue submission, leaving the finished blurred image in
-    /// `layer.raw_view` so the composite draw needs only a single bilinear tap.
     pub(super) fn blur_passes_batched(
         &mut self,
         layer: &BlurLayer,
@@ -2269,7 +2225,6 @@ pub(super) fn rasterize_mark(size: u32) -> Result<Vec<u8>, RenderError> {
     rasterize_svg(MARK_SVG, size, size, "bwliss-mark.svg")
 }
 
-/// Bucket source-resolution variants to prevent atlas churn during animations.
 pub(super) fn image_variant_bucket(w: f32, h: f32, scale: f32, crop: Option<[f32; 4]>) -> u32 {
     let crop = crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let crop_w = (crop[2] - crop[0]).abs().clamp(0.01, 1.0);
@@ -2280,7 +2235,6 @@ pub(super) fn image_variant_bucket(w: f32, h: f32, scale: f32, crop: Option<[f32
     desired.next_power_of_two().min(IMAGE_ATLAS_SIZE)
 }
 
-/// One level of a CPU-generated mip chain for a premultiplied RGBA8 raster.
 #[derive(Clone, Debug)]
 pub(super) struct MipLevel {
     pub width: u32,
@@ -2288,20 +2242,11 @@ pub(super) struct MipLevel {
     pub pixels: Vec<u8>,
 }
 
-/// Number of mip levels down to `1x1` for a `width`x`height` texture:
-/// `floor(log2(max(width, height))) + 1`, matching wgpu's level extents
-/// (`max(1, base >> level)` per axis).
 pub(super) fn mip_level_count(width: u32, height: u32) -> u32 {
     let max_dim = width.max(height).max(1);
     32 - max_dim.leading_zeros()
 }
 
-/// Full mip chain (level 0 is the source pixels) built by successive
-/// 2x2 box filtering. The rasters are premultiplied, so averaging texels
-/// directly preserves coverage: at the bar's ~18px and the launcher's
-/// ~24px display sizes the mark strokes get true area coverage instead
-/// of the aliasing a single high-resolution level produces when sampled
-/// with plain linear filtering (440x520 -> ~15x18 is a ~24x minification).
 pub(super) fn mip_chain(pixels: &[u8], width: u32, height: u32) -> Vec<MipLevel> {
     let levels = mip_level_count(width, height) as usize;
     let mut chain = Vec::with_capacity(levels);
@@ -2352,8 +2297,6 @@ fn downsample2x(src: &[u8], src_w: u32, src_h: u32) -> (u32, u32, Vec<u8>) {
     (dst_w, dst_h, dst)
 }
 
-/// Uploads every level of a mip chain into a texture created with
-/// `mip_level_count == chain.len()`.
 fn upload_mip_chain(queue: &wgpu::Queue, texture: &wgpu::Texture, chain: &[MipLevel]) {
     for (level, mip) in chain.iter().enumerate() {
         queue.write_texture(
@@ -2378,9 +2321,6 @@ fn upload_mip_chain(queue: &wgpu::Queue, texture: &wgpu::Texture, chain: &[MipLe
     }
 }
 
-/// Converts straight-alpha RGBA8 texels in place to premultiplied
-/// form (`rgb * a / 255`, rounded). Used for swash colour glyphs,
-/// which the colour atlas stores premultiplied.
 pub(super) fn premultiply_rgba(rgba: &mut [u8]) {
     for px in rgba.chunks_exact_mut(4) {
         let a = u32::from(px[3]);
@@ -2824,8 +2764,6 @@ fn create_pipelines(
         cache: None,
     });
 
-    // Same layout/instancing as the mask text pipeline; only the
-    // fragment entry differs (premultiplied RGBA sample vs coverage).
     let color_text = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bwliss color glyph pipeline"),
         layout: Some(text_layout),
@@ -2979,7 +2917,7 @@ mod symbol_cache_tests {
         assert!(cache.get(&k1).is_some());
         assert!(cache.get(&k2).is_none());
         cache.insert(k2, glyph());
-        // Touching k1 makes k2 the least-recently-used entry.
+
         assert!(cache.get(&k1).is_some());
         assert!(cache.get(&k3).is_none());
         cache.insert(k3, glyph());

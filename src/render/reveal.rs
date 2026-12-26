@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! GPU-native desktop reveal compositor with motion-tiled wallpaper overshoot,
-//! KitWM-matched Dual Kawase backdrop blur, and realtime glass/window compositing.
+//! GPU-native desktop reveal compositor with motion-tiled.
 
 use super::*;
 
@@ -112,8 +111,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// KitWM's exact Dual Kawase shader (`blur.frag` in smithay-renderer-vulkan),
-/// matching `passes`, `radius` (`offset`), `noise`, and `noise_mono` verbatim.
 const REVEAL_KAWASE_WGSL: &str = r#"
 struct KawaseUniform {
     half_pixel: vec2<f32>,
@@ -745,22 +742,21 @@ struct LayerUniform {
     _pad2: f32,
 }
 
-/// Live compositor blur settings mirroring KitWM's Dual Kawase pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RevealBlurConfig {
-    /// Whether backdrop blur is enabled globally.
+
     pub enabled: bool,
-    /// Number of Dual Kawase down/up passes (`1..=8`).
+
     pub passes: u8,
-    /// Sample radius offset passed to the Kawase vertex taps.
+
     pub radius: f32,
-    /// Halve resolution at each down pass when true.
+
     pub downsample: bool,
-    /// Film grain intensity (`0..=1`).
+
     pub noise: f32,
-    /// Monochromatic grain when true, RGB grain when false.
+
     pub noise_mono: bool,
-    /// Whether shell layers (bar, dock, widgets) blur their backdrop.
+
     pub layers: bool,
 }
 
@@ -778,127 +774,117 @@ impl Default for RevealBlurConfig {
     }
 }
 
-/// One scene layer paired with its glass-silhouette mask for realtime frost.
 pub struct RevealLayerSpec<'a> {
-    /// Full premultiplied content scene (including translucent glass tint).
+
     pub scene: &'a Scene,
-    /// Alpha silhouette of the regions that should frost the live backdrop.
+
     pub mask: &'a Scene,
-    /// Top Y coordinate in logical viewport pixels.
+
     pub y_offset: f32,
-    /// Layer height in logical pixels.
+
     pub height: f32,
 }
 
-/// Per-frame 3D transform and motion-tile parameters for the wallpaper plane.
 #[derive(Clone, Copy, Debug)]
 pub struct RevealWallFrame {
-    /// Camera focal length in logical pixels.
+
     pub focal_px: f32,
-    /// Depth offset in logical pixels (`< 0` zooms closer; `> 0` exposes mirrored tiles).
+
     pub z_offset_px: f32,
-    /// Pitch angle in radians around the screen center.
+
     pub rot_x: f32,
-    /// Yaw angle in radians around the screen center.
+
     pub rot_y: f32,
-    /// In-plane offset in logical pixels.
+
     pub offset: [f32; 2],
-    /// Opacity over opaque black in `0..=1`.
+
     pub alpha: f32,
-    /// Normalized opening focus blur in `0..=1`.
+
     pub focus_blur: f32,
-    /// Distance in logical pixels over which out-of-bounds mirrors blur from sharp to full.
+
     pub edge_blur_ramp_px: f32,
-    /// Subtle peripheral darkening in `0..=1` applied to repeated out-of-bounds tiles.
+
     pub edge_dim: f32,
 }
 
-/// Per-frame 3D transform for one desktop layer (widgets, visualiser, bar or dock).
 #[derive(Clone, Copy, Debug)]
 pub struct RevealLayerFrame {
-    /// Camera focal length in logical pixels.
+
     pub focal_px: f32,
-    /// Depth offset in logical pixels relative to the screen plane (`Z = 0`).
+
     pub z_offset_px: f32,
-    /// Pitch angle in radians around `anchor`.
+
     pub rot_x: f32,
-    /// Yaw angle in radians around `anchor`.
+
     pub rot_y: f32,
-    /// Rotation/projection pivot in logical viewport pixels.
+
     pub anchor: [f32; 2],
-    /// Translation in logical pixels.
+
     pub offset: [f32; 2],
-    /// Opacity in `0..=1`.
+
     pub alpha: f32,
-    /// Opening soft-focus blur radius in logical pixels.
+
     pub focus_blur_px: f32,
-    /// Faint specular sweep intensity in `0..=1` (decays to `0` at rest).
+
     pub sheen: f32,
 }
 
-/// One captured running app window in logical compositor coordinates
-/// (negative or out-of-bounds `x`/`y` are preserved so off-screen edges
-/// swing into view during 3D zoom-out and overshoot).
 pub struct RevealWindowSpec<'a> {
-    /// Captured buffer width in pixels.
+
     pub width: u32,
-    /// Captured buffer height in pixels.
+
     pub height: u32,
-    /// Premultiplied RGBA8 pixels matching `width * height * 4` (transparent areas kept transparent).
+
     pub rgba: &'a [u8],
-    /// Logical left coordinate on the output (outer rect; may be negative).
+
     pub x: f32,
-    /// Logical top coordinate on the output (outer rect; may be negative).
+
     pub y: f32,
-    /// Logical outer width on the output.
+
     pub w: f32,
-    /// Logical outer height on the output.
+
     pub h: f32,
-    /// Per-corner outer radii `[tl, tr, br, bl]` in logical pixels.
+
     pub corner_radii: [f32; 4],
-    /// Compositor shadow blur radius in logical pixels (`0` if disabled).
+
     pub shadow_blur_px: f32,
-    /// Compositor shadow offset `[x, y]` in logical pixels.
+
     pub shadow_offset: [f32; 2],
-    /// Compositor shadow straight RGB color in `0..=1`.
+
     pub shadow_color: [f32; 3],
-    /// Compositor shadow opacity in `0..=1`.
+
     pub shadow_opacity: f32,
-    /// Whether the window surface is known opaque (skips per-window backdrop re-blur).
+
     pub opaque: bool,
 }
 
-/// Per-frame 3D transform and floating shadow state for one captured window.
 #[derive(Clone, Copy, Debug)]
 pub struct RevealWindowFrame {
-    /// Base 3D plane transform.
+
     pub layer: RevealLayerFrame,
-    /// Extra floating drop-shadow opacity added while lifted off `Z = 0` (`0` at rest).
+
     pub shadow_alpha: f32,
-    /// Extra floating drop-shadow blur radius in logical pixels.
+
     pub shadow_spread_px: f32,
 }
 
-/// Full per-frame state submitted to [`Renderer::render_desktop_reveal`].
 #[derive(Clone, Debug)]
 pub struct RevealFrame {
-    /// Global opacity of the rendered reveal over the live desktop
-    /// (`1` covers the desktop, `0` is fully transparent). Used to
-    /// crossfade the baked startup frame into the real desktop.
+
     pub fade: f32,
-    /// Wallpaper motion-tile frame.
+
     pub wall: RevealWallFrame,
-    /// Desktop widgets frame.
+
     pub widgets: RevealLayerFrame,
-    /// Captured app windows ordered bottom-to-top, matching `create_desktop_reveal`.
+
     pub windows: Vec<RevealWindowFrame>,
-    /// Dock audio visualiser frame.
+
     pub visualiser: RevealLayerFrame,
-    /// Status bar frame.
+
     pub bar: RevealLayerFrame,
-    /// Dock frame.
+
     pub dock: RevealLayerFrame,
-    /// Live compositor blur settings mirroring KitWM.
+
     pub blur: RevealBlurConfig,
 }
 
@@ -939,8 +925,6 @@ struct KawaseLevel {
     up_ubg: wgpu::BindGroup,
 }
 
-/// Pre-rendered native-resolution desktop layers and GPU passes for the
-/// startup reveal animation. Dropping this value frees every GPU texture.
 pub struct DesktopReveal {
     format: wgpu::TextureFormat,
     phys_w: u32,
@@ -1279,7 +1263,7 @@ impl DesktopReveal {
         if active == 0 {
             return;
         }
-        // Downsample pyramid: comp -> level[0] -> level[1] -> ... -> level[active-1].
+
         run_fullscreen_pass(
             encoder,
             &self.kawase_pipeline,
@@ -1296,7 +1280,7 @@ impl DesktopReveal {
                 &self.kawase_levels[i].view,
             );
         }
-        // Upsample pyramid: level[active-1] -> ... -> level[0] -> kawase_out (with noise).
+
         for i in (1..active).rev() {
             run_fullscreen_pass(
                 encoder,
@@ -1315,7 +1299,6 @@ impl DesktopReveal {
         );
     }
 
-    /// Physical pixel dimensions `(width, height)` this reveal pipeline targets.
     pub fn physical_size(&self) -> (u32, u32) {
         (self.phys_w, self.phys_h)
     }
@@ -1346,9 +1329,7 @@ fn zero_layer_uniform(phys_w: u32, phys_h: u32, scale: f32) -> LayerUniform {
 }
 
 impl Renderer {
-    /// Captures native-resolution GPU textures for the desktop reveal animation
-    /// (cover-cropped wallpaper + mirror-wrapped mid/far pre-blurs, widgets,
-    /// framed app windows, visualiser, bar and dock) using KitWM's blur config.
+
     #[allow(clippy::too_many_arguments)]
     pub fn create_desktop_reveal(
         &mut self,
@@ -1909,7 +1890,6 @@ impl Renderer {
             comp_blit_u,
         );
 
-        // Dual Kawase pyramid matching KitWM's exact pass count and downsample flag.
         let level_count = blur.passes.clamp(1, 8) as usize;
         let mut kawase_levels = Vec::with_capacity(level_count);
         let mut lw = phys_w;
@@ -2108,7 +2088,7 @@ impl Renderer {
                 size,
             );
             let tex_view = tex.create_view(&Default::default());
-            // Window mask is evaluated analytically via rounded_box_sdf when use_rect_mask = 1.
+
             let bind_group_blurred = make_glass_bg(
                 &self.gpu.device,
                 &self.gpu.sampler,
@@ -2348,7 +2328,6 @@ impl Renderer {
                 label: Some("glint reveal frame"),
             });
 
-        // 1. Render motion-tiled wallpaper into comp.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glint reveal wall"),
@@ -2374,7 +2353,6 @@ impl Renderer {
         let layer_blur_on = frame.blur.enabled && frame.blur.layers;
         let window_blur_on = frame.blur.enabled;
 
-        // 2. Widgets with live Dual Kawase frost matching KitWM.
         if let Some(widgets) = &reveal.widgets {
             if frame.widgets.alpha > 0.001 {
                 if layer_blur_on {
@@ -2410,8 +2388,6 @@ impl Renderer {
             }
         }
 
-        // 3. Framed windows in Z-order: blur live comp before each translucent window
-        // so transparent RGBA regions (terminals, titlebars) frost everything beneath them.
         for (layer, wf) in reveal.windows.iter().zip(frame.windows.iter()) {
             if wf.layer.alpha <= 0.001 {
                 continue;
@@ -2449,7 +2425,6 @@ impl Renderer {
             pass.draw(0..6, 0..1);
         }
 
-        // 4. Dock visualiser beneath chrome.
         if let Some(vis) = &reveal.visualiser {
             if frame.visualiser.alpha > 0.001 {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2474,7 +2449,6 @@ impl Renderer {
             }
         }
 
-        // 5. Re-blur comp (wallpaper + widgets + windows + visualiser) for bar and dock.
         let need_chrome_blur = layer_blur_on
             && (reveal.bar.as_ref().is_some_and(|_| frame.bar.alpha > 0.001)
                 || reveal
@@ -2485,8 +2459,6 @@ impl Renderer {
             reveal.run_kawase_blur(&mut encoder, frame.blur.passes);
         }
 
-        // 6. Composite comp + frosted bar + frosted dock into an opaque
-        // final frame, then fade that whole frame over the live desktop.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glint reveal present"),
@@ -2541,7 +2513,7 @@ impl Renderer {
                 }
             }
         }
-        // 7. Fade the finished frame over the real desktop beneath.
+
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("glint reveal fade"),
@@ -2568,9 +2540,6 @@ impl Renderer {
         encoder
     }
 
-    /// Composites one frame of the desktop reveal into `target`, blurring the
-    /// transformed backdrop with KitWM's Dual Kawase settings beneath widgets,
-    /// translucent windows, bar and dock.
     pub fn render_desktop_reveal(
         &mut self,
         target: &mut SurfaceTarget,
@@ -2697,7 +2666,7 @@ mod tests {
                 wall.extend_from_slice(&[c, 60, 255 - c, 255]);
             }
         }
-        // Semi-transparent window (alpha 0.35): Dual Kawase blur must shine through its RGBA.
+
         let mut glass_win = Vec::with_capacity(140 * 80 * 4);
         for _ in 0..(140 * 80) {
             glass_win.extend_from_slice(&[10, 12, 16, 89]);
@@ -2848,7 +2817,6 @@ mod tests {
             "expected live Dual Kawase blur inside bar pill (pill={pill_var}, sharp={sharp_var})"
         );
 
-        // Shadow extends smoothly to ~4*sigma below the window bottom (y=140+4).
         let near_sh: u32 = (110..210u32).map(|x| u32::from(px(&out, x, 148)[0])).sum();
         let mid_sh: u32 = (110..210u32).map(|x| u32::from(px(&out, x, 162)[0])).sum();
         let far_sh: u32 = (110..210u32).map(|x| u32::from(px(&out, x, 195)[0])).sum();

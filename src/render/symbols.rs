@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Material Symbols codepoint mapping and real variable-font glyph masks.
-//!
-//! The authoritative Google `.codepoints` metadata maps icon names to Unicode
-//! scalar values; the bundled `MaterialSymbols{Outlined,Rounded,Sharp}.ttf`
-//! variable fonts are outlined through Skrifa with all four design axes
-//! (FILL, GRAD, opsz, wght) and rasterized into anti-aliased alpha masks.
+//! Material Symbols codepoint mapping and real variable-font glyph.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -39,16 +34,10 @@ fn code_points() -> &'static Codepoints {
     })
 }
 
-/// Resolves a Material Symbols icon name to its authoritative codepoint.
 pub(super) fn codepoint(name: &str) -> Option<u32> {
     code_points().get(name).copied()
 }
 
-/// Identifies one cached icon mask, including every effective variation axis.
-///
-/// Axis values are the already-clamped effective values stored as exact f32
-/// bits so distinct axis values cannot alias in the cache. Canonical zeros are
-/// normalized by [`crate::icons::IconAxes::resolve`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct SymbolKey {
     pub codepoint: u32,
@@ -114,7 +103,6 @@ impl OutlinePen for TinyPen {
     }
 }
 
-/// Rasterizes the requested icon glyph from the bundled variable font.
 pub(super) fn mask(key: SymbolKey) -> Option<Vec<u8>> {
     if key.size == 0 || key.size > 512 {
         return None;
@@ -349,7 +337,6 @@ mod tests {
             }
         }
 
-        // Out-of-range values resolve to the same canonical key as the clamp bound.
         let clamped = key(
             "wifi",
             IconVariant::Rounded,

@@ -211,7 +211,6 @@ impl<D> Client<D> {
             self.kill(DisconnectReason::ConnectionClosed);
         }
 
-        // Handle destruction if relevant
         if message_desc.is_destructor {
             if let Some(vec) = pending_destructors {
                 vec.push((object.data.user_data.clone(), self.id.clone(), object_id.id.clone()));
@@ -223,7 +222,7 @@ impl<D> Client<D> {
     }
 
     pub(crate) fn send_delete_id(&mut self, object_id: InnerObjectId) {
-        // We should only send delete_id for objects in the client ID space
+
         if object_id.id < SERVER_ID_LIMIT {
             let msg = message!(1, 1, [Argument::Uint(object_id.id)]);
             if self.socket.write_message(&msg).is_err() {
@@ -278,7 +277,7 @@ impl<D> Client<D> {
         message: CString,
     ) {
         let converted_message = message.to_string_lossy().into();
-        // errors are ignored, as the client will be killed anyway
+
         let _ = self.send_event(
             message!(
                 ObjectId {
@@ -289,14 +288,14 @@ impl<D> Client<D> {
                         serial: 0
                     }
                 },
-                0, // wl_display.error
+                0,
                 [
                     Argument::Object(ObjectId { id: object_id.clone() }),
                     Argument::Uint(error_code),
                     Argument::Str(Some(Box::new(message))),
                 ],
             ),
-            // wl_display.error is not a destructor, this argument will not be used
+
             None,
         );
         let _ = self.flush();
@@ -317,7 +316,7 @@ impl<D> Client<D> {
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    // for now this only works on linux
+
     pub(crate) fn get_credentials(&self) -> Credentials {
         Credentials { pid: 0, uid: 0, gid: 0 }
     }
@@ -359,7 +358,7 @@ impl<D> Client<D> {
             }) {
                 Ok(msg) => msg,
                 Err(MessageParseError::MissingData) | Err(MessageParseError::MissingFD) => {
-                    // need to read more data
+
                     if let Err(e) = self.socket.fill_incoming_buffers() {
                         if e.kind() != std::io::ErrorKind::WouldBlock {
                             self.kill(DisconnectReason::ConnectionClosed);
@@ -428,7 +427,7 @@ impl<D> Client<D> {
         registry: &mut Registry<D>,
     ) {
         match message.opcode {
-            // wl_display.sync(new id wl_callback)
+
             0 => {
                 if let [Argument::NewId(new_id)] = message.args[..] {
                     let serial = self.next_serial();
@@ -452,13 +451,13 @@ impl<D> Client<D> {
                             interface: &WL_CALLBACK_INTERFACE,
                         },
                     };
-                    // send wl_callback.done(0) this callback does not have any meaningful destructor to run, we can ignore it
+
                     self.send_event(message!(cb_id, 0, [Argument::Uint(0)]), None).unwrap();
                 } else {
                     unreachable!()
                 }
             }
-            // wl_display.get_registry(new id wl_registry)
+
             1 => {
                 if let [Argument::NewId(new_id)] = message.args[..] {
                     let serial = self.next_serial();
@@ -486,7 +485,7 @@ impl<D> Client<D> {
                 }
             }
             _ => {
-                // unkown opcode, kill the client
+
                 self.post_display_error(
                     DisplayError::InvalidMethod,
                     CString::new(format!(
@@ -506,7 +505,7 @@ impl<D> Client<D> {
         registry: &mut Registry<D>,
     ) -> Option<(InnerClientId, InnerGlobalId, InnerObjectId, Arc<dyn GlobalHandler<D>>)> {
         match message.opcode {
-            // wl_registry.bind(uint name, str interface, uint version, new id)
+
             0 => {
                 if let [Argument::Uint(name), Argument::Str(Some(ref interface_name)), Argument::Uint(version), Argument::NewId(new_id)] =
                     message.args[..]
@@ -556,7 +555,7 @@ impl<D> Client<D> {
                 }
             }
             _ => {
-                // unkown opcode, kill the client
+
                 self.post_display_error(
                     DisplayError::InvalidMethod,
                     CString::new(format!(
@@ -593,7 +592,6 @@ impl<D> Client<D> {
             return None;
         }
 
-        // Convert the arguments and create the new object if applicable
         let mut new_args = SmallVec::with_capacity(message.args.len());
         let mut arg_interfaces = message_desc.arg_interfaces.iter();
         let mut created_id = None;
@@ -608,7 +606,7 @@ impl<D> Client<D> {
                 Argument::Object(o) => {
                     let next_interface = arg_interfaces.next();
                     if o != 0 {
-                        // Lookup the object to make the appropriate Id
+
                         let obj = match self.map.find(o) {
                             Some(o) => o,
                             None => {
@@ -651,7 +649,7 @@ impl<D> Client<D> {
                     }
                 }
                 Argument::NewId(new_id) => {
-                    // An object should be created
+
                     let child_interface = match message_desc.child_interface {
                         Some(iface) => iface,
                         None => panic!("Received request {}@{}.{} which creates an object without specifying its interface, this is unsupported.", object.interface.name, message.sender_id, message_desc.name),
@@ -672,7 +670,7 @@ impl<D> Client<D> {
                     created_id = Some(child_id.clone());
 
                     if let Err(()) = self.map.insert_at(new_id, child_obj) {
-                        // abort parsing, this is an unrecoverable error
+
                         self.post_display_error(
                             DisplayError::InvalidObject,
                             CString::new(format!("Invalid new_id: {new_id}.")).unwrap()
@@ -713,7 +711,7 @@ impl<D> ClientStore<D> {
         buffer_size: usize,
     ) -> InnerClientId {
         let serial = self.next_serial();
-        // Find the next free place
+
         let (id, place) = match self.clients.iter_mut().enumerate().find(|(_, c)| c.is_none()) {
             Some((id, place)) => (id, place),
             None => {
@@ -753,7 +751,7 @@ impl<D> ClientStore<D> {
         let mut cleaned = SmallVec::new();
         for place in &mut self.clients {
             if place.as_ref().map(|client| client.killed).unwrap_or(false) {
-                // Remove the client from the store and flush it one last time before dropping it
+
                 let mut client = place.take().unwrap();
                 client.queue_all_destructors(pending_destructors);
                 let _ = client.flush();

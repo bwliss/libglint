@@ -45,7 +45,7 @@ impl<D> State<D> {
     pub(crate) fn cleanup<'a>(&mut self) -> impl FnOnce(&super::Handle, &mut D) + 'a {
         let dead_clients = self.clients.cleanup(&mut self.pending_destructors);
         self.registry.cleanup(&dead_clients, &self.pending_destructors);
-        // return a closure that will do the cleanup once invoked
+
         let pending_destructors = std::mem::take(&mut self.pending_destructors);
         move |handle, data| {
             for (object_data, client_id, object_id) in pending_destructors {
@@ -269,7 +269,7 @@ impl InnerHandle {
             .expect("Wrong type parameter passed to Handle::remove_global().");
 
         let global = state.registry.remove_global(id, &mut state.clients);
-        // Don't free global user-data until lock is released
+
         drop(state_lock);
         drop(global);
     }
@@ -360,7 +360,6 @@ impl<D> ErasedState for State<D> {
         let id = self.clients.create_client(stream, data, self.default_max_buffer_size);
         let client = self.clients.get_client(id.clone()).unwrap();
 
-        // register the client to the internal epoll
         #[cfg(any(target_os = "linux", target_os = "android", target_os = "redox"))]
         let ret = {
             use rustix::event::epoll;

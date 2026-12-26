@@ -1,43 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Material 3 Expressive shapes and real polygon morphing.
-//!
-//! # Provenance
-//!
-//! The rounded-polygon model is a direct Rust port of AndroidX
-//! `androidx.graphics.shapes` at commit
-//! `76d3cab9d8df4fbe186c49e98319aa6c94dcd5e0` (2026-12-18), Apache-2.0:
-//! `RoundedPolygon.kt`, `CornerRounding.kt`, `Shapes.kt`, `Cubic.kt`,
-//! `Morph.kt`, `Features.kt`, `FeatureMapping.kt`, `FloatMapping.kt`,
-//! `PolygonMeasure.kt`, `Point.kt` and `Utils.kt`. The 35 shape definitions
-//! are ported from Material 3's `MaterialShapes.kt` at the same commit.
-//!
-//! For the 28 shapes present in the frozen Lucid reference
-//! (`lucidui/ShapeRadii.js`, generated from the same AndroidX outlines at
-//! 144 equally spaced angles), the exact sampled radii table is embedded
-//! below and is authoritative for [`MaterialShape::radii`] /
-//! [`morph_radii`]. The seven remaining shapes (`Boom`, `SoftBoom`,
-//! `PuffyDiamond`, `PixelCircle`, `PixelTriangle`, `Bun`, `Heart`) are
-//! sampled from their ported AndroidX cubic outlines with the same 144-ray
-//! polar formula, so all 35 shapes expose the same radial interface.
-//!
-//! Two geometry paths are available:
-//!
-//! * [`RoundedPolygon`] / [`ShapeGeometry`] — exact AndroidX cubic Beziers,
-//!   normalized into the unit square (`(0,0)..(1,1)`), used by the renderer
-//!   and by [`Morph`] (AndroidX feature-matching morph).
-//! * [`MaterialShape::radii`] / [`morph_radii`] / [`radial_outline`] —
-//!   Lucid-compatible 144-sample polar radii and linear radial morph with a
-//!   closed Catmull-Rom cubic outline.
-//!
-//! `Morph` implements the real AndroidX `Morph` algorithm (feature mapping,
-//! measured outline progress, cubic splitting and matched cubic
-//! interpolation), not a radius or bounding-box fake.
-//!
-//! # Renderer order
-//!
-//! [`crate::shapes`] is consumed by `src/render.rs`; shape items draw after
-//! rounded rectangles and before images, marks and text:
-//! `rects -> shapes -> images -> marks -> compact_marks -> text`.
 
 use std::sync::OnceLock;
 
@@ -47,17 +9,12 @@ use lyon::tessellation::{
     StrokeVertex, VertexBuffers,
 };
 
-/// Number of radial samples used for rounded shape outlines.
 pub const RADIAL_SAMPLES: usize = 144;
 
 const DISTANCE_EPSILON: f32 = 1e-4;
 const ANGLE_EPSILON: f32 = 1e-6;
 const FLOAT_PI: f32 = std::f32::consts::PI;
 const TWO_PI: f32 = 2.0 * std::f32::consts::PI;
-
-// ---------------------------------------------------------------------------
-// Core math / AndroidX.graphics.shapes port
-// ---------------------------------------------------------------------------
 
 #[inline]
 fn distance(x: f32, y: f32) -> f32 {
@@ -148,7 +105,6 @@ pub use radii::*;
 #[cfg(test)]
 mod tests;
 
-/// Linear radial morph matching Lucid `Shapes.mix()`.
 pub fn morph_radii(from: MaterialShape, to: MaterialShape, progress: f32) -> [f32; RADIAL_SAMPLES] {
     let a = from.radii();
     let b = to.radii();

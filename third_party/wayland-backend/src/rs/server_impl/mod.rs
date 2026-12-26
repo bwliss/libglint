@@ -1,4 +1,4 @@
-//! Server-side rust implementation of a Wayland protocol backend
+//! Server-side rust implementation of a Wayland protocol backend.
 
 use std::os::unix::io::OwnedFd;
 use std::{fmt, sync::Arc};
@@ -75,7 +75,6 @@ impl std::hash::Hash for InnerObjectId {
     }
 }
 
-/// An id of a client connected to the server.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct InnerClientId {
     id: u32,
@@ -92,7 +91,6 @@ impl InnerClientId {
     }
 }
 
-/// The ID of a global
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct InnerGlobalId {
     id: u32,

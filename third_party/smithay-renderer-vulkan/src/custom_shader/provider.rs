@@ -1,4 +1,5 @@
-//! One fixed pure compiler worker. Capacity includes results awaiting owner delivery.
+//! One fixed pure compiler worker.
+
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};
 
@@ -42,7 +43,7 @@ pub(crate) struct CompileData<P> {
     pub result: Result<P, String>,
 }
 impl<P> CompileCompletion<P> {
-    /// Owner delivery ends the pure-work slot. GPU construction is a separate owner phase.
+
     pub fn into_data(self) -> CompileData<P> {
         let Self {
             renderer,
@@ -117,7 +118,7 @@ impl<P: Send + 'static> Compiler<P> {
                     }))
                     .unwrap_or_else(|_| Err("shader compiler worker panicked".to_owned()))
                 };
-                // A retired renderer's closed receiver never terminates the shared worker.
+
                 let _ = request.reply.send(CompileCompletion {
                     renderer: request.renderer,
                     kind: request.kind,
@@ -148,7 +149,7 @@ impl<P: Send + 'static> Compiler<P> {
     }
 }
 impl<P: Send + 'static> Endpoint<P> {
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
+
     #[allow(deprecated)]
     pub fn request(
         &self,
@@ -233,8 +234,7 @@ mod tests {
             .is_err());
         let first = first.into_data();
         assert_eq!(first.result.unwrap(), b"first");
-        // Owner conversion releases capacity before GPU preparation; retained pure data
-        // contains no permit, context or event-loop state.
+
         compiler
             .request(18, 1, 10, "third".into(), cancelled.clone())
             .unwrap();

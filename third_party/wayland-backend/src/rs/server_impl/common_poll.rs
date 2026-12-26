@@ -61,8 +61,7 @@ impl<D> InnerBackend<D> {
 
     pub fn poll_fd(&self) -> BorrowedFd<'_> {
         let raw_fd = self.state.lock().unwrap().poll_fd.as_raw_fd();
-        // This allows the lifetime of the BorrowedFd to be tied to &self rather than the lock guard,
-        // which is the real safety concern
+
         unsafe { BorrowedFd::borrow_raw(raw_fd) }
     }
 
@@ -94,7 +93,7 @@ impl<D> InnerBackend<D> {
 
             for event in events.drain(..) {
                 let id = InnerClientId::from_u64(event.data.u64());
-                // remove the cb while we call it, to gracefully handle reentrancy
+
                 if let Ok(count) = self.dispatch_events_for(data, id) {
                     dispatched += count;
                 }
@@ -129,7 +128,7 @@ impl<D> InnerBackend<D> {
 
             for event in events.drain(..) {
                 let id = InnerClientId::from_u64(event.udata() as u64);
-                // remove the cb while we call it, to gracefully handle reentrancy
+
                 if let Ok(count) = self.dispatch_events_for(data, id) {
                     dispatched += count;
                 }
@@ -222,7 +221,7 @@ impl<D> InnerBackend<D> {
                                 Some(args) => args,
                                 None => continue,
                             };
-                        // Return the whole set to invoke the callback while handle is not borrower via client
+
                         DispatchAction::Request {
                             object,
                             object_id,
@@ -248,7 +247,7 @@ impl<D> InnerBackend<D> {
                     is_destructor,
                     created_id,
                 } => {
-                    // temporarily unlock the state Mutex while this request is dispatched
+
                     std::mem::drop(state);
                     let ret = object.data.user_data.clone().request(
                         &handle.clone(),
@@ -268,7 +267,7 @@ impl<D> InnerBackend<D> {
                             ObjectId { id: object_id.clone() },
                         );
                     }
-                    // acquire the lock again and continue
+
                     state = self.state.lock().unwrap();
                     if is_destructor {
                         if let Ok(client) = state.clients.get_client_mut(client_id.clone()) {
@@ -286,8 +285,7 @@ impl<D> InnerBackend<D> {
                         }
                         (None, None) => {}
                         (Some(child_id), None) => {
-                            // Allow the callback to not return any data if the client is already dead (typically
-                            // if the callback provoked a protocol error)
+
                             if let Ok(client) = state.clients.get_client(client_id.clone()) {
                                 if !client.killed {
                                     panic!(
@@ -300,14 +298,13 @@ impl<D> InnerBackend<D> {
                             panic!("An object data was returned from a callback not creating any object");
                         }
                     }
-                    // dropping the object calls destructors from which users could call into wayland-backend again.
-                    // so lets release and relock the state again, to avoid a deadlock
+
                     std::mem::drop(state);
                     std::mem::drop(object);
                     state = self.state.lock().unwrap();
                 }
                 DispatchAction::Bind { object, client, global, handler } => {
-                    // temporarily unlock the state Mutex while this request is dispatched
+
                     std::mem::drop(state);
                     let child_data = handler.bind(
                         &handle.clone(),
@@ -316,7 +313,7 @@ impl<D> InnerBackend<D> {
                         GlobalId { id: global },
                         ObjectId { id: object.clone() },
                     );
-                    // acquire the lock again and continue
+
                     state = self.state.lock().unwrap();
                     if let Ok(client) = state.clients.get_client_mut(client.clone()) {
                         client.map.with(object.id, |obj| obj.data.user_data = child_data).unwrap();

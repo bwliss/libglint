@@ -3,10 +3,6 @@
 
 use super::*;
 
-/// Converts a logical-px [`BlurClip`] into the fullscreen blur
-/// instance's local-space cutout (centre relative to the fullscreen
-/// rect centre, physical px). `tint.b = 1` inverts the shader cutout
-/// into this keep-inside mask.
 fn blur_clip_cutout(
     clip: Option<BlurClip>,
     scale: f32,
@@ -29,10 +25,6 @@ fn blur_clip_cutout(
     )
 }
 
-/// Clear colour for rendering blur content into the layer: mirrors
-/// the main frame's clear transform (sRGB linearisation + premultiply
-/// by alpha) so a translucent scene clear frosts over its own colour
-/// instead of transparent black.
 fn blur_clear(content: &Scene, linear: bool) -> Rgba {
     let mut clear = if linear {
         to_linear(content.clear)
@@ -45,8 +37,7 @@ fn blur_clear(content: &Scene, linear: bool) -> Rgba {
 }
 
 impl Renderer {
-    /// Creates the Vulkan instance, selects the best hardware GPU and builds the
-    /// shared UI pipelines. Fails rather than falling back to a CPU adapter.
+
     pub fn new() -> Result<Self, RenderError> {
         let geometry = EffectsGeometry::from_env()?;
         if let Some(abi) = geometry.abi_version() {
@@ -55,27 +46,10 @@ impl Renderer {
         Self::with_geometry(geometry)
     }
 
-    /// Creates a renderer that fits effect radii in process. This is the
-    /// convenient constructor for standalone tools, demos and tests that do
-    /// not install `libglint.so`.
     pub fn new_embedded() -> Result<Self, RenderError> {
         Self::with_geometry(EffectsGeometry::in_process())
     }
 
-    /// Separable foreground-blur passes over `layer` (content already
-    /// rendered into `raw_view`): one horizontal pass, ping-ponging
-    /// extra H/V rounds at larger radii. A single 25-tap pass at a
-    /// wide radius taps sparsely and truncates the kernel (visible
-    /// banding on static backdrops like the lockscreen wallpaper), so
-    /// the total span is split across rounds — each pass uses
-    /// `phys_radius / sqrt(rounds)`, keeping the effective sigma at
-    /// the caller's radius while sampling each pass's kernel densely.
-    /// Returns the per-pass span; the final vertical pass in the
-    /// composite shader must use the same span. Final vertical pass
-    /// runs in the composite shader, sampling `h_view`.
-    /// Downsample factor for foreground blur intermediates. Cuts both fill
-    /// rate and blur-texture VRAM by 4x (half-res) or 16x (quarter-res) while
-    /// keeping the composite clip edge at native resolution.
     fn blur_downsample(dimensions: (u32, u32), phys_radius: f32) -> u32 {
         if dimensions.0 < 32 || dimensions.1 < 32 || phys_radius <= 12.0 {
             1
@@ -131,8 +105,7 @@ impl Renderer {
             };
             gpu.blur_passes_batched(layer, scaled_radius, rounds)?;
         }
-        // Final blurred result resides in `raw_view` after paired H/V passes.
-        // Composite uses monochrome = -0.01 for the single bilinear tap fast path.
+
         Ok((&layer.raw_binding, 0.01))
     }
 
@@ -177,7 +150,6 @@ impl Renderer {
         }
     }
 
-    /// Completes an in-flight background text warmup if its worker finished.
     pub fn poll_text_warmup(&mut self) {
         let Some(rx) = self.warmup_rx.take() else {
             return;
@@ -193,15 +165,11 @@ impl Renderer {
         }
     }
 
-    /// Returns true while background text shaping/fallback warmup is running.
     pub fn is_text_warming_up(&mut self) -> bool {
         self.poll_text_warmup();
         self.warmup_rx.is_some()
     }
 
-    /// Pre-shapes `scene.texts` (including font-fallback scans and CPU glyph
-    /// masks) on a background thread so exotic glyph fallbacks never freeze the
-    /// UI thread. Textless scenes (e.g. loading spinner) keep rendering live.
     pub fn spawn_text_warmup(&mut self, scene: &Scene, scale: f32) {
         self.poll_text_warmup();
         if self.warmup_rx.is_some() {
@@ -318,9 +286,6 @@ impl Renderer {
         self.fonts.as_mut().expect("fonts restored")
     }
 
-    /// Renders a scene into an offscreen RGBA8 image of `width` by `height`
-    /// logical pixels at scale 1.0. Useful for snapshots, documentation and
-    /// deterministic visual tests without a Wayland compositor.
     pub fn render_to_image(
         &mut self,
         scene: &Scene,
@@ -364,8 +329,7 @@ impl Renderer {
             (width, height),
             linear,
         )?;
-        // The offscreen path does not implement the Wayland foreground-blur
-        // compositor pass; flatten any foreground blur content in order.
+
         if let Some((content, _radius, _clip, _fused)) = &scene.foreground_blur {
             let mut flat = self.gpu.prepare_frame(
                 self.fonts.as_mut(),
@@ -490,38 +454,28 @@ impl Renderer {
         })
     }
 
-    /// Returns details for the selected GPU adapter.
     pub fn adapter_summary(&self) -> AdapterSummary {
         self.gpu.summary.clone()
     }
 
-    /// Returns the underlying GPU device.
     pub fn device(&self) -> &wgpu::Device {
         &self.gpu.device
     }
 
-    /// Returns Material Symbols cache/rasterization instrumentation for this
-    /// renderer since creation or the last [`Self::reset_icon_render_stats`].
     pub fn icon_render_stats(&self) -> IconRenderStats {
         self.gpu.icon_render_stats()
     }
 
-    /// Resets request/hit/miss/rasterization/eviction counters while keeping
-    /// cached glyph masks warm.
     pub fn reset_icon_render_stats(&mut self) {
         self.gpu.reset_icon_render_stats();
     }
 
-    /// Selects the sans-serif family used by subsequent text.
     pub fn set_font_family(&mut self, name: &str) {
-        // Lucid Theme.qml: "" or the legacy "Google Sans" selects the
-        // bundled Google Sans Flex brand; any other configured family
-        // (e.g. the live "Allo Variable") is used verbatim.
+
         let has_sans = self.ensure_fonts().has_sans;
         let resolved = crate::typography::resolve_sans_family(name, has_sans);
         let effective = self.find_installed_family(&resolved).unwrap_or_else(|| {
-            // Surface the miss instead of silently shaping in the
-            // platform fallback font.
+
             atomical::log_warn_ii!(
                 "glint: configured font family {resolved:?} is not installed; text will fall back to the platform sans"
             );
@@ -534,7 +488,6 @@ impl Renderer {
         }
     }
 
-    /// Selects the monospaced family used by subsequent text.
     pub fn set_mono_family(&mut self, name: &str) {
         let lookup = name.trim();
         let found = self.find_installed_family(lookup);
@@ -545,8 +498,6 @@ impl Renderer {
         }
     }
 
-    /// Pushes Lucid's effective type scale (`LookConfig::type_scale`)
-    /// so shaping can recover authored role sizes for LText tracking.
     pub fn set_type_scale(&mut self, type_scale: f32) {
         let fonts = self.ensure_fonts();
         if type_scale.is_finite() && type_scale > 0.0 && fonts.type_scale != type_scale {
@@ -559,13 +510,9 @@ impl Renderer {
         if lookup.is_empty() || lookup.eq_ignore_ascii_case("Default") {
             return None;
         }
-        // Exact family first, then style-suffixed forms such as
-        // "Geist Mono Medium" (family + style, as fontconfig accepts).
+
         let mut candidates = crate::typography::family_candidates(lookup);
-        // Variable-font naming drift: configs variously write "Allo" and
-        // "Allo Variable" for the same installed face. Try both spellings
-        // before giving up — a miss here silently falls back to the
-        // platform sans (Noto Sans) at shaping time.
+
         for candidate in candidates.clone() {
             if candidate.to_ascii_lowercase().ends_with(" variable") {
                 candidates.push(candidate[..candidate.len() - " Variable".len()].to_owned());
@@ -586,8 +533,7 @@ impl Renderer {
                 return Some(family);
             }
         }
-        // Prefix scan: a configured stem ("Allo") matching the installed
-        // family ("Allo Variable") the way fontconfig accepts it.
+
         for candidate in &candidates {
             let prefix = format!("{} ", candidate.trim());
             if let Some(family) = fonts
@@ -607,14 +553,12 @@ impl Renderer {
         None
     }
 
-    /// Raw Wayland handles for a `wl_surface` and its connection.
     pub fn create_surface(
         &self,
         display: RawDisplayHandle,
         window: RawWindowHandle,
     ) -> Result<wgpu::Surface<'static>, RenderError> {
-        // SAFETY: the caller keeps both the wl_display and wl_surface alive for
-        // longer than the returned surface (owned by the Wayland state).
+
         unsafe {
             self.instance
                 .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
@@ -625,9 +569,6 @@ impl Renderer {
         .map_err(|err| RenderError::new(format!("Vulkan surface creation failed: {err}")))
     }
 
-    /// Makes sure the active device can present to `surface`. If the preferred
-    /// GPU cannot, another hardware GPU is selected; software is still refused.
-    /// Returns true when the device was replaced.
     pub fn ensure_adapter_for_surface(
         &mut self,
         surface: &wgpu::Surface<'static>,
@@ -642,7 +583,6 @@ impl Renderer {
         Ok(true)
     }
 
-    /// Wraps a wgpu surface in a configured presentation target.
     pub fn create_target(
         &self,
         surface: wgpu::Surface<'static>,
@@ -680,7 +620,7 @@ impl Renderer {
         };
 
         let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
-            // Wayland presents are mailbox-like; don't stall the UI loop on vsync.
+
             wgpu::PresentMode::Mailbox
         } else {
             wgpu::PresentMode::Fifo
@@ -718,17 +658,11 @@ impl Renderer {
         })
     }
 
-    /// Clears the cached backdrop for a surface target.
     pub fn clear_backdrop(&self, target: &mut SurfaceTarget) {
         target.backdrop = None;
         target.backdrop_rect = None;
     }
 
-    /// Places the backdrop texture inside a logical rect (with a corner
-    /// radius in logical pixels) instead of stretching it over the whole
-    /// target. `None` restores the full-target placement. Used by the
-    /// screenshot markup preview, where the capture sits centred over a
-    /// dimmed screen at its native resolution.
     pub fn set_backdrop_placement(
         &self,
         target: &mut SurfaceTarget,
@@ -737,7 +671,6 @@ impl Renderer {
         target.backdrop_rect = placement;
     }
 
-    /// Sets the backdrop image and tone for a surface target.
     pub fn set_backdrop(
         &self,
         target: &mut SurfaceTarget,
@@ -801,8 +734,6 @@ impl Renderer {
         Ok(())
     }
 
-    /// Draws `scene` into the surface target. A deferred acquire keeps the
-    /// caller's frame pending so the next event-loop tick retries it.
     pub fn render(
         &mut self,
         target: &mut SurfaceTarget,
@@ -976,9 +907,6 @@ impl Renderer {
         Ok(RenderOutcome::Presented)
     }
 
-    /// Draws several scenes into the same target without clearing between
-    /// them. Each scene's `clip` scissor-rects its own primitives, which lets
-    /// one surface composite a panel, a clipped scrolling list, and chrome.
     pub fn render_layers(
         &mut self,
         target: &mut SurfaceTarget,

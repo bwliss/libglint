@@ -20,7 +20,7 @@ macro_rules! impl_globalhandler {
                 _: $server_backend::GlobalId,
                 object_id: $server_backend::ObjectId,
             ) -> Arc<dyn $server_backend::ObjectData<()>> {
-                // send the first event with a newid & a null object
+
                 let obj_1 = handle
                     .create_object::<()>(
                         client.clone(),
@@ -37,7 +37,7 @@ macro_rules! impl_globalhandler {
                         [Argument::NewId(obj_1.clone()), Argument::Object(null_id)],
                     ))
                     .unwrap();
-                // send the second
+
                 let obj_2 = handle
                     .create_object::<()>(
                         client,
@@ -85,11 +85,11 @@ macro_rules! impl_client_objectdata {
                     self.0.store(1, Ordering::SeqCst);
                 } else {
                     if let [Argument::NewId(obj_2), Argument::Object(obj_1)] = &msg.args[..] {
-                        // check obj1
+
                         let info = handle.info(obj_1.clone()).unwrap();
                         assert_eq!(info.id, 0xFF00_0000);
                         assert_eq!(info.interface.name, "quad");
-                        // check obj2
+
                         let info = handle.info(obj_2.clone()).unwrap();
                         assert_eq!(info.id, 0xFF00_0001);
                         assert_eq!(info.interface.name, "quad");
@@ -116,10 +116,8 @@ expand_test!(server_created_object, {
 
     let client_data = Arc::new(ClientData(AtomicU32::new(0)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, Arc::new(ServerData));
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -128,7 +126,7 @@ expand_test!(server_created_object, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let _test_global_id = client
         .send_request(
             message!(

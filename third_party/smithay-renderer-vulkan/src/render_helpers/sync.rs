@@ -1,8 +1,7 @@
-//! Completion checks and explicit compatibility waits for renderer fences.
+//! Completion checks and explicit compatibility waits for renderer.
+
 use smithay::backend::renderer::sync::{Interrupted, SyncPoint};
 
-/// The producer still owns unfinished work. This is retryable backpressure,
-/// never successful acquisition or a device failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProducerNotReady {
     Pending,
@@ -19,8 +18,6 @@ impl std::fmt::Display for ProducerNotReady {
 }
 impl std::error::Error for ProducerNotReady {}
 
-/// Observe readiness without calling the fence's potentially blocking wait.
-/// Callers must retain their previous frame and retry when this returns pending.
 pub(crate) fn require_ready(sync: &SyncPoint) -> Result<(), ProducerNotReady> {
     if let Some(result) = super::vulkan::completion::poll_native_sync(sync) {
         return match result {
@@ -36,9 +33,6 @@ pub(crate) fn require_ready(sync: &SyncPoint) -> Result<(), ProducerNotReady> {
     }
 }
 
-/// One prepared frame and its leases, retained until GPU completion is observed.
-/// Backends keep this in an Option and do not render into the same target while
-/// occupied. Feedback/state is delivered only with the ready payload.
 pub(crate) struct DeferredFrame<T> {
     sync: SyncPoint,
     payload: T,
@@ -60,16 +54,11 @@ impl<T> DeferredFrame<T> {
         }
     }
 
-    /// Cancel protocol-only state while retaining the GPU lease itself. This
-    /// does not return the payload or declare its storage safe to reuse.
     pub(crate) fn update_retained(&mut self, update: impl FnOnce(&mut T)) {
         update(&mut self.payload);
     }
 }
 
-/// A signal can interrupt a fence wait without completing the producer's work.
-/// Retry briefly; persistent interruption must return to the event loop without
-/// presenting the frame or treating the producer interruption as a Vulkan fault.
 pub(crate) fn wait_for_completion(sync: &SyncPoint) -> Result<(), Interrupted> {
     let _latency =
         crate::utils::latency::Span::new(crate::utils::latency::Operation::ProducerFence);

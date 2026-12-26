@@ -1,52 +1,4 @@
-//! Glint — Material 3 Expressive UI and graphics for Rust (wgpu + Vulkan).
-//!
-//! Glint owns the scene/renderer, Material 3 Expressive shapes and motion,
-//! typography, icons, themes, widgets, layout, input/focus/hit-testing and
-//! accessibility nodes, along with the shared effects-geometry C ABI used by
-//! KitWM and Bwliss. Desktop apps link the `rlib`; external consumers can
-//! load `libglint.so` through [`loader`] or the C ABI in [`ffi`].
-//!
-//! # Features
-//!
-//! - `default` = `["compositor"]`: native compositor integration (Smithay,
-//!   vendored Vulkan renderer, and the `vulkan` module).
-//! - `compositor`: Smithay/Vulkan producer dependencies only. Requires
-//!   default features or can be selected explicitly.
-//! - `client`: additive safe loader ([`loader::Library`]); only pulls in
-//!   `libloading` and does not enable Smithay.
-//!
-//! Native Bwliss/client consumers must depend on Glint with default features
-//! disabled so no compositor or renderer crates are linked:
-//!
-//! ```toml
-//! glint = { path = "../path/to/kit/crates/glint", default-features = false, features = ["client"] }
-//! ```
-//!
-//! # Client shared-library loader
-//!
-//! Enable the `client` feature to use [`loader::Library`], a safe wrapper
-//! around the C ABI (`libloading` is only pulled in for that feature):
-//!
-//! ```ignore
-//! use glint::loader::Library;
-//! use glint::CornerRadius;
-//!
-//! let lib = Library::load("/absolute/path/to/libglint.so")?;
-//! assert_eq!(lib.abi_version(), 1);
-//! let fitted = lib.fit_radii(CornerRadius::uniform(40.0), 100.0, 50.0)?;
-//! ```
-//!
-//! The loader requires an explicit absolute path, validates ABI revision `1`
-//! once at load time, keeps the dynamic object alive, and never falls back to
-//! another library or scans system paths.
-//!
-//! The effect geometry follows the same rules as the C implementation:
-//! per-corner radii fitted to the rectangle, a one-pixel anti-aliased edge by
-//! default, and shadows expressed as a blurred rounded rectangle.
-//!
-//! Shader sources in [`shaders`] are original Glint GLSL implementations
-//! (Apache-2.0), written to match the CPU reference geometry in
-//! [`sdf`]. See `NOTICE` for the remaining third-party components.
+//! Glint — Material 3 Expressive UI and graphics for Rust (wgpu +.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![warn(missing_docs)]
@@ -89,7 +41,7 @@ pub mod slide;
 pub mod sliders;
 pub mod style;
 pub mod text_input;
-/// Theme palettes and color contrast helpers.
+
 pub mod theme;
 pub mod thumbnails;
 pub mod titlebar;
@@ -114,10 +66,8 @@ pub use sdf::{border_coverage, rounded_rect_coverage, rounded_rect_sdf};
 pub use slide::{SlideAxis, SlideView};
 pub use style::{BlurStyle, BorderStyle, CornerRadius, ShadowStyle, SurfaceStyle};
 
-/// Crate version encoded as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (0 << 16) | (1 << 8) | 0;
 
-/// Human-readable version.
 pub const VERSION_STR: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]

@@ -1,27 +1,21 @@
-//! Wayland objects map
+//! Wayland objects map.
 
 use crate::protocol::Interface;
 
 use std::cmp::Ordering;
 
-/// Limit separating server-created from client-created objects IDs in the namespace
 pub const SERVER_ID_LIMIT: u32 = 0xFF00_0000;
 
-/// The representation of a protocol object
 #[derive(Debug, Clone)]
 pub struct Object<Data> {
-    /// Interface name of this object
+
     pub interface: &'static Interface,
-    /// Version of this object
+
     pub version: u32,
-    /// ObjectData associated to this object (ex: its event queue client side)
+
     pub data: Data,
 }
 
-/// A holder for the object store of a connection
-///
-/// Keeps track of which object id is associated to which
-/// interface object, and which is currently unused.
 #[derive(Debug, Default)]
 pub struct ObjectMap<Data> {
     client_objects: Vec<Option<Object<Data>>>,
@@ -29,12 +23,11 @@ pub struct ObjectMap<Data> {
 }
 
 impl<Data: Clone> ObjectMap<Data> {
-    /// Create a new empty object map
+
     pub fn new() -> Self {
         Self { client_objects: Vec::new(), server_objects: Vec::new() }
     }
 
-    /// Find an object in the store
     pub fn find(&self, id: u32) -> Option<Object<Data>> {
         if id == 0 {
             None
@@ -45,12 +38,9 @@ impl<Data: Clone> ObjectMap<Data> {
         }
     }
 
-    /// Remove an object from the store
-    ///
-    /// Does nothing if the object didn't previously exists
     pub fn remove(&mut self, id: u32) {
         if id == 0 {
-            // nothing
+
         } else if id >= SERVER_ID_LIMIT {
             if let Some(place) = self.server_objects.get_mut((id - SERVER_ID_LIMIT) as usize) {
                 *place = None;
@@ -60,10 +50,6 @@ impl<Data: Clone> ObjectMap<Data> {
         }
     }
 
-    /// Insert given object for given id
-    ///
-    /// Can fail if the requested id is not the next free id of this store.
-    /// (In which case this is a protocol error)
     pub fn insert_at(&mut self, id: u32, object: Object<Data>) -> Result<(), ()> {
         if id == 0 {
             Err(())
@@ -74,17 +60,14 @@ impl<Data: Clone> ObjectMap<Data> {
         }
     }
 
-    /// Allocate a new id for an object in the client namespace
     pub fn client_insert_new(&mut self, object: Object<Data>) -> u32 {
         insert_in(&mut self.client_objects, object) + 1
     }
 
-    /// Allocate a new id for an object in the server namespace
     pub fn server_insert_new(&mut self, object: Object<Data>) -> u32 {
         insert_in(&mut self.server_objects, object) + SERVER_ID_LIMIT
     }
 
-    /// Mutably access an object of the map
     pub fn with<T, F: FnOnce(&mut Object<Data>) -> T>(&mut self, id: u32, f: F) -> Result<T, ()> {
         if id == 0 {
             Err(())
@@ -121,7 +104,6 @@ impl<Data: Clone> ObjectMap<Data> {
     }
 }
 
-// insert a new object in a store at the first free place
 fn insert_in<Data>(store: &mut Vec<Option<Object<Data>>>, object: Object<Data>) -> u32 {
     match store.iter().position(Option::is_none) {
         Some(id) => {
@@ -135,7 +117,6 @@ fn insert_in<Data>(store: &mut Vec<Option<Object<Data>>>, object: Object<Data>) 
     }
 }
 
-// insert an object at a given place in a store
 fn insert_in_at<Data>(
     store: &mut Vec<Option<Object<Data>>>,
     id: usize,

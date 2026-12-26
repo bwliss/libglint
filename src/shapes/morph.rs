@@ -3,10 +3,6 @@
 
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Morph (exact AndroidX Morph port)
-// ---------------------------------------------------------------------------
-
 #[derive(Clone, Copy, Debug)]
 struct MeasuredCubic {
     cubic: Cubic,
@@ -44,7 +40,6 @@ impl MeasuredCubic {
     }
 }
 
-/// `LengthMeasurer` from AndroidX PolygonMeasure.kt (segments = 3).
 fn closest_progress_to(cubic: Cubic, threshold: f32) -> (f32, f32) {
     let mut total = 0.0f32;
     let mut remainder = threshold;
@@ -179,8 +174,7 @@ impl MeasuredPolygon {
                 positive_modulo(self.cubics[cubic_index].end - cutting_point, 1.0)
             });
         }
-        // Keep monotonic outline progress; a tiny wrap rounding glitch should
-        // not create a backward segment.
+
         for i in 1..ret_outline_progress.len() - 1 {
             if ret_outline_progress[i] < ret_outline_progress[i - 1] {
                 ret_outline_progress[i] = ret_outline_progress[i - 1];
@@ -311,7 +305,7 @@ fn do_mapping(features1: &[MeasuredFeature], features2: &[MeasuredFeature]) -> V
     let mut used_f1_ids = Vec::new();
     let mut used_f2_ids = Vec::new();
     for v in vertices {
-        // Features are unique by id; ids are assigned in feature list order.
+
         if used_f1_ids.contains(&v.f1.id) || used_f2_ids.contains(&v.f2.id) {
             continue;
         }
@@ -319,7 +313,7 @@ fn do_mapping(features1: &[MeasuredFeature], features2: &[MeasuredFeature]) -> V
             .iter()
             .position(|m| m.0 >= v.f1.progress)
             .unwrap_or(mapping.len());
-        // Duplicate progress is not expected; keep binary-search semantics.
+
         let insertion_index = pos;
         let n = mapping.len();
         if n >= 1 {
@@ -351,8 +345,7 @@ fn do_mapping(features1: &[MeasuredFeature], features2: &[MeasuredFeature]) -> V
 }
 
 fn feature_mapper(features1: &[MeasuredFeature], features2: &[MeasuredFeature]) -> DoubleMapper {
-    // MeasuredPolygon::features already contains only Corner features (the
-    // representative middle cubic of each corner).
+
     let mapping = do_mapping(features1, features2);
     DoubleMapper::new(&mapping)
 }
@@ -408,8 +401,7 @@ fn match_polygons(p1: &RoundedPolygon, p2: &RoundedPolygon) -> Vec<(Cubic, Cubic
         b1 = newb1;
         b2 = newb2;
     }
-    // Floating point rounding in outline progress can leave one trailing
-    // zero-length piece. Pair it with the matching endpoint rather than panic.
+
     while let Some(extra) = b1.take() {
         let anchor = extra.cubic.anchor0();
         ret.push((
@@ -431,18 +423,17 @@ fn match_polygons(p1: &RoundedPolygon, p2: &RoundedPolygon) -> Vec<(Cubic, Cubic
     ret
 }
 
-/// A real polygon morph between two Material shapes.
 #[derive(Clone, Debug)]
 pub struct Morph {
-    /// Source shape for the transition.
+
     pub from: MaterialShape,
-    /// Target shape for the transition.
+
     pub to: MaterialShape,
     matched: Vec<(Cubic, Cubic)>,
 }
 
 impl Morph {
-    /// Builds matched cubic curves between the source and target shapes.
+
     pub fn new(from: MaterialShape, to: MaterialShape) -> Self {
         let start = from.polygon();
         let end = to.polygon();
@@ -450,7 +441,6 @@ impl Morph {
         Self { from, to, matched }
     }
 
-    /// Returns interpolated cubic curves at the supplied progress.
     pub fn cubics(&self, progress: f32) -> Vec<Cubic> {
         let mut result = Vec::new();
         let mut first_cubic: Option<Cubic> = None;
@@ -484,53 +474,44 @@ impl Morph {
         result
     }
 
-    /// Samples the morphed outline at `progress` (`0` = from, `1` = to;
-    /// values slightly outside `[0,1]` extrapolate). `progress` is not
-    /// clamped, matching AndroidX `Morph.asCubics`.
     pub fn outline(&self, progress: f32) -> ShapeGeometry {
         ShapeGeometry::new(self.cubics(progress), [0.5, 0.5])
     }
 
-    /// Builds the morphed geometry at the supplied progress.
     pub fn sample(&self, progress: f32) -> ShapeGeometry {
         self.outline(progress)
     }
 
-    /// Samples the morph and rotates the result by `start_angle` degrees.
     pub fn outline_rotated(&self, progress: f32, start_angle: f32) -> ShapeGeometry {
         self.outline(progress).rotated(start_angle)
     }
 
-    /// Returns the matched source and target curve pairs.
     pub fn matched_pairs(&self) -> &[(Cubic, Cubic)] {
         &self.matched
     }
 }
 
-/// Convenience pure helper: morph two shapes and return a flattened outline.
 pub fn morph_outline(a: MaterialShape, b: MaterialShape, progress: f32) -> Vec<[f32; 2]> {
     Morph::new(a, b).outline(progress).flatten(0.001)
 }
 
-/// Convenience pure helper: morph two shapes and tessellate the result.
 pub fn morph_triangles(a: MaterialShape, b: MaterialShape, progress: f32) -> Vec<[[f32; 2]; 3]> {
     let outline = Morph::new(a, b).outline(progress);
     tessellate_triangles(&outline, ShapeStyle::default())
 }
 
-/// Pure morph state used by UI code to map press/select transitions.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeMorphState {
-    /// Source shape for the transition.
+
     pub from: MaterialShape,
-    /// Target shape for the transition.
+
     pub to: MaterialShape,
-    /// Transition progress from `0.0` to `1.0`.
+
     pub progress: f32,
 }
 
 impl ShapeMorphState {
-    /// Creates a morph state between the two shapes.
+
     pub fn new(from: MaterialShape, to: MaterialShape) -> Self {
         Self {
             from,
@@ -539,17 +520,14 @@ impl ShapeMorphState {
         }
     }
 
-    /// Creates a morph state at the supplied progress.
     pub fn at(from: MaterialShape, to: MaterialShape, progress: f32) -> Self {
         Self { from, to, progress }
     }
 
-    /// Returns the outline at the current progress.
     pub fn outline(&self) -> ShapeGeometry {
         Morph::new(self.from, self.to).outline(self.progress)
     }
 
-    /// Returns sampled radii around the current outline.
     pub fn radii(&self) -> [f32; RADIAL_SAMPLES] {
         morph_radii(self.from, self.to, self.progress)
     }

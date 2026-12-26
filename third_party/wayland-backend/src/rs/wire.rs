@@ -1,4 +1,4 @@
-//! Types and routines used to manipulate arguments from the wire format
+//! Types and routines used to manipulate arguments from the wire.
 
 use std::collections::VecDeque;
 use std::ffi::CStr;
@@ -8,12 +8,11 @@ use crate::protocol::{Argument, ArgumentType, Message};
 
 use smallvec::SmallVec;
 
-/// Error generated when trying to serialize a message into buffers
 #[derive(Debug)]
 pub enum MessageWriteError {
-    /// The buffer is too small to hold the message contents
+
     BufferTooSmall,
-    /// The message contains a FD that could not be dup-ed
+
     DupFdFailed(std::io::Error),
 }
 
@@ -36,14 +35,13 @@ impl std::fmt::Display for MessageWriteError {
     }
 }
 
-/// Error generated when trying to deserialize a message from buffers
 #[derive(Debug, Clone)]
 pub enum MessageParseError {
-    /// The message references a FD but the buffer FD is empty
+
     MissingFD,
-    /// More data is needed to deserialize the message
+
     MissingData,
-    /// The message is malformed and cannot be parsed
+
     Malformed,
 }
 
@@ -62,18 +60,13 @@ impl std::fmt::Display for MessageParseError {
     }
 }
 
-/// Serialize the contents of this message into provided buffers
-///
-/// Returns the number of elements written in each buffer
-///
-/// Any serialized Fd will be `dup()`-ed in the process
 pub fn write_to_buffers(
     msg: &Message<u32, RawFd>,
     payload: &mut [u8],
     fds: &mut Vec<OwnedFd>,
 ) -> Result<usize, MessageWriteError> {
     let orig_payload_len = payload.len();
-    // Helper function to write a u32 or a RawFd to its buffer
+
     fn write_buf(u: u32, payload: &mut [u8]) -> Result<&mut [u8], MessageWriteError> {
         if payload.len() >= 4 {
             let (head, tail) = payload.split_at_mut(4);
@@ -84,15 +77,13 @@ pub fn write_to_buffers(
         }
     }
 
-    // Helper function to write byte arrays in payload
     fn write_array_to_payload<'a>(
         array: &[u8],
         payload: &'a mut [u8],
     ) -> Result<&'a mut [u8], MessageWriteError> {
-        // size header
+
         let payload = write_buf(array.len() as u32, payload)?;
 
-        // Handle padding
         let len = next_multiple_of(array.len(), 4);
 
         if payload.len() < len {
@@ -111,7 +102,6 @@ pub fn write_to_buffers(
 
     let (header, mut payload) = payload.split_at_mut(2 * 4);
 
-    // write the contents in the buffer
     for arg in &msg.args {
         payload = match *arg {
             Argument::Int(i) => write_buf(i as u32, payload)?,
@@ -139,20 +129,13 @@ pub fn write_to_buffers(
     Ok(orig_payload_len - payload.len())
 }
 
-/// Attempts to parse a single wayland message with the given signature.
-///
-/// If the buffers contains several messages, only the first one will be parsed,
-/// and the unused tail of the buffers is returned. If a single message was present,
-/// the returned slices should thus be empty.
-///
-/// Errors if the message is malformed.
 #[allow(clippy::type_complexity)]
 pub fn parse_message<'a>(
     raw: &'a [u8],
     signature: &[ArgumentType],
     fds: &mut VecDeque<OwnedFd>,
 ) -> Result<(Message<u32, OwnedFd>, &'a [u8]), MessageParseError> {
-    // helper function to read arrays
+
     fn read_array_from_payload(
         array_len: usize,
         payload: &[u8],
@@ -191,7 +174,7 @@ pub fn parse_message<'a>(
         .iter()
         .map(|argtype| {
             if let ArgumentType::Fd = *argtype {
-                // don't consume input but fd
+
                 if let Some(front) = fds.pop_front() {
                     Ok(Argument::Fd(front))
                 } else {
@@ -239,7 +222,6 @@ pub fn parse_message<'a>(
     Ok((msg, rest))
 }
 
-// Stabalized in Rust 1.73
 fn next_multiple_of(lhs: usize, rhs: usize) -> usize {
     match lhs % rhs {
         0 => lhs,
@@ -272,9 +254,9 @@ mod tests {
                 Argument::Int(-25),
             ],
         };
-        // write the message to the buffers
+
         write_to_buffers(&msg, &mut bytes_buffer[..], &mut fd_buffer).unwrap();
-        // read them back
+
         let mut fd_buffer = VecDeque::from(fd_buffer);
         let (rebuilt, _) = parse_message(
             &bytes_buffer[..],

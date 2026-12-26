@@ -1,8 +1,4 @@
 //! Completion-driven ownership of asynchronous GPU work.
-//!
-//! One sleeping worker serves a renderer and all its outputs. A submitted fence
-//! wakes it in the driver; an idle compositor needs neither another redraw nor
-//! a periodic timer to release client buffers and upload storage.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -14,9 +10,6 @@ use smithay::reexports::calloop::ping::Ping;
 use super::frame::GpuCompletion;
 use super::memory::PendingUpload;
 
-/// A shared retirement slot, separate from the independent native sync file.
-/// Both the renderer and idle worker can retire it. An empty slot means GPU
-/// references have actually been dropped, not merely handed to another thread.
 #[derive(Debug)]
 pub(super) struct FrameCompletion {
     resources: Mutex<Result<Option<Arc<GpuCompletion>>, vk::Result>>,
@@ -54,8 +47,7 @@ impl FrameCompletion {
         let Some(frame) = resources.as_ref().map_err(|error| *error)? else {
             return Ok(true);
         };
-        // Ordinary rendering only queries the GPU and never waits for either
-        // the worker or a VkFence tail following native semaphore readiness.
+
         let result = match frame.status() {
             Ok(true) => frame.confirm_retirement(),
             Ok(false) if !wait => return Ok(false),
@@ -78,10 +70,7 @@ impl FrameCompletion {
         } else {
             Vec::new()
         };
-        // Keep this short CPU cleanup serialized with cache-sharing checks.
-        // GpuCompletion::drop reuses the confirmed result and cannot wait here.
-        // All Wayland owners are dropped outside this mutex to avoid reversing
-        // the main thread's surface-state/Wayland lock order.
+
         drop(std::mem::replace(&mut *resources, result.map(|_| None)));
         drop(resources);
         drop(clients);
@@ -93,8 +82,7 @@ impl FrameCompletion {
         let Some(frame) = resources.as_ref().map_err(|_| Interrupted)? else {
             return Ok(());
         };
-        // Preserve the original native renderer's explicit VkFence wait. A
-        // timeout remains retryable and does not commit the frame to retirement.
+
         frame.wait()?;
         let result = frame.confirm_retirement();
         Self::release(resources, result)
@@ -106,9 +94,7 @@ impl FrameCompletion {
         use std::os::fd::AsRawFd;
 
         if let Some(fd) = &self.fd {
-            // Only this independent fd is used outside the retirement lock.
-            // The render thread is free to recycle the original VkFence and
-            // command buffer while this worker is blocked or unscheduled.
+
             loop {
                 let mut poll = libc::pollfd {
                     fd: fd.as_raw_fd(),
@@ -127,10 +113,7 @@ impl FrameCompletion {
                 return Err(vk::Result::ERROR_UNKNOWN);
             }
         } else {
-            // Internal targets do not require SYNC_FD export. Retain an
-            // independent GPU owner while waiting outside the retirement lock,
-            // so ordinary renderer status queries remain nonblocking. A slow
-            // healthy frame must not permanently cache a two-second TIMEOUT.
+
             let frame = {
                 let resources = self.resources.lock().unwrap();
                 resources.as_ref().map_err(|error| *error)?.clone()
@@ -138,14 +121,12 @@ impl FrameCompletion {
             if let Some(frame) = frame {
                 let result = frame.wait_in_worker();
                 if result.is_err() {
-                    // Commit a real device failure through the established
-                    // safe-retention path, then propagate the driver's error.
+
                     let _ = self.retire(true);
                     return result;
                 }
                 drop(frame);
-                // The fence has now reached: this retirement can only contend
-                // with short CPU cleanup, never a pending GPU wait.
+
                 return self.retire(true).map(|_| ());
             }
         }
@@ -156,8 +137,6 @@ impl FrameCompletion {
 #[derive(Debug)]
 struct FrameFence(Arc<FrameCompletion>);
 
-/// Query our own completion without waiting or collapsing a device failure into
-/// an indefinitely pending generic Smithay fence.
 pub(crate) fn poll_native_sync(sync: &SyncPoint) -> Option<Result<bool, vk::Result>> {
     let fence = sync.get::<FrameFence>()?;
     let resources = match fence.0.resources.try_lock() {
@@ -233,8 +212,6 @@ struct Submission {
     _permit: CompletionPermit,
 }
 
-/// Reserve before recording/submitting GPU work. A permit covers queued work,
-/// the running worker and resource retirement, not just channel occupancy.
 #[derive(Debug)]
 pub(super) struct CompletionPermit(Arc<AtomicUsize>);
 
@@ -261,12 +238,7 @@ impl CompletionQueue {
         }
     }
     pub(super) fn new() -> std::io::Result<Self> {
-        // Bound completed-but-not-yet-destroyed work as well as pending GPU
-        // work. A busy teardown worker must not turn fast GPU submissions into
-        // an unbounded queue of client buffers and textures.
-        // Kit patch: channel bound raised 17 -> 72 to match the 64 completion
-        // permits; at 17 the try_send Full path (forget submission) was
-        // reachable under submission bursts. See PATCHES.md.
+
         let (sender, receiver) = mpsc::sync_channel::<Message>(72);
         let sender = Arc::new(sender);
         let wake = super::lifecycle::queue_waker(&sender, Message::Wake);
@@ -277,8 +249,7 @@ impl CompletionQueue {
                     wakeup,
                     _permit,
                 } = submission;
-                // The lifecycle join acknowledgement follows wait, GPU/lease
-                // retirement, permit release and thread-local destructors.
+
                 if let Err(error) = work.wait() {
                     warn!(?error, "Vulkan completion worker fence wait failed");
                 }
@@ -308,13 +279,11 @@ impl CompletionQueue {
         Ok(Self {
             sender,
             outstanding: Arc::new(AtomicUsize::new(0)),
-            // Kit patch: 64 outstanding completions (was 16) to match the
-            // raised in-flight frame cap. See PATCHES.md.
+
             capacity: 64,
         })
     }
 
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
     #[allow(deprecated)]
     pub(super) fn reserve(&self) -> Option<CompletionPermit> {
         if super::lifecycle::is_closing() {
@@ -373,10 +342,7 @@ impl CompletionQueue {
                 let Message::Work(submission) = submission else {
                     unreachable!()
                 };
-                // Reservations make Full unreachable in normal operation. On
-                // an exceptional worker failure, never run a GPU wait from an
-                // owner Drop. Completed resources can retire now; pending ones
-                // and their permits remain retained (at most capacity entries).
+
                 let completed = match &submission.work {
                     Work::Frame(frame) => frame.retire_completed().unwrap_or(false),
                     Work::Upload(upload) => upload.status().unwrap_or(false),
@@ -459,8 +425,7 @@ mod tests {
             .unwrap();
         let submitted = frame.finish_async_unexported(target).unwrap();
         submitted.wait().unwrap();
-        // Model the raw-fence worker being descheduled while holding its
-        // independent fence owner. Rendering may already retire this frame.
+
         let waiter = submitted.clone();
         let completion = FrameCompletion::new(submitted);
         assert!(completion.retire_completed().unwrap());
@@ -527,8 +492,7 @@ mod tests {
             weak.upgrade().is_none(),
             "cache reuse must not depend on the worker being scheduled"
         );
-        // The queued worker still exists after immediate render-thread cleanup.
-        // It must use its independent sync file, not the recycled VkFence.
+
         let Message::Work(submission) = receiver.recv().unwrap() else {
             panic!("paused queue received an unexpected control message")
         };
@@ -549,8 +513,7 @@ mod tests {
             .handle()
             .insert_source(source, |(), &mut (), count| *count += 1)
             .unwrap();
-        // Keep a real receiver alive without a worker to deterministically fill
-        // the bounded channel; submissions still use actual Vulkan GPU fences.
+
         let (sender, receiver) = mpsc::sync_channel(1);
         let queue = CompletionQueue::paused(sender, 1);
         let make = || {

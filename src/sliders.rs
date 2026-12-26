@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Higher-level slider presentations: value-bubble number sliders and the
-//! Lucid/Material lying and standing sliders with inset icons and grow
-//! animations.
+//! Higher-level slider presentations: value-bubble number sliders.
 
 use crate::render::{
     icon_vcenter, slider::Slider, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor,
@@ -19,37 +17,34 @@ fn lerp_rgba(a: Rgba, b: Rgba, t: f32) -> Rgba {
     ]
 }
 
-/// Settings/number slider with hover growth, drag handle thinning, step
-/// ticks and a floating value bubble.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NumberSliderSpec<'a> {
-    /// Slider bounds; the track is vertically centred inside it.
+
     pub bounds: Rect,
-    /// Current fraction `0..=1`.
+
     pub fraction: f32,
-    /// Hover/hot progress (may overshoot slightly, clamped by the painter).
+
     pub hot_t: f32,
-    /// Drag progress `0..=1` that thins the handle and fills the bubble.
+
     pub drag_t: f32,
-    /// Number of equal intervals for optional tick dots (`1..=10`).
+
     pub intervals: u32,
-    /// Value label shown in the floating bubble.
+
     pub label: &'a str,
-    /// Accent/active ink.
+
     pub accent: Rgba,
-    /// Inactive track base.
+
     pub inactive_base: Rgba,
-    /// Inactive track hot tint.
+
     pub inactive_hot: Rgba,
-    /// On-accent ink (tick dots left of the handle).
+
     pub on_accent: Rgba,
-    /// Idle bubble fill.
+
     pub bubble_idle: Rgba,
-    /// Idle bubble ink.
+
     pub bubble_idle_ink: Rgba,
 }
 
-/// Paints a settings/expressive value slider with bubble and ticks.
 pub fn paint_number_slider(scene: &mut Scene, spec: &NumberSliderSpec<'_>) {
     let bounds = spec.bounds;
     if bounds.w <= 0.0 || bounds.h <= 0.0 {
@@ -107,67 +102,65 @@ pub fn paint_number_slider(scene: &mut Scene, spec: &NumberSliderSpec<'_>) {
     );
 }
 
-/// Geometry and animated values for a Lucid lying or standing slider.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LucidSliderSpec<'a> {
-    /// Full row rect (used for drag-bubble placement).
+
     pub row: Rect,
-    /// Track rect.
+
     pub track: Rect,
-    /// Value fraction `0..=1`.
+
     pub fraction: f32,
-    /// Hover grow progress (`0..=1`).
+
     pub grow: f32,
-    /// Animated handle thickness in logical pixels (2..=12).
+
     pub handle_thickness: f32,
-    /// Active fill colour.
+
     pub active: Rgba,
-    /// Inactive track colour.
+
     pub inactive: Rgba,
-    /// Hover state-layer opacity on the inactive track.
+
     pub state_alpha: f32,
-    /// Optional inset glyph.
+
     pub glyph: Option<&'a str>,
-    /// Inset glyph box size.
+
     pub glyph_size: f32,
-    /// Ink when the glyph fits on the active fill.
+
     pub glyph_active_ink: Rgba,
-    /// Ink when the glyph steps onto the inactive track.
+
     pub glyph_idle_ink: Rgba,
-    /// Optional drag value bubble.
+
     pub bubble: Option<LucidBubble<'a>>,
-    /// Track outer corner radius before clamping to a pill.
+
     pub outer_radius: f32,
-    /// Track inner corner radius near the gap.
+
     pub inner_radius: f32,
-    /// Gap between the active and inactive track segments.
+
     pub gap: f32,
-    /// Resting track thickness (or width for a vertical slider).
+
     pub track_rest: f32,
-    /// Resting handle length (height horizontally, width vertically).
+
     pub handle_rest: f32,
-    /// Track thickness added at full hover grow.
+
     pub track_grow: f32,
-    /// Handle length added at full hover grow.
+
     pub handle_grow: f32,
-    /// Whether to draw the end stop dot on the inactive track.
+
     pub stop_dot: bool,
 }
 
-/// Drag bubble state for a Lucid slider.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LucidBubble<'a> {
-    /// Percentage/value label shown in the bubble.
+
     pub label: &'a str,
-    /// Bubble opacity `0..=1`.
+
     pub opacity: f32,
-    /// Bubble scale `~0.3..=1.4`.
+
     pub scale: f32,
-    /// Bubble fill.
+
     pub fill: Rgba,
-    /// Bubble ink.
+
     pub ink: Rgba,
-    /// Font size.
+
     pub font_size: f32,
 }
 
@@ -423,17 +416,14 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
     }
 }
 
-/// Paints a horizontal Lucid lying slider.
 pub fn paint_lucid_horizontal_slider(scene: &mut Scene, spec: &LucidSliderSpec<'_>) {
     paint_lyin_track(scene, spec, false);
 }
 
-/// Paints a vertical Lucid standing slider.
 pub fn paint_lucid_vertical_slider(scene: &mut Scene, spec: &LucidSliderSpec<'_>) {
     paint_lyin_track(scene, spec, true);
 }
 
-/// Convenience theme-derived Lucid slider colours.
 pub fn lucid_slider_colors(
     theme: &ThemePalette,
     muted: bool,

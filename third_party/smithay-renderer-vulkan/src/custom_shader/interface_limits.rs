@@ -1,6 +1,5 @@
-//! Check the exact descriptor layout and std140 allocation against this device
-//! before its first Vulkan object is created. Combined image samplers count
-//! against both sampler and sampled-image limits, and once as a stage resource.
+//! Check the exact descriptor layout and std140 allocation against.
+
 use ash::vk;
 
 pub(super) fn validate(
@@ -15,8 +14,7 @@ pub(super) fn validate(
     if uniform_bytes > limits.max_uniform_buffer_range as usize {
         return Err(format!("animation uniform buffer needs {uniform_bytes} bytes; device maxUniformBufferRange is {}", limits.max_uniform_buffer_range));
     }
-    // The animation pipeline has one UBO and one framebuffer color attachment;
-    // both count against the fragment-stage total resource limit.
+
     let resources = sampler_bindings
         .checked_add(2)
         .ok_or_else(|| "animation stage resource count overflow".to_owned())?;

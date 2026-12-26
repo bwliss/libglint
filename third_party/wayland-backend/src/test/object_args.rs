@@ -125,7 +125,6 @@ macro_rules! impl_client_objectdata {
 impl_client_objectdata!(client_rs);
 impl_client_objectdata!(client_sys);
 
-// create a global and create objects
 expand_test!(create_objects, {
     let (tx, rx) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut server = server_backend::Backend::new().unwrap();
@@ -135,10 +134,8 @@ expand_test!(create_objects, {
     let server_data = Arc::new(ServerData(AtomicBool::new(false)));
     let client_data = Arc::new(ClientData(AtomicBool::new(false)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -147,7 +144,7 @@ expand_test!(create_objects, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -166,7 +163,7 @@ expand_test!(create_objects, {
             Some((&interfaces::TEST_GLOBAL_INTERFACE, 3)),
         )
         .unwrap();
-    // create the two objects
+
     let secondary_id = client
         .send_request(
             message!(
@@ -189,7 +186,7 @@ expand_test!(create_objects, {
             None,
         )
         .unwrap();
-    // link them
+
     client
         .send_request(
             message!(
@@ -234,10 +231,8 @@ expand_test!(panic bad_interface, {
 
     let server_data = Arc::new(ServerData(AtomicBool::new(false)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data);
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -246,7 +241,7 @@ expand_test!(panic bad_interface, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1))
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -265,14 +260,14 @@ expand_test!(panic bad_interface, {
             Some((&interfaces::TEST_GLOBAL_INTERFACE, 3))
         )
         .unwrap();
-    // create the two objects
+
     let secondary_id = client
         .send_request(message!(test_global_id.clone(), 1, [Argument::NewId(client_backend::ObjectId::null())]), Some(Arc::new(DoNothingData)), None)
         .unwrap();
     let tertiary_id = client
         .send_request(message!(test_global_id.clone(), 2, [Argument::NewId(client_backend::ObjectId::null())]), Some(Arc::new(DoNothingData)), None)
         .unwrap();
-    // link them, argument order is wrong, should panic
+
     client
         .send_request(
             message!(
@@ -294,10 +289,8 @@ expand_test!(panic double_null, {
 
     let server_data = Arc::new(ServerData(AtomicBool::new(false)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data);
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -306,7 +299,7 @@ expand_test!(panic double_null, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1))
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -325,7 +318,7 @@ expand_test!(panic double_null, {
             Some((&interfaces::TEST_GLOBAL_INTERFACE, 3))
         )
         .unwrap();
-    // link two objects, first object cannot be null, should panic
+
     client
         .send_request(
             message!(
@@ -351,10 +344,8 @@ expand_test!(null_obj_followed_by_interface, {
 
     let server_data = Arc::new(ServerData(AtomicBool::new(false)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 3, server_data);
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -363,7 +354,7 @@ expand_test!(null_obj_followed_by_interface, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -382,7 +373,7 @@ expand_test!(null_obj_followed_by_interface, {
             Some((&interfaces::TEST_GLOBAL_INTERFACE, 3)),
         )
         .unwrap();
-    // create the an object
+
     let tertiary_id = client
         .send_request(
             message!(
@@ -395,7 +386,6 @@ expand_test!(null_obj_followed_by_interface, {
         )
         .unwrap();
 
-    // link it, first is null but the second is not, this should work fine
     client
         .send_request(
             message!(
@@ -420,10 +410,8 @@ expand_test!(new_id_null_and_non_null, {
 
     let server_data = Arc::new(ServerData(AtomicBool::new(false)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 5, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -432,7 +420,7 @@ expand_test!(new_id_null_and_non_null, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -451,7 +439,7 @@ expand_test!(new_id_null_and_non_null, {
             Some((&interfaces::TEST_GLOBAL_INTERFACE, 3)),
         )
         .unwrap();
-    // create the an object
+
     let tertiary_id = client
         .send_request(
             message!(
@@ -464,12 +452,11 @@ expand_test!(new_id_null_and_non_null, {
         )
         .unwrap();
 
-    // link it, first is null but the second is not, this should work fine
     let _quad_id = client
         .send_request(
             message!(
                 test_global_id,
-                6, // newid_and_allow_null
+                6,
                 [
                     Argument::NewId(client_backend::ObjectId::null()),
                     Argument::Object(client_backend::ObjectId::null()),

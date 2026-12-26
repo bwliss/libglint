@@ -1,5 +1,4 @@
-//! Genuine Vulkan command-buffer timings. Query ownership follows submitted GPU
-//! work; diagnostics never wait for a result or force another output redraw.
+//! Genuine Vulkan command-buffer timings.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -92,8 +91,6 @@ struct State {
     slots: Slots,
 }
 
-/// Completed numbers can outlive the query pool without retaining a device.
-/// Event-loop callbacks own this mailbox, never the GPU timing owner itself.
 #[derive(Default)]
 pub(super) struct TimingDelivery(Mutex<CompletedTimings>);
 
@@ -102,8 +99,6 @@ impl TimingDelivery {
         self.0.lock().unwrap().push(sample);
     }
 
-    /// Take a bounded batch under a try-lock, then release the lock before any
-    /// callback touches platform or diagnostic state. This does not allocate.
     pub(super) fn drain(&self, mut callback: impl FnMut(GpuTimingSample)) {
         let mut samples = [None; COMPLETED_CAPACITY];
         let Ok(mut completed) = self.0.try_lock() else {
@@ -188,8 +183,7 @@ impl GpuTimings {
 
 impl Drop for GpuTimings {
     fn drop(&mut self) {
-        // Every active lease retains this owner; failed GPU retirement retains
-        // its lease too. Reaching the last owner cannot leave in-flight queries.
+
         unsafe {
             self.ctx.device.destroy_query_pool(self.pool, None);
         }
@@ -204,7 +198,7 @@ pub(super) struct QueryLease {
 }
 
 impl QueryLease {
-    /// Called inside the frame command buffer before attachment transitions.
+
     pub(super) fn begin(&self, command: vk::CommandBuffer) {
         unsafe {
             self.timings.ctx.device.cmd_reset_query_pool(
@@ -222,7 +216,6 @@ impl QueryLease {
         }
     }
 
-    /// Called after all rendering, captures, HDR and ownership transitions.
     pub(super) fn end(&self, command: vk::CommandBuffer) {
         unsafe {
             self.timings.ctx.device.cmd_write_timestamp(
@@ -234,9 +227,6 @@ impl QueryLease {
         }
     }
 
-    /// The caller has confirmed this frame's actual VkFence completion. There
-    /// is no WAIT flag, even for a healthy device. Failed/unavailable queries
-    /// do not fabricate a timing from CPU submission or fence wait duration.
     pub(super) fn publish_completed(&self) {
         if self.published.swap(true, Ordering::AcqRel) {
             return;
@@ -369,7 +359,7 @@ mod tests {
         let mut observed = Vec::new();
         delivery.drain(|value| {
             observed.push(value);
-            // Publishing from a callback would deadlock if drain held the lock.
+
             delivery.push(GpuTimingSample {
                 tag: GpuTimingTag {
                     redraw_sequence: 4,

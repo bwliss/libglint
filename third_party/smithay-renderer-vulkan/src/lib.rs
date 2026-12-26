@@ -1,8 +1,4 @@
 //! Vulkan Rendering Backend architecture for Clarion.
-//!
-//! Inspired by Gamescope (Valve), wlroots (`wlr_vk_renderer`), and Smithay.
-//! This module provides the core types and traits required to integrate Vulkan rendering
-//! into Clarion's compositing pipeline without breaking existing GLES pipelines.
 
 #[macro_use]
 extern crate tracing;
@@ -47,7 +43,6 @@ pub use frame::VulkanFrame;
 pub use native::{NativeError, NativeFrame, NativeFramebuffer, NativeRenderer};
 pub use pipeline::{FormatPipelines, QuadPushConstants, VulkanPipelineManager};
 
-/// Bounded GPU wait so a hung device cannot freeze the compositor event loop.
 pub const FENCE_WAIT_TIMEOUT_NS: u64 = 2_000_000_000;
 
 #[cfg(test)]
@@ -61,15 +56,13 @@ pub(crate) fn owner_fence_wait_calls_for_test() -> u64 {
 }
 
 pub fn wait_for_fences(device: &ash::Device, fences: &[vk::Fence]) -> Result<(), vk::Result> {
-    // Cover asynchronous frame/upload backpressure and resource destruction as
-    // well as explicitly synchronous submissions, without timing either twice.
+
     let _latency = crate::utils::latency::Span::new(crate::utils::latency::Operation::VulkanFence);
     #[cfg(test)]
     FENCE_WAIT_CALLS.with(|calls| calls.set(calls.get() + 1));
     unsafe { device.wait_for_fences(fences, true, FENCE_WAIT_TIMEOUT_NS) }
 }
 
-/// Backend indicator for Vulkan rendering capabilities.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VulkanBackendInfo {
     pub api_version: (u32, u32, u32),
@@ -93,9 +86,6 @@ impl Default for VulkanBackendInfo {
     }
 }
 
-/// GPU objects for one imported or allocated image. Dropped when the last
-/// `VulkanTexture` clone is gone — nourish-style, so a cache can share imports
-/// across frames without per-frame create/destroy.
 struct TextureGpu {
     ctx: Arc<VulkanContext>,
     image: vk::Image,
@@ -129,9 +119,6 @@ impl Drop for TextureGpu {
 unsafe impl Send for TextureGpu {}
 unsafe impl Sync for TextureGpu {}
 
-/// Shared layout metadata. GPU submission and layout transitions remain ordered
-/// by the context command lock; atomic storage allows texture handles to travel
-/// between threads without exposing a non-thread-safe Cell.
 #[derive(Debug)]
 pub struct ImageLayoutState(std::sync::atomic::AtomicI32);
 impl ImageLayoutState {
@@ -147,7 +134,6 @@ impl ImageLayoutState {
     }
 }
 
-/// Representation of a Vulkan texture / image handle in Clarion.
 #[derive(Clone)]
 pub struct VulkanTexture {
     pub width: u32,
@@ -156,8 +142,7 @@ pub struct VulkanTexture {
     pub has_alpha: bool,
     y_inverted: bool,
     inner: Arc<TextureGpu>,
-    // An attachment lease belongs to this imported handle, not the shared VkImage
-    // or DMA-BUF cache. Captured clones preserve the exact old buffer generation.
+
     client_buffer: Option<smithay::backend::renderer::utils::Buffer>,
     pub(crate) color: crate::color::SurfaceColor,
 }
@@ -182,13 +167,11 @@ impl VulkanTexture {
         self.inner.image
     }
 
-    /// Whether sampling this texture needs its vertical coordinate flipped.
     #[must_use]
     pub fn is_y_inverted(&self) -> bool {
         self.y_inverted
     }
 
-    /// Debug accessors used by Kit's integration probes.
     #[must_use]
     pub fn debug_layout(&self) -> vk::ImageLayout {
         self.inner.current_layout.get()
@@ -204,13 +187,11 @@ impl VulkanTexture {
         self.inner.sampled_view == vk::ImageView::null()
     }
 
-    /// Whether the texture is an external import.
     #[must_use]
     pub fn debug_is_external(&self) -> bool {
         self.inner.external
     }
 
-    /// Image usage flags.
     #[must_use]
     pub fn debug_usage(&self) -> vk::ImageUsageFlags {
         self.inner.usage
@@ -269,7 +250,6 @@ impl smithay::backend::renderer::Texture for VulkanTexture {
     }
 }
 
-/// GBM exports new Dmabuf wrappers for the same allocation on each frame.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct TargetKey {
     planes: Vec<(u64, u64, u32, u32)>,
@@ -319,8 +299,6 @@ struct CachedTarget {
     last_commit: Option<smithay::backend::renderer::utils::CommitCounter>,
 }
 
-/// Driver-owned initialization only. This Send bundle contains no renderer caches,
-/// Wayland objects, or Rc values; recovery prepares it on its one bounded worker.
 pub(crate) struct PreparedVulkanDevice {
     pub ctx: Arc<VulkanContext>,
     pub pipeline_mgr: Arc<VulkanPipelineManager>,
@@ -337,7 +315,6 @@ impl PreparedVulkanDevice {
     }
 }
 
-/// Core Vulkan renderer instance for Clarion.
 pub struct VulkanRenderer {
     pub info: VulkanBackendInfo,
     pub ctx: Option<Arc<VulkanContext>>,
@@ -345,7 +322,7 @@ pub struct VulkanRenderer {
     pub pipeline_mgr: Option<Arc<VulkanPipelineManager>>,
     texture_cache: Rc<RefCell<HashMap<WeakDmabuf, dmabuf::CachedDmabufTexture>>>,
     target_cache: HashMap<TargetKey, CachedTarget>,
-    // Textures retain their context; the context must never own this pool.
+
     scratch_textures: Arc<std::sync::Mutex<frame::ScratchPool>>,
 }
 
@@ -370,14 +347,11 @@ impl VulkanRenderer {
         self.init_with_context(ctx)
     }
 
-    /// Initialize the renderer on a preselected Vulkan device, for example a
-    /// WSI device whose graphics queue can present to the host window.
     pub fn init_with_context(&mut self, ctx: Arc<VulkanContext>) -> Result<(), VulkanInitError> {
         self.init_prepared_device(PreparedVulkanDevice::from_context(ctx)?);
         Ok(())
     }
 
-    /// Owner-only cache construction after all driver initialization has finished.
     pub(crate) fn init_prepared_device(&mut self, device: PreparedVulkanDevice) {
         let PreparedVulkanDevice { ctx, pipeline_mgr } = device;
         self.target_cache.clear();
@@ -412,7 +386,6 @@ impl VulkanRenderer {
         }
     }
 
-    /// Negotiate the same explicit format/modifier with EGL, GBM, KMS and Vulkan.
     pub fn supports_target_format(&self, format: smithay::backend::allocator::Format) -> bool {
         self.supports_dmabuf_usage(
             format,
@@ -428,11 +401,7 @@ impl VulkanRenderer {
         let Some(ctx) = &self.ctx else {
             return false;
         };
-        // Explicit DMA-BUF images use all four Linux interop extensions and
-        // foreign queue-family ownership transfers.  Keep the Vulkan renderer
-        // usable for SHM/optimal-tiling paths when a driver lacks one of them;
-        // those paths simply advertise no DMA-BUF formats and the compositor
-        // selects its GLES/KMS fallback where necessary.
+
         if !ctx.supports_dmabuf_import {
             return false;
         }
@@ -480,7 +449,6 @@ impl VulkanRenderer {
                 .contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
     }
 
-    /// Import a DMA-BUF specifically configured as a color attachment (render target).
     pub fn import_dmabuf_as_target(
         &self,
         dmabuf: &Dmabuf,
@@ -495,7 +463,6 @@ impl VulkanRenderer {
         }
     }
 
-    /// Create a hardware 3D LUT texture (`VkImageType::TYPE_3D`) from a `.cube` definition.
     pub fn create_3d_lut_from_cube(&self, cube_str: &str) -> Result<VulkanLut3D, VulkanLutError> {
         let ctx = self
             .ctx
@@ -504,7 +471,6 @@ impl VulkanRenderer {
         VulkanLut3D::from_cube_str(ctx.clone(), cube_str)
     }
 
-    /// Create an identity hardware 3D LUT texture (`VkImageType::TYPE_3D`) of given dimension.
     pub fn create_identity_3d_lut(&self, size: u32) -> Result<VulkanLut3D, VulkanLutError> {
         let ctx = self
             .ctx
@@ -523,17 +489,13 @@ impl VulkanRenderer {
     fn cache_target(&mut self, target: &Dmabuf) -> Result<TargetKey, VulkanImportError> {
         self.prune_caches();
         let key = TargetKey::new(target)?;
-        // Swapchain Slot::export retains the original Dmabuf until that slot
-        // dies. Imported VkImages must follow that lifetime: an LRU eviction
-        // would discard the exact FP16 scene described by a live buffer age.
+
         self.target_cache.retain(|old, entry| {
             entry.dmabuf_owners.retain(|owner| !owner.is_gone());
             old == &key || !entry.dmabuf_owners.is_empty()
         });
         if let Some(entry) = self.target_cache.get_mut(&key) {
-            // A producer may re-export one live allocation into a fresh wrapper.
-            // Our imported Vulkan memory keeps that allocation and inode alive;
-            // refresh its weak wrapper without losing the scene/damage history.
+
             let owner = target.weak();
             if !entry.dmabuf_owners.contains(&owner) {
                 entry.dmabuf_owners.push(owner);
@@ -571,10 +533,6 @@ impl VulkanRenderer {
         Ok(key)
     }
 
-    /// Import or retrieve an existing cached target texture for the given DMA-BUF.
-    ///
-    /// The imported Vulkan texture is configured with `COLOR_ATTACHMENT` usage and
-    /// appropriate DRM format modifiers for direct KMS hardware scanout or composition.
     pub fn get_or_import_target_texture(
         &mut self,
         target: &Dmabuf,
@@ -583,9 +541,6 @@ impl VulkanRenderer {
         Ok(self.target_cache[&key].texture.clone())
     }
 
-    /// Render to externally owned raw image handles. The caller must keep the
-    /// image and view alive until the GPU completes, including after a fence
-    /// timeout: an error does not cancel an already submitted command buffer.
     #[allow(clippy::too_many_arguments)]
     pub fn render_frame<'frame>(
         &self,
@@ -632,8 +587,6 @@ impl VulkanRenderer {
         )
     }
 
-    /// Execute a Vulkan rendering pass directly into a target DMA-BUF (such as the DRM scanout
-    /// framebuffer).
     pub fn render_to_target_dmabuf(
         &mut self,
         target_dmabuf: &Dmabuf,
@@ -679,7 +632,6 @@ impl VulkanRenderer {
         Ok(())
     }
 
-    /// Compatibility entry point for producers whose work has already completed.
     pub fn composite_dmabuf(
         &mut self,
         target: &Dmabuf,
@@ -692,8 +644,6 @@ impl VulkanRenderer {
         .map(|_| ())
     }
 
-    /// Nourish-style damage-aware composition and GPU producer-fence acquisition.
-    /// Damage must describe the untransformed framebuffer. Pass None for full damage.
     pub fn composite_dmabuf_after(
         &mut self,
         target: &Dmabuf,
@@ -718,14 +668,7 @@ impl VulkanRenderer {
         } else if let Some(dirty) = dirty {
             match damage::bounding_rect(&dirty, texture.width, texture.height) {
                 Some(region) => region,
-                // Degenerate damage (present, but clamps to nothing
-                // after the bounds intersection — viewporter crops,
-                // CSD buffer deltas) must not be dropped: the commit
-                // below would advance the damage base past it and the
-                // skipped texels would stay stale forever — a black
-                // or ghosted region no later frame repairs. Composite
-                // the full texture instead; this path is rare and one
-                // full blit beats a permanently wrong window.
+
                 None => full,
             }
         } else {
@@ -781,7 +724,7 @@ impl VulkanRenderer {
             if region == full { None } else { Some(region) },
         )?;
         frame.finish_and_wait()?;
-        // Commit only after success, so retries never skip a failed frame's damage.
+
         cached.last_commit = damage.map(|d| d.current_commit());
         Ok(CompositionStats {
             damaged_pixels: u64::from(region.extent.width) * u64::from(region.extent.height),
@@ -789,8 +732,6 @@ impl VulkanRenderer {
         })
     }
 
-    /// Create a 1x1 solid color texture on host-visible memory (for pure color quads, overlays, and
-    /// fallback textures).
     pub fn create_solid_texture(&self, color: [u8; 4]) -> Result<VulkanTexture, vk::Result> {
         let ctx = self
             .ctx
@@ -800,7 +741,6 @@ impl VulkanRenderer {
     }
 }
 
-/// Own partially initialized image objects so every error path releases them.
 impl TextureGpu {
     fn create_views(
         &mut self,
@@ -821,8 +761,7 @@ impl TextureGpu {
             .subresource_range(frame::color_range());
         self.image_view = unsafe { self.ctx.device.create_image_view(&base, None) }?;
         if !has_alpha && attachment && usage.contains(vk::ImageUsageFlags::SAMPLED) {
-            // Color attachments require identity component mapping. Sampling the
-            // same opaque storage needs alpha-one regardless of stored alpha bits.
+
             components.a = vk::ComponentSwizzle::ONE;
             let mut sampled_usage =
                 vk::ImageViewUsageCreateInfo::default().usage(vk::ImageUsageFlags::SAMPLED);
@@ -1107,7 +1046,7 @@ mod tests {
         );
         let border_pc = pipeline::BorderPushConstants::default();
         assert_eq!(border_pc.border_width, 4.0);
-        assert_eq!(border_pc.colorspace, 3.0); // OKLCh
+        assert_eq!(border_pc.colorspace, 3.0);
 
         assert_eq!(std::mem::size_of::<pipeline::ParticlePushConstants>(), 64);
         assert_eq!(std::mem::size_of::<pipeline::ShadowPushConstants>(), 176);
@@ -1133,7 +1072,6 @@ mod tests {
         };
         let ctx = renderer.ctx.clone().unwrap();
 
-        // Create a 256x256 test render target
         let img_info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(vk::Format::B8G8R8A8_UNORM)
@@ -1187,7 +1125,6 @@ mod tests {
             });
         let image_view = unsafe { ctx.device.create_image_view(&view_info, None).unwrap() };
 
-        // Begin frame
         let mut frame = renderer
             .render_frame(
                 image,
@@ -1200,7 +1137,6 @@ mod tests {
             )
             .unwrap();
 
-        // Draw border
         assert_eq!(
             std::mem::offset_of!(pipeline::BorderPushConstants, geo_bounds),
             176
@@ -1210,10 +1146,8 @@ mod tests {
             .draw_border(10.0, 10.0, 236.0, 236.0, border_pc)
             .unwrap();
 
-        // Finish and wait for GPU execution
         frame.finish_and_wait().unwrap();
 
-        // Clean up test image
         unsafe {
             ctx.device.destroy_image_view(image_view, None);
             ctx.device.destroy_image(image, None);
@@ -1228,7 +1162,6 @@ mod tests {
         };
         let ctx = renderer.ctx.clone().unwrap();
 
-        // Create a 256x256 test 10-bit render target (AB30 equivalent)
         let img_info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_2D)
             .format(vk::Format::A2B10G10R10_UNORM_PACK32)
@@ -1282,7 +1215,6 @@ mod tests {
             });
         let image_view = unsafe { ctx.device.create_image_view(&view_info, None).unwrap() };
 
-        // Begin frame with 10-bit format
         let mut frame = renderer
             .render_frame(
                 image,
@@ -1295,7 +1227,6 @@ mod tests {
             )
             .unwrap();
 
-        // Draw border
         assert_eq!(
             std::mem::offset_of!(pipeline::BorderPushConstants, geo_bounds),
             176
@@ -1305,10 +1236,8 @@ mod tests {
             .draw_border(10.0, 10.0, 236.0, 236.0, border_pc)
             .unwrap();
 
-        // Finish and wait for GPU execution
         frame.finish_and_wait().unwrap();
 
-        // Clean up test image
         unsafe {
             ctx.device.destroy_image_view(image_view, None);
             ctx.device.destroy_image(image, None);
@@ -1323,7 +1252,6 @@ mod tests {
         };
         let ctx = renderer.ctx.clone().unwrap();
 
-        // Generate an identity 3D LUT (17x17x17)
         let lut = color::lut3d::Lut3D::identity(17);
         let vk_lut =
             color::lut3d::VulkanLut3D::new(ctx, &lut).expect("failed to upload 3D LUT to GPU");

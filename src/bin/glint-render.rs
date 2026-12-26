@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Headless snapshot/event tool for Glint surfaces.
-//!
-//! Renders a polished Material 3 Expressive showcase to PNG after replaying a
-//! scripted sequence of pointer, keyboard and animation ticks. Layout is solved
-//! from explicit constraints and reflows/reflows sections across canvas sizes.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -113,7 +109,7 @@ impl DemoLayout {
                 glint::layout::responsive_columns(main_area, 0.57, min_left, min_right, gap);
             (cols, false)
         } else {
-            // Single-column reflow: hero card above controls card.
+
             let left_h = (main_h * 0.46).max(120.0);
             let right_h = (main_h - left_h - gap).max(120.0);
             let rows = column(main_area, &[left_h, right_h], gap);
@@ -130,7 +126,6 @@ impl DemoLayout {
         let left_inner = Insets::all(card_inset).inset(left_card);
         let right_inner = Insets::all(card_inset).inset(right_card);
 
-        // Left hero card: title block, expanding stage, icon footer.
         let title_lh = line_height(TypeRole::TitleLarge, type_scale);
         let subtitle_lh = line_height(TypeRole::BodyMedium, type_scale);
         let icon_size = (26.0 * sf).clamp(20.0, 32.0);
@@ -150,8 +145,6 @@ impl DemoLayout {
             (stage_bottom - stage_top).max(76.0 * sf),
         );
 
-        // Right controls card: intrinsic chip widths and flexible vertical
-        // distribution with a callout that drops out in compact layouts.
         let chip_h = (36.0 * sf).clamp(32.0, 44.0);
         let label_size = role_size(TypeRole::LabelLarge, type_scale);
         let chip_icon_size = label_size * 1.25;
@@ -234,7 +227,6 @@ impl DemoLayout {
         let chip_1 = chip_rows[0];
         let chip_2 = chip_rows[1];
 
-        // Bottom action/status bar: actions left, labelled icon tiles right.
         let bar_inset = Insets::symmetric(20.0 * sf, 12.0 * sf).inset(bottom_bar);
         let button_h = ((46.0 * sf).clamp(40.0, 52.0)).min(bar_inset.h);
         let button_y = bar_inset.y + (bar_inset.h - button_h) * 0.5;
@@ -356,7 +348,6 @@ impl Demo {
         let sf = type_scale / DEFAULT_TYPE_SCALE;
         let mut scene = Scene::new(widgets::rgba(theme.surface_dim, 1.0));
 
-        // Header.
         let title_size = 36.0 * type_scale;
         scene.text(
             layout.title.x,
@@ -388,7 +379,6 @@ impl Demo {
             type_scale,
         );
 
-        // Left hero card (Medium elevation) with a shape-morph stage.
         widgets::card_with_elevation(&mut scene, layout.left_card, theme, Elevation::Medium);
         let card_inset = if layout.compact { 18.0 * sf } else { 24.0 * sf };
         let left_inner = Insets::all(card_inset).inset(layout.left_card);
@@ -487,7 +477,6 @@ impl Demo {
             TextAnchor::Center,
         );
 
-        // Theme icon footer grouped in one row.
         let icon_size = (26.0 * sf).clamp(20.0, 32.0);
         let icon_center_y = layout.icon_row.cy();
         if let Some(asset) = self.icon_cache.load("folder", 64) {
@@ -521,7 +510,6 @@ impl Demo {
             FontFamily::Sans,
         );
 
-        // Right controls card (Low elevation).
         widgets::card_with_elevation(&mut scene, layout.right_card, theme, Elevation::Low);
         let right_inner = Insets::all(card_inset).inset(layout.right_card);
         scene.text(
@@ -534,7 +522,6 @@ impl Demo {
             FontFamily::Sans,
         );
 
-        // Switch row.
         scene.text(
             layout.switch_row.x,
             layout.switch_row.y,
@@ -569,7 +556,6 @@ impl Demo {
             widgets::rgba(outline, 0.42),
         );
 
-        // Expressive slider row with value readout.
         scene.text(
             layout.slider_label.x,
             layout.slider_label.y,
@@ -604,7 +590,6 @@ impl Demo {
             widgets::rgba(outline, 0.42),
         );
 
-        // Chips section.
         scene.text(
             layout.chips_label.x,
             layout.chips_label.y,
@@ -680,7 +665,6 @@ impl Demo {
             );
         }
 
-        // Bottom action/status bar (High elevation).
         widgets::card_with_elevation(&mut scene, layout.bottom_bar, theme, Elevation::High);
         widgets::button(
             &mut scene,

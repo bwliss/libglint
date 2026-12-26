@@ -1,8 +1,8 @@
-//! Adapted from Nourish's damaged composition pass: preserve untouched pixels.
+//! Adapted from Nourish's damaged composition pass: preserve.
+
 use ash::vk;
 use smithay::utils::{Buffer, Rectangle};
 
-/// Keep native frame coordinates in bounds before emitting Vulkan commands.
 pub(super) fn clip_rect(x: i32, y: i32, w: i32, h: i32, width: u32, height: u32) -> vk::Rect2D {
     let width = i64::from(width.min(i32::MAX as u32));
     let height = i64::from(height.min(i32::MAX as u32));
@@ -38,8 +38,6 @@ pub(super) fn intersection(a: vk::Rect2D, b: vk::Rect2D) -> vk::Rect2D {
     }
 }
 
-// One clipped bounding rectangle avoids overlapping alpha draws and bounds
-// command count even when a client submits thousands of tiny damage rectangles.
 pub(super) fn bounding_rect(
     rects: &[Rectangle<i32, Buffer>],
     width: u32,

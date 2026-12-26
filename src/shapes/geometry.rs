@@ -1,25 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Exact AndroidX cubic geometry: curves, features, rounded polygons and tessellation.
+//! Exact AndroidX cubic geometry: curves, features, rounded.
 
 use super::*;
 
-/// Corner rounding definition matching `androidx.graphics.shapes.CornerRounding`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CornerRounding {
-    /// Corner radius in logical pixels.
+
     pub radius: f32,
-    /// Antialiasing width around the edge.
+
     pub smoothing: f32,
 }
 
 impl CornerRounding {
-    /// Corner rounding with zero radius and smoothing.
+
     pub const UNROUNDED: Self = Self {
         radius: 0.0,
         smoothing: 0.0,
     };
 
-    /// Creates a new corner rounding.
     pub const fn new(radius: f32, smoothing: f32) -> Self {
         Self { radius, smoothing }
     }
@@ -31,21 +29,18 @@ impl Default for CornerRounding {
     }
 }
 
-/// A single cubic Bezier: `[anchor0.x, anchor0.y, control0.x, control0.y,
-/// control1.x, control1.y, anchor1.x, anchor1.y]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cubic {
-    /// Control points in drawing order.
+
     pub points: [f32; 8],
 }
 
 impl Cubic {
-    /// Creates a new cubic curve.
+
     pub const fn new(points: [f32; 8]) -> Self {
         Self { points }
     }
 
-    /// Builds the cubic curve from points.
     pub const fn from_points(
         anchor0: [f32; 2],
         control0: [f32; 2],
@@ -66,7 +61,6 @@ impl Cubic {
         }
     }
 
-    /// Builds a cubic representation of a straight line segment.
     pub fn straight_line(x0: f32, y0: f32, x1: f32, y1: f32) -> Self {
         Self::new([
             x0,
@@ -80,7 +74,6 @@ impl Cubic {
         ])
     }
 
-    /// Builds a cubic representation of a circular arc.
     pub fn circular_arc(center_x: f32, center_y: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> Self {
         let p0d = direction(x0 - center_x, y0 - center_y);
         let p1d = direction(x1 - center_x, y1 - center_y);
@@ -108,31 +101,31 @@ impl Cubic {
     }
 
     #[inline]
-    /// Returns the starting anchor point.
+
     pub fn anchor0(&self) -> [f32; 2] {
         [self.points[0], self.points[1]]
     }
 
     #[inline]
-    /// Returns the first control point.
+
     pub fn control0(&self) -> [f32; 2] {
         [self.points[2], self.points[3]]
     }
 
     #[inline]
-    /// Returns the second control point.
+
     pub fn control1(&self) -> [f32; 2] {
         [self.points[4], self.points[5]]
     }
 
     #[inline]
-    /// Returns the ending anchor point.
+
     pub fn anchor1(&self) -> [f32; 2] {
         [self.points[6], self.points[7]]
     }
 
     #[inline]
-    /// Returns the point at the supplied curve progress.
+
     pub fn point_on_curve(&self, t: f32) -> [f32; 2] {
         let u = 1.0 - t;
         let p = &self.points;
@@ -149,13 +142,12 @@ impl Cubic {
     }
 
     #[inline]
-    /// Returns whether the curve endpoints coincide.
+
     pub fn zero_length(&self) -> bool {
         (self.points[0] - self.points[6]).abs() < DISTANCE_EPSILON
             && (self.points[1] - self.points[7]).abs() < DISTANCE_EPSILON
     }
 
-    /// Splits the curve at progress `t`.
     pub fn split(&self, t: f32) -> (Self, Self) {
         let u = 1.0 - t;
         let p = self.point_on_curve(t);
@@ -184,7 +176,6 @@ impl Cubic {
         (left, right)
     }
 
-    /// Returns the curve with its endpoints reversed.
     pub fn reversed(&self) -> Self {
         Self::from_points(
             self.anchor1(),
@@ -194,7 +185,6 @@ impl Cubic {
         )
     }
 
-    /// Returns the curve after transforming each control point.
     pub fn transformed(&self, f: &dyn Fn([f32; 2]) -> [f32; 2]) -> Self {
         let mut points = [0.0f32; 8];
         for i in 0..4 {
@@ -205,7 +195,6 @@ impl Cubic {
         Self::new(points)
     }
 
-    /// Axis-aligned bounds `[left, top, right, bottom]`.
     pub fn calculate_bounds(&self, approximate: bool) -> [f32; 4] {
         if self.zero_length() {
             let p = self.anchor0();
@@ -261,37 +250,34 @@ impl Cubic {
     }
 }
 
-/// A feature groups cubics into an edge or a (convex/concave) corner.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Feature {
-    /// A straight boundary described by cubic Bézier segments.
+
     Edge {
-        /// Curves that form the edge.
+
         cubics: Vec<Cubic>,
     },
-    /// A boundary turn described by cubic Bézier segments.
+
     Corner {
-        /// Curves that form the corner.
+
         cubics: Vec<Cubic>,
-        /// Whether the corner bulges outward from the shape.
+
         convex: bool,
     },
 }
 
 impl Feature {
-    /// Returns the cubic segments that form this feature.
+
     pub fn cubics(&self) -> &[Cubic] {
         match self {
             Feature::Edge { cubics } | Feature::Corner { cubics, .. } => cubics,
         }
     }
 
-    /// Returns whether this feature is a corner.
     pub fn is_corner(&self) -> bool {
         matches!(self, Feature::Corner { .. })
     }
 
-    /// Returns corner convexity, or `None` for an edge.
     pub fn is_convex(&self) -> Option<bool> {
         match self {
             Feature::Corner { convex, .. } => Some(*convex),
@@ -566,19 +552,18 @@ fn build_cubics(features: &[Feature], center: [f32; 2]) -> Vec<Cubic> {
     result
 }
 
-/// A rounded polygon in the AndroidX `androidx.graphics.shapes` model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoundedPolygon {
-    /// Edges and corners that form the outline.
+
     pub features: Vec<Feature>,
-    /// Center point in logical coordinates.
+
     pub center: [f32; 2],
-    /// Cubic segments that form the polygon outline.
+
     pub cubics: Vec<Cubic>,
 }
 
 impl RoundedPolygon {
-    /// Builds a rounded polygon from edge and corner features.
+
     pub fn from_features(features: Vec<Feature>, center: Option<[f32; 2]>) -> Self {
         let center = center.unwrap_or_else(|| {
             let mut anchors = Vec::new();
@@ -597,7 +582,6 @@ impl RoundedPolygon {
         }
     }
 
-    /// AndroidX vertex constructor with per-vertex rounding (and optional center).
     pub fn from_vertices(
         vertices: &[[f32; 2]],
         per_vertex_rounding: &[CornerRounding],
@@ -673,7 +657,6 @@ impl RoundedPolygon {
         Self::from_features(features, center)
     }
 
-    /// Builds a regular rounded polygon with the requested vertex count.
     pub fn from_num_vertices(
         num_vertices: usize,
         radius: f32,
@@ -694,7 +677,6 @@ impl RoundedPolygon {
         Self::from_vertices(&vertices, &rounding, Some(center))
     }
 
-    /// AndroidX `circle()` primitive.
     pub fn circle(num_vertices: usize, radius: f32, center: [f32; 2]) -> Self {
         assert!(
             num_vertices >= 3,
@@ -711,7 +693,6 @@ impl RoundedPolygon {
         )
     }
 
-    /// AndroidX `rectangle()` primitive.
     pub fn rectangle(
         width: f32,
         height: f32,
@@ -731,7 +712,6 @@ impl RoundedPolygon {
         Self::from_vertices(&vertices, &rounding, Some(center))
     }
 
-    /// AndroidX `star()` primitive.
     pub fn star(
         num_vertices_per_radius: usize,
         radius: f32,
@@ -776,7 +756,6 @@ impl RoundedPolygon {
         Self::from_vertices(&vertices, &rounding_list, Some(center))
     }
 
-    /// Returns the polygon after transforming its control points.
     pub fn transformed(&self, f: &dyn Fn([f32; 2]) -> [f32; 2]) -> Self {
         let features = self
             .features
@@ -787,7 +766,6 @@ impl RoundedPolygon {
         Self::from_features(features, Some(center))
     }
 
-    /// Returns polygon bounds, with an optional fast approximation.
     pub fn calculate_bounds(&self, approximate: bool) -> [f32; 4] {
         let mut min_x = f32::MAX;
         let mut min_y = f32::MAX;
@@ -803,7 +781,6 @@ impl RoundedPolygon {
         [min_x, min_y, max_x, max_y]
     }
 
-    /// Returns bounds that contain every curve point.
     pub fn calculate_max_bounds(&self) -> [f32; 4] {
         let mut max_dist_sq = 0.0f32;
         for cubic in &self.cubics {
@@ -824,11 +801,6 @@ impl RoundedPolygon {
         ]
     }
 
-    /// Moves and scales the polygon into `(0,0)..(1,1)`, centred if bounds are
-    /// not square. This is the AndroidX `normalized()` transform, fitted to
-    /// exact cubic bounds rather than control-point bounds so every shape's
-    /// actual outline fills the unit square and matches the Lucid/ShapeRadii
-    /// sampling convention (all 28 reference tables agree to 1e-4).
     pub fn normalized(&self) -> Self {
         let bounds = self.calculate_bounds(false);
         let width = bounds[2] - bounds[0];
@@ -839,7 +811,6 @@ impl RoundedPolygon {
         self.transformed(&|p| [(p[0] + offset_x) / side, (p[1] + offset_y) / side])
     }
 
-    /// Returns the polygon outline as shape geometry.
     pub fn outline(&self) -> ShapeGeometry {
         ShapeGeometry {
             cubics: self.cubics.clone(),
@@ -848,30 +819,16 @@ impl RoundedPolygon {
     }
 }
 
-// ---------------------------------------------------------------------------
-// ShapeGeometry / outline helpers
-// ---------------------------------------------------------------------------
-
-/// Normalized closed shape outline as cubic Beziers in the unit square.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapeGeometry {
-    /// Cubic segments that form the outline.
+
     pub cubics: Vec<Cubic>,
-    /// Center point in logical coordinates.
+
     pub center: [f32; 2],
 }
 
-/// Alias requested by the shape API (`sample -> ShapeOutline`).
 pub type ShapeOutline = ShapeGeometry;
 
-/// Normalized stroked-ring sector outline (unit square, centre 0.5,0.5)
-/// with **round caps** at both ends: the outline runs along the outer arc,
-/// wraps a semicircle of radius `thickness/2` around the end mid-point,
-/// returns along the inner arc and wraps the start cap. Angles follow the
-/// screen convention (radians, clockwise positive, `-π/2` is twelve
-/// o'clock). A sweep of a full turn or more yields a closed annulus with
-/// no caps. `steps` subdivides the arc; callers size it so chords stay
-/// ≲2px at the painted size.
 pub fn ring_arc_geometry(
     start_rad: f32,
     sweep_rad: f32,
@@ -900,8 +857,7 @@ pub fn ring_arc_geometry(
         for i in 0..=steps {
             points.push(pt(start_rad + sweep * i as f32 / steps as f32, outer_r));
         }
-        // End cap: outer -> inner around the end mid-point, bulging along
-        // the direction of travel.
+
         let dir = if sweep >= 0.0 { 1.0f32 } else { -1.0f32 };
         let cap_steps = 8usize;
         let (re, ce, se) = (end.cos(), end.sin(), end);
@@ -919,8 +875,7 @@ pub fn ring_arc_geometry(
         for i in (0..=steps).rev() {
             points.push(pt(start_rad + sweep * i as f32 / steps as f32, inner_r));
         }
-        // Start cap: inner -> outer around the start mid-point, bulging
-        // opposite the direction of travel.
+
         let rad_s = [start_rad.cos(), start_rad.sin()];
         let tan_s = [-rad_s[1] * dir, rad_s[0] * dir];
         let mid_s = pt(start_rad, mid_r);
@@ -944,12 +899,11 @@ pub fn ring_arc_geometry(
 }
 
 impl ShapeGeometry {
-    /// Builds shape geometry from cubic segments and a center point.
+
     pub fn new(cubics: Vec<Cubic>, center: [f32; 2]) -> Self {
         Self { cubics, center }
     }
 
-    /// Flattens the cubics into a closed polyline (no duplicated closing point).
     pub fn flatten(&self, tolerance: f32) -> Vec<[f32; 2]> {
         let tolerance = tolerance.max(1e-6);
         let mut out: Vec<[f32; 2]> = Vec::new();
@@ -973,7 +927,6 @@ impl ShapeGeometry {
         out
     }
 
-    /// Returns the geometry bounds as `[x, y, width, height]`.
     pub fn bounds(&self) -> [f32; 4] {
         let mut min_x = f32::MAX;
         let mut min_y = f32::MAX;
@@ -989,7 +942,6 @@ impl ShapeGeometry {
         [min_x, min_y, max_x, max_y]
     }
 
-    /// Affine map from normalized `(0..1)` coordinates into a target box.
     pub fn mapped(&self, x: f32, y: f32, w: f32, h: f32) -> Self {
         let f = |p: [f32; 2]| [x + p[0] * w, y + p[1] * h];
         Self {
@@ -998,8 +950,6 @@ impl ShapeGeometry {
         }
     }
 
-    /// Rotates the outline around its centroid by `degrees` (y-down, so
-    /// positive angles turn clockwise on screen, matching AndroidX Matrix).
     pub fn rotated(&self, degrees: f32) -> Self {
         if degrees == 0.0 {
             return self.clone();
@@ -1018,7 +968,6 @@ impl ShapeGeometry {
         }
     }
 
-    /// Even-odd containment test against a flattened outline.
     pub fn contains(&self, point: [f32; 2]) -> bool {
         let poly = self.flatten(0.001);
         if poly.len() < 3 {
@@ -1040,9 +989,6 @@ impl ShapeGeometry {
         inside
     }
 
-    /// Polar radii sampled around `(0.5, 0.5)` at `samples` evenly spaced
-    /// angles, normalized so the half-size equals 1 (Lucid/ShapeRadii
-    /// convention). The first sample is at angle 0 (+x, 3 o'clock).
     pub fn radial_profile(&self, samples: usize) -> Vec<f32> {
         let poly = self.flatten(2e-5);
         if poly.len() < 3 {
@@ -1102,8 +1048,6 @@ fn point_line_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     (ap[0] * ab[1] - ap[1] * ab[0]).abs() / len
 }
 
-/// Builds the closed Catmull-Rom cubic outline from 144 polar radii, matching
-/// Lucid's `Shapes.js` `svg()` formula (centered at 0.5,0.5, halved radius).
 pub fn radial_outline(radii: &[f32], rotation: f32) -> ShapeGeometry {
     let n = radii.len().max(1);
     let pts: Vec<[f32; 2]> = (0..n)
@@ -1128,7 +1072,6 @@ pub fn radial_outline(radii: &[f32], rotation: f32) -> ShapeGeometry {
     ShapeGeometry::new(cubics, [0.5, 0.5])
 }
 
-/// Polar points for `radii` in a `size x size` square, matching `Shapes.js`.
 pub fn radial_points(radii: &[f32], size: f32, rotation: f32) -> Vec<[f32; 2]> {
     let n = radii.len();
     let c = size / 2.0;
@@ -1144,14 +1087,9 @@ pub fn radial_points(radii: &[f32], size: f32, rotation: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Tessellation
-// ---------------------------------------------------------------------------
-
-/// Style controlling CPU tessellation of a shape outline.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeStyle {
-    /// Maximum flattening distance in the outline's coordinate space.
+
     pub tolerance: f32,
 }
 
@@ -1161,27 +1099,24 @@ impl Default for ShapeStyle {
     }
 }
 
-/// Indexed triangle mesh produced by lyon.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShapeMesh {
-    /// Vertex positions in drawing order.
+
     pub vertices: Vec<[f32; 2]>,
-    /// Triangle indices into `vertices`.
+
     pub indices: Vec<u32>,
 }
 
 impl ShapeMesh {
-    /// Returns whether the mesh has no vertices.
+
     pub fn is_empty(&self) -> bool {
         self.indices.is_empty()
     }
 
-    /// Returns the number of triangles in the mesh.
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3
     }
 
-    /// Returns the mesh as triangle vertex triples.
     pub fn triangles(&self) -> Vec<[[f32; 2]; 3]> {
         self.indices
             .chunks_exact(3)
@@ -1218,7 +1153,6 @@ fn build_path(outline: &ShapeGeometry) -> Option<Path> {
     Some(builder.build())
 }
 
-/// Tessellates a filled outline into triangles using lyon.
 pub fn tessellate(outline: &ShapeGeometry, style: ShapeStyle) -> ShapeMesh {
     let Some(path) = build_path(outline) else {
         return ShapeMesh::default();
@@ -1244,7 +1178,6 @@ pub fn tessellate(outline: &ShapeGeometry, style: ShapeStyle) -> ShapeMesh {
     }
 }
 
-/// Tessellates a centered stroke around the outline (used for shape borders).
 pub fn stroke_outline(outline: &ShapeGeometry, width: f32, style: ShapeStyle) -> ShapeMesh {
     if width <= 0.0 || !width.is_finite() {
         return ShapeMesh::default();
@@ -1274,7 +1207,6 @@ pub fn stroke_outline(outline: &ShapeGeometry, width: f32, style: ShapeStyle) ->
     }
 }
 
-/// Convenience: fill tessellation returning plain triangles.
 pub fn tessellate_triangles(outline: &ShapeGeometry, style: ShapeStyle) -> Vec<[[f32; 2]; 3]> {
     tessellate(outline, style).triangles()
 }

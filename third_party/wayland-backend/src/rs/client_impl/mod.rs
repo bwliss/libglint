@@ -1,4 +1,4 @@
-//! Client-side rust implementation of a Wayland protocol backend
+//! Client-side rust implementation of a Wayland protocol backend.
 
 use std::{
     fmt,
@@ -35,7 +35,6 @@ struct Data {
     serial: u32,
 }
 
-/// An ID representing a Wayland object
 #[derive(Clone)]
 pub struct InnerObjectId {
     serial: u32,
@@ -187,7 +186,6 @@ impl InnerBackend {
         })
     }
 
-    /// Flush all pending outgoing requests to the server
     pub fn flush(&self) -> Result<(), WaylandError> {
         let mut guard = self.state.lock_protocol();
         guard.no_last_error()?;
@@ -199,8 +197,7 @@ impl InnerBackend {
 
     pub fn poll_fd(&self) -> BorrowedFd<'_> {
         let raw_fd = self.state.lock_protocol().socket.as_raw_fd();
-        // This allows the lifetime of the BorrowedFd to be tied to &self rather than the lock guard,
-        // which is the real safety concern
+
         unsafe { BorrowedFd::borrow_raw(raw_fd) }
     }
 }
@@ -212,46 +209,32 @@ pub struct InnerReadEventsGuard {
 }
 
 impl InnerReadEventsGuard {
-    /// Create a new reading guard
-    ///
-    /// This call will not block, but event callbacks may be invoked in the process
-    /// of preparing the guard.
+
     pub fn try_new(backend: InnerBackend) -> Option<Self> {
         backend.state.lock_read().prepared_reads += 1;
         Some(Self { state: backend.state, done: false })
     }
 
-    /// Access the Wayland socket FD for polling
     pub fn connection_fd(&self) -> BorrowedFd<'_> {
         let raw_fd = self.state.lock_protocol().socket.as_raw_fd();
-        // This allows the lifetime of the BorrowedFd to be tied to &self rather than the lock guard,
-        // which is the real safety concern
+
         unsafe { BorrowedFd::borrow_raw(raw_fd) }
     }
 
-    /// Attempt to read events from the Wayland socket
-    ///
-    /// If multiple threads have a live reading guard, this method will block until all of them
-    /// are either dropped or have their `read()` method invoked, at which point on of the threads
-    /// will read events from the socket and invoke the callbacks for the received events. All
-    /// threads will then resume their execution.
-    ///
-    /// This returns the number of dispatched events, or `0` if an other thread handled the dispatching.
-    /// If no events are available to read from the socket, this returns a `WouldBlock` IO error.
     pub fn read(mut self) -> Result<usize, WaylandError> {
         let mut guard = self.state.lock_read();
         guard.prepared_reads -= 1;
         self.done = true;
         if guard.prepared_reads == 0 {
-            // We should be the one reading
+
             let ret = dispatch_events(self.state.clone());
-            // wake up other threads
+
             guard.read_serial = guard.read_serial.wrapping_add(1);
             guard.read_condvar.notify_all();
-            // forward the return value
+
             ret
         } else {
-            // We should wait for an other thread to read (or cancel)
+
             let serial = guard.read_serial;
             let condvar = guard.read_condvar.clone();
             let _guard =
@@ -268,7 +251,7 @@ impl Drop for InnerReadEventsGuard {
             let mut guard = self.state.lock_read();
             guard.prepared_reads -= 1;
             if guard.prepared_reads == 0 {
-                // Cancel the read
+
                 guard.read_serial = guard.read_serial.wrapping_add(1);
                 guard.read_condvar.notify_all();
             }
@@ -345,7 +328,6 @@ impl InnerBackend {
             );
         }
 
-        // Prepare the child object
         let child_spec = if message_desc
             .signature
             .iter()
@@ -418,7 +400,6 @@ impl InnerBackend {
             None
         };
 
-        // Prepare the message in a debug-compatible way
         let args = args.into_iter().map(|arg| {
             if let Argument::NewId(ObjectId { id: p }) = arg {
                 if p.id != 0 {
@@ -445,8 +426,6 @@ impl InnerBackend {
         }
         #[cfg(feature = "log")]
         crate::log_debug!("Sending {}.{} ({})", id, message_desc.name, debug::DisplaySlice(&args));
-
-        // Send the message
 
         let mut msg_args = SmallVec::with_capacity(args.len());
         let mut arg_interfaces = message_desc.arg_interfaces.iter();
@@ -483,7 +462,6 @@ impl InnerBackend {
             guard.last_error = Some(WaylandError::Io(err));
         }
 
-        // Handle destruction if relevant
         if message_desc.is_destructor {
             guard
                 .map
@@ -526,7 +504,6 @@ impl InnerBackend {
             .unwrap_or(Err(InvalidId))
     }
 
-    // Nothing to do here, we don't have an inner queue
     pub fn dispatch_inner_queue(&self) -> Result<usize, WaylandError> {
         Ok(0)
     }
@@ -589,7 +566,7 @@ impl ProtocolState {
         }
         match message.opcode {
             0 => {
-                // wl_display.error
+
                 if let [Argument::Object(obj), Argument::Uint(code), Argument::Str(Some(ref message))] =
                     message.args[..]
                 {
@@ -609,7 +586,7 @@ impl ProtocolState {
                 }
             }
             1 => {
-                // wl_display.delete_id
+
                 if let [Argument::Uint(id)] = message.args[..] {
                     let client_destroyed = self
                         .map
@@ -637,7 +614,7 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
     guard.no_last_error()?;
     let mut dispatched = 0;
     loop {
-        // Attempt to read a message
+
         let ProtocolState { ref mut socket, ref map, .. } = *guard;
         let message = match socket.read_one_message(|id, opcode| {
             map.find(id)
@@ -646,7 +623,7 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
         }) {
             Ok(msg) => msg,
             Err(MessageParseError::MissingData) | Err(MessageParseError::MissingFD) => {
-                // need to read more data
+
                 if let Err(e) = guard.socket.fill_incoming_buffers() {
                     if e.kind() != std::io::ErrorKind::WouldBlock {
                         return Err(guard.store_and_return_error(e));
@@ -659,7 +636,7 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
                 continue;
             }
             Err(MessageParseError::Malformed) => {
-                // malformed error, protocol error
+
                 let err = WaylandError::Protocol(ProtocolError {
                     code: 0,
                     object_id: 0,
@@ -670,12 +647,9 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
             }
         };
 
-        // We got a message, retrieve its associated object & details
-        // These lookups must succeed otherwise we would not have been able to parse this message
         let receiver = guard.map.find(message.sender_id).unwrap();
         let message_desc = receiver.interface.events.get(message.opcode as usize).unwrap();
 
-        // Short-circuit display-associated events
         if message.sender_id == 1 {
             guard.handle_display_event(message)?;
             continue;
@@ -683,7 +657,6 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
 
         let mut created_id = None;
 
-        // Convert the arguments and create the new object if applicable
         let mut args = SmallVec::with_capacity(message.args.len());
         let mut arg_interfaces = message_desc.arg_interfaces.iter();
         for arg in message.args.into_iter() {
@@ -696,7 +669,7 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
                 Argument::Fd(f) => Argument::Fd(f),
                 Argument::Object(o) => {
                     if o != 0 {
-                        // Lookup the object to make the appropriate Id
+
                         let obj = match guard.map.find(o) {
                             Some(o) => o,
                             None => {
@@ -729,7 +702,7 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
                     }
                 }
                 Argument::NewId(new_id) => {
-                    // An object should be created
+
                     let child_interface = match message_desc.child_interface {
                         Some(iface) => iface,
                         None => panic!("Received event {}@{}.{} which creates an object without specifying its interface, this is unsupported.", receiver.interface.name, message.sender_id, message_desc.name),
@@ -737,7 +710,6 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
 
                     let child_udata = Arc::new(UninitObjectData);
 
-                    // if this ID belonged to a now destroyed server object, we can replace it
                     if new_id >= SERVER_ID_LIMIT
                         && guard.map.with(new_id, |obj| obj.data.client_destroyed).unwrap_or(false)
                     {
@@ -759,7 +731,7 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
                     created_id = Some(child_id.clone());
 
                     if let Err(()) = guard.map.insert_at(new_id, child_obj) {
-                        // abort parsing, this is an unrecoverable error
+
                         let err = WaylandError::Protocol(ProtocolError {
                             code: 0,
                             object_id: 0,
@@ -787,19 +759,16 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
             );
         }
 
-        // If this event is send to an already destroyed object (by the client), swallow it
         if receiver.data.client_destroyed {
             continue;
         }
 
-        // Invoke the user callback
         let id = InnerObjectId {
             id: message.sender_id,
             serial: receiver.data.serial,
             interface: receiver.interface,
         };
 
-        // unlock the mutex while we invoke the user callback
         std::mem::drop(guard);
         #[cfg(feature = "log")]
         crate::log_debug!(
@@ -813,10 +782,9 @@ fn dispatch_events(state: Arc<ConnectionState>) -> Result<usize, WaylandError> {
             .user_data
             .clone()
             .event(&backend, Message { sender_id: ObjectId { id }, opcode: message.opcode, args });
-        // lock it again to resume dispatching
+
         guard = backend.backend.state.lock_protocol();
 
-        // If this event is a destructor, destroy the object
         if message_desc.is_destructor {
             guard
                 .map

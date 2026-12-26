@@ -1,5 +1,5 @@
-//! Bounded device-only preparation. GPU payloads discarded by an owner or closed receiver
-//! retire on this same fixed worker, with their slot retained until destruction completes.
+//! Bounded device-only preparation.
+
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, Weak};
 
@@ -38,7 +38,7 @@ impl<W, R> Shared<W, R> {
                 return false;
             };
             if !listener.wake_queued.swap(true, Ordering::AcqRel) {
-                // The endpoint holds at most two results and one coalesced capacity wake.
+
                 let _ = listener
                     .reply
                     .try_send(Event::CapacityAvailable(CapacityWake(listener.clone())));
@@ -81,7 +81,7 @@ pub(crate) struct Completion<W, R> {
     listener: Arc<Listener<W, R>>,
 }
 impl<W, R> Completion<W, R> {
-    /// Only a validated current owner may consume GPU resources into its active caches.
+
     pub fn consume(mut self) -> Result<R, String> {
         if super::super::lifecycle::is_closing() {
             return Err("GPU preparation is shutting down".into());
@@ -90,7 +90,7 @@ impl<W, R> Completion<W, R> {
         drop(self.slot.take());
         result
     }
-    /// Reuses the existing slot when a new format appeared during preparation.
+
     pub fn retry(mut self, transform: impl FnOnce(R) -> W) -> Result<(), String> {
         if super::super::lifecycle::is_closing() {
             return Err("GPU preparation is shutting down".into());
@@ -120,10 +120,7 @@ fn enqueue_retained<W, R>(shared: &Shared<W, R>, job: Job<W, R>) -> Result<(), S
     match shared.jobs.try_send(job) {
         Ok(()) => Ok(()),
         Err(error) => {
-            // A retained slot guarantees queue space: at most one other slot exists.
-            // If the fixed worker has failed, leak only these at-most-two retained jobs
-            // rather than run a last-context GPU idle wait on the owner. Their occupied
-            // slots stop all further preparation; no replacement worker is spawned.
+
             let (mpsc::TrySendError::Full(job) | mpsc::TrySendError::Disconnected(job)) = error;
             super::super::lifecycle::record_quarantine();
             std::mem::forget(job);
@@ -193,8 +190,7 @@ impl<W: Send + 'static, R: Send + 'static> Service<W, R> {
                             slot: Some(request.slot),
                             listener: listener.clone(),
                         };
-                        // Closed receivers drop Completion on this worker and enqueue bounded
-                        // retirement.
+
                         let _ = listener.reply.send(Event::Ready(completion));
                     }
                 }
@@ -223,7 +219,7 @@ impl<W: Send + 'static, R: Send + 'static> Service<W, R> {
     }
 }
 impl<W: Send + 'static, R: Send + 'static> Endpoint<W, R> {
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
+
     #[allow(deprecated)]
     pub fn request(
         &self,

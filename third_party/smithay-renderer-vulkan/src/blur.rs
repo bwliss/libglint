@@ -1,4 +1,5 @@
 //! Native dual-Kawase blur with reusable intermediate images.
+
 use std::sync::Arc;
 
 use smithay::backend::allocator::Fourcc;
@@ -12,15 +13,9 @@ use crate::render_helpers::blur::BlurOptions;
 
 const MAX_RETAINED_OUTPUTS: usize = 8;
 const MAX_RETAINED_OUTPUT_BYTES: u64 = 256 * 1024 * 1024;
-/// Whole intermediate chains kept for exact-size reuse. One NativeBlur serves
-/// every window/layer, and successive calls in a single present often carry
-/// different capture sizes; without spares each size change reallocated the
-/// full chain (and dropped the pooled outputs with it).
+
 const MAX_SPARE_CHAINS: usize = 12;
 
-/// Evict the oldest cache entries until the new allocation fits. Driver padding
-/// counts toward the byte budget; an oversized output remains usable but is not
-/// retained after it is replaced.
 fn output_pool_evictions(
     mut allocation_sizes: impl ExactSizeIterator<Item = u64> + Clone,
     incoming: u64,
@@ -45,24 +40,14 @@ fn output_pool_evictions(
 pub struct NativeBlur {
     context: Option<ContextId<VulkanTexture>>,
     downsample: bool,
-    // Full-resolution output, then successively smaller intermediate images.
+
     textures: Vec<VulkanTexture>,
-    // Replaced full-resolution outputs, including ones still owned by a frame
-    // or snapshot. Only a uniquely owned image is eligible for reuse. The
-    // current output and intermediate chain are separate from this cache.
+
     output_pool: Vec<VulkanTexture>,
-    // Chains stashed on a size change, keyed by (full size, downsample).
-    // Entries share this blur's context/format/color epoch; they are cleared
-    // whenever that epoch changes.
+
     spare_chains: Vec<(Size<i32, Buffer>, bool, Vec<VulkanTexture>)>,
 }
 
-/// Required target pixels for each down/up pass, in execution order.
-///
-/// Keep every texture and viewport at its original size: changing their size
-/// changes Kawase's sample phase, notably for odd dimensions. Only the scissor
-/// is reduced. Walking dependencies backwards includes every bilinear tap of
-/// every later pass; pixels outside these rectangles are never sampled.
 pub(crate) fn pass_regions(
     size: Size<i32, Buffer>,
     options: BlurOptions,
@@ -83,7 +68,7 @@ pub(crate) fn pass_regions(
     let Some(mut needed) = visible.intersection(Rectangle::from_size(size)) else {
         return regions;
     };
-    // Match the shader's f32 offset, then conservatively round outwards.
+
     let offset = f64::from(options.offset as f32);
     for step in (0..regions.len()).rev() {
         let up = step >= passes;
@@ -92,9 +77,7 @@ pub(crate) fn pass_regions(
         let input = sizes[source];
         let output = sizes[target];
         regions[step] = needed;
-        // Upsampling's outer taps reach offset source texels. Downsampling's
-        // taps use half an *output* texel. An extra two source texels cover
-        // bilinear neighbours and floating point interpolation/rounding.
+
         let ratio_x = f64::from(input.w) / f64::from(output.w);
         let ratio_y = f64::from(input.h) / f64::from(output.h);
         let radius_x = if up { offset } else { offset * 0.5 * ratio_x } + 2.;
@@ -138,11 +121,7 @@ impl NativeBlur {
         format: Fourcc,
         mut create: impl FnMut(Size<i32, Buffer>) -> Result<VulkanTexture, NativeError>,
     ) -> Result<(), NativeError> {
-        // Kit patch: a mere size change stashes the current chain for exact
-        // reuse instead of freeing it (and the output pool with it). Only a
-        // context, downsample, format or color-encoding change — which makes
-        // every retained image ineligible — clears the caches. Owners in
-        // submitted frames or snapshots remain alive independently either way.
+
         let epoch_reference = self
             .textures
             .first()
@@ -193,8 +172,7 @@ impl NativeBlur {
             }
         }
         self.textures.truncate(passes + 1);
-        // A completed older output can rotate back in while the most recent
-        // output is still sampled by the GPU or retained by another caller.
+
         if Arc::strong_count(&self.textures[0].inner) != 1 {
             let replacement = match self
                 .output_pool
@@ -218,8 +196,6 @@ impl NativeBlur {
             .collect()
     }
 
-    /// All passes remain on the renderer's queue. The returned completion can
-    /// be exported when consumers need to wait outside that queue.
     pub fn render(
         &mut self,
         renderer: &mut NativeRenderer,
@@ -301,9 +277,6 @@ impl NativeBlur {
         )
     }
 
-    /// Allocate before borrowing a frame, then enqueue after capturing its source.
-    /// The prepared job owns its images and can be consumed only once, preserving
-    /// previous outputs when the cache is prepared again.
     pub fn prepare_in_frame(
         &mut self,
         renderer: &mut NativeRenderer,
@@ -378,7 +351,6 @@ impl NativeBlur {
     }
 }
 
-/// A blur job prepared outside a frame, executed in its ordered command stream.
 pub struct PreparedBlur {
     source: VulkanTexture,
     textures: Vec<VulkanTexture>,
@@ -413,14 +385,12 @@ impl PreparedBlur {
         Ok(self.textures[0].clone())
     }
 
-    /// Produce only a known sampled area. The caller must not read other pixels
-    /// of the returned texture, which can contain previous-frame or undefined data.
     pub fn render_region(
         self,
         frame: &mut NativeFrame<'_>,
         visible: Rectangle<i32, Buffer>,
     ) -> Result<VulkanTexture, NativeError> {
-        // Preserve the original full-effect path, including its allocation cost.
+
         if visible == Rectangle::from_size(self.source.size()) {
             return self.render(frame);
         }
@@ -470,8 +440,7 @@ mod tests {
     #[test]
     fn output_pool_bounds_driver_padded_allocations_and_oversized_outputs() {
         let mib = 1024 * 1024;
-        // Three logical quarter-budget outputs fit; driver-padded allocations
-        // consume three eighths each, requiring one eviction for the third.
+
         let padded = MAX_RETAINED_OUTPUT_BYTES * 3 / 8;
         assert_eq!(
             output_pool_evictions([padded, padded].into_iter(), padded),
@@ -489,7 +458,7 @@ mod tests {
             output_pool_evictions([1].into_iter(), MAX_RETAINED_OUTPUT_BYTES + 1),
             None
         );
-        // Do not wrap an allocation ledger before applying the limit.
+
         assert_eq!(
             output_pool_evictions([u64::MAX, u64::MAX].into_iter(), 1),
             Some(2)
@@ -505,7 +474,7 @@ mod tests {
                 continue;
             };
             if evictions > 0 {
-                // Evict only as many oldest entries as necessary.
+
                 let fewer = &retained[evictions - 1..];
                 assert!(
                     fewer.len() + 1 > MAX_RETAINED_OUTPUTS

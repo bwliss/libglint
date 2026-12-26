@@ -1,4 +1,5 @@
-//! Vulkan device objects only. No renderer, Wayland, scene or compositor state crosses this cut.
+//! Vulkan device objects only.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -13,8 +14,6 @@ use crate::render_helpers::vulkan::VulkanPipelineManager;
 pub(crate) const YUV_PREPARATION_KIND: u8 = u8::MAX - 1;
 pub(crate) const OFFSCREEN_PREPARATION_KIND: u8 = u8::MAX - 3;
 
-// Ash Display contains prose; the owner needs the stable Vulkan enum identity
-// to distinguish transient allocation pressure from an invalid/lost device.
 fn offscreen_vk_error(error: vk::Result) -> String {
     format!("{error:?}")
 }
@@ -48,7 +47,7 @@ impl OffscreenBudget {
         budget.grow_to(estimate)?;
         Ok(budget)
     }
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
+
     #[allow(deprecated)]
     fn grow_to(&mut self, bytes: u64) -> Result<(), String> {
         let additional = bytes.saturating_sub(self.0);
@@ -172,8 +171,7 @@ fn prepare(work: Work, cancel: &AtomicBool) -> Result<Prepared, String> {
             formats,
         } => {
             let (formats, failed) = prepare_formats(formats, |format| {
-                // Cancellation stays cooperative between driver calls; an executing
-                // driver operation retains its one bounded worker slot until it returns.
+
                 if cancel.load(Ordering::Acquire) {
                     return Err(vk::Result::ERROR_UNKNOWN);
                 }
@@ -243,7 +241,7 @@ fn prepare(work: Work, cancel: &AtomicBool) -> Result<Prepared, String> {
                 key.alpha,
             )
             .map_err(offscreen_vk_error)?;
-            // Account for driver tiling/alignment padding before publication.
+
             budget.grow_to(texture.inner.allocation_size)?;
             check()?;
             (
@@ -285,7 +283,7 @@ pub(crate) fn thread_cpu() -> Option<std::time::Duration> {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: clock_gettime writes only this owned timespec.
+
     if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut value) } != 0
         || value.tv_sec < 0
         || !(0..1_000_000_000).contains(&value.tv_nsec)
@@ -306,11 +304,8 @@ pub(crate) fn endpoint() -> Result<(Endpoint, Channel<Event>), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Prepared attachment formats and individual format failures.
 type PreparedFormats<T> = (Vec<T>, Vec<(T, String)>);
 
-/// Failure of one attachment format does not discard successful sibling preparation.
-/// A lost device invalidates every format and must enter the existing recovery path.
 fn prepare_formats<T: Copy>(
     formats: Vec<T>,
     mut prepare: impl FnMut(T) -> Result<(), vk::Result>,

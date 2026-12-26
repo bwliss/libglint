@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Lightweight logical-pixel layout helpers for building Glint interfaces.
+//! Lightweight logical-pixel layout helpers for building Glint.
 
 use crate::render::Rect;
 
-/// Insets from the four edges of a box.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {
-    /// Top inset in logical pixels.
+
     pub top: f32,
-    /// Right inset in logical pixels.
+
     pub right: f32,
-    /// Bottom inset in logical pixels.
+
     pub bottom: f32,
-    /// Left inset in logical pixels.
+
     pub left: f32,
 }
 
 impl Insets {
-    /// Creates insets from each edge.
+
     pub const fn new(top: f32, right: f32, bottom: f32, left: f32) -> Self {
         Self {
             top,
@@ -26,7 +25,7 @@ impl Insets {
             left,
         }
     }
-    /// Uniform inset on all edges.
+
     pub const fn all(value: f32) -> Self {
         Self {
             top: value,
@@ -35,7 +34,7 @@ impl Insets {
             left: value,
         }
     }
-    /// Horizontal and vertical insets.
+
     pub const fn symmetric(horizontal: f32, vertical: f32) -> Self {
         Self {
             top: vertical,
@@ -44,7 +43,7 @@ impl Insets {
             left: horizontal,
         }
     }
-    /// Inset a rectangle, clamping to non-negative dimensions.
+
     pub fn inset(&self, rect: Rect) -> Rect {
         let w = (rect.w - self.left - self.right).max(0.0);
         let h = (rect.h - self.top - self.bottom).max(0.0);
@@ -52,21 +51,19 @@ impl Insets {
     }
 }
 
-/// Align a child size inside a parent rect on each axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Align {
     #[default]
-    /// Place the child at the leading edge.
+
     Start,
-    /// Center the child on the axis.
+
     Center,
-    /// Place the child at the trailing edge.
+
     End,
-    /// Expand the child to fill the available axis.
+
     Stretch,
 }
 
-/// Returns a child rect of `width` by `height` aligned within `area`.
 pub fn align_rect(area: Rect, width: f32, height: f32, horizontal: Align, vertical: Align) -> Rect {
     let x = match horizontal {
         Align::Start => area.x,
@@ -93,7 +90,6 @@ pub fn align_rect(area: Rect, width: f32, height: f32, horizontal: Align, vertic
     Rect::new(x, y, w, h)
 }
 
-/// Splits `area` into rows from top to bottom with fixed heights and gaps.
 pub fn column(area: Rect, heights: &[f32], gap: f32) -> Vec<Rect> {
     let mut out = Vec::with_capacity(heights.len());
     let mut y = area.y;
@@ -104,7 +100,6 @@ pub fn column(area: Rect, heights: &[f32], gap: f32) -> Vec<Rect> {
     out
 }
 
-/// Splits `area` into columns from left to right with fixed widths and gaps.
 pub fn row(area: Rect, widths: &[f32], gap: f32) -> Vec<Rect> {
     let mut out = Vec::with_capacity(widths.len());
     let mut x = area.x;
@@ -115,7 +110,6 @@ pub fn row(area: Rect, widths: &[f32], gap: f32) -> Vec<Rect> {
     out
 }
 
-/// Splits `area` into equal-width flex children with `gap` between them.
 pub fn flex_row(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
     if count == 0 {
         return Vec::new();
@@ -125,7 +119,6 @@ pub fn flex_row(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
     row(area, &vec![width; count], gap)
 }
 
-/// Splits `area` into equal-height flex children with `gap` between them.
 pub fn flex_column(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
     if count == 0 {
         return Vec::new();
@@ -135,7 +128,6 @@ pub fn flex_column(area: Rect, count: usize, gap: f32) -> Vec<Rect> {
     column(area, &vec![height; count], gap)
 }
 
-/// Splits `area` into a uniform grid of `columns` by `rows` cells.
 pub fn grid(area: Rect, columns: usize, rows: usize, gap: f32) -> Vec<Rect> {
     if columns == 0 || rows == 0 {
         return Vec::new();
@@ -156,37 +148,35 @@ pub fn grid(area: Rect, columns: usize, rows: usize, gap: f32) -> Vec<Rect> {
     out
 }
 
-/// A measured width/height pair in logical pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
-    /// Width in logical pixels.
+
     pub width: f32,
-    /// Height in logical pixels.
+
     pub height: f32,
 }
 
 impl Size {
-    /// Creates a logical size with the supplied width and height.
+
     pub const fn new(width: f32, height: f32) -> Self {
         Self { width, height }
     }
 }
 
-/// Min/max width and height constraints for intrinsic responsive layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Constraints {
-    /// Minimum width in logical pixels.
+
     pub min_width: f32,
-    /// Maximum width in logical pixels.
+
     pub max_width: f32,
-    /// Minimum height in logical pixels.
+
     pub min_height: f32,
-    /// Maximum height in logical pixels.
+
     pub max_height: f32,
 }
 
 impl Constraints {
-    /// Creates explicit bounds (values are sanitized/normalized).
+
     pub fn new(min_width: f32, max_width: f32, min_height: f32, max_height: f32) -> Self {
         let min_width = if min_width.is_finite() {
             min_width.max(0.0)
@@ -216,17 +206,14 @@ impl Constraints {
         }
     }
 
-    /// Tight constraints forcing exactly `width` by `height`.
     pub fn tight(width: f32, height: f32) -> Self {
         Self::new(width, width, height, height)
     }
 
-    /// Loose constraints allowing up to `max_width` by `max_height`.
     pub fn loose(max_width: f32, max_height: f32) -> Self {
         Self::new(0.0, max_width, 0.0, max_height)
     }
 
-    /// Clamps a desired size into these bounds.
     pub fn constrain(&self, size: Size) -> Size {
         Size::new(
             size.width.clamp(self.min_width, self.max_width),
@@ -234,15 +221,11 @@ impl Constraints {
         )
     }
 
-    /// Whether a single column layout can satisfy both minimum widths.
     pub fn fits_two_columns(&self, min_left: f32, min_right: f32, gap: f32) -> bool {
         self.max_width >= min_left + min_right + gap
     }
 }
 
-/// Approximate text width using the same conservative advance heuristic as
-/// layout estimates (0.56em per character). Useful for intrinsic chip/button
-/// sizing before shaping; exact shaping belongs to the renderer.
 pub fn estimate_text_width(text: &str, size: f32) -> f32 {
     let size = if size.is_finite() && size > 0.0 {
         size
@@ -252,25 +235,14 @@ pub fn estimate_text_width(text: &str, size: f32) -> f32 {
     text.chars().count() as f32 * size * 0.56
 }
 
-/// Vertical offset for a single line of text visually centred on `center_y`.
 pub fn centered_text_y(center_y: f32, size: f32) -> f32 {
     center_y - size * 1.32 * 0.5
 }
 
-/// Top-left y for a square Material Symbols icon box centred on `center_y`.
-///
-/// [`crate::render::FontFamily::Icons`] items use the em-box convention:
-/// `TextItem.y` is the top of the em box, and the bundled Material Symbols
-/// variable fonts centre their glyphs in the em (UPEM 960, ascender 1056 and
-/// descender -96, so the typographic midpoint is 480 = UPEM/2). Pass
-/// `center_y - size / 2` rather than the line-box top from
-/// [`centered_text_y`]; `size` must already include any UI/font scaling.
 pub fn centered_icon_y(center_y: f32, size: f32) -> f32 {
     center_y - size * 0.5
 }
 
-/// Splits `area` into two responsive columns when both minimum widths fit;
-/// otherwise returns a single full-width column. Returns `(columns, stacked)`.
 pub fn responsive_columns(
     area: Rect,
     left_fraction: f32,
@@ -299,9 +271,6 @@ pub fn responsive_columns(
     }
 }
 
-/// Distributes fixed-height children down `area`, spreading leftover space
-/// evenly between them (space-between) up to `max_gap`. When space is
-/// insufficient the gap compresses toward zero.
 pub fn space_between_column(area: Rect, heights: &[f32], max_gap: f32) -> Vec<Rect> {
     if heights.is_empty() {
         return Vec::new();
@@ -325,8 +294,6 @@ pub fn space_between_column(area: Rect, heights: &[f32], max_gap: f32) -> Vec<Re
     out
 }
 
-/// Wraps items of the given widths into rows within `area.w`, returning one
-/// rect per item. Items wider than the row are clamped to the row width.
 pub fn wrap_row(
     area: Rect,
     widths: &[f32],

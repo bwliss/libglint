@@ -1,4 +1,5 @@
-//! Bounded, image-scoped diagnostics for the native Stage hardware regression.
+//! Bounded, image-scoped diagnostics for the native Stage hardware.
+
 use super::VulkanTexture;
 use std::cell::Cell;
 

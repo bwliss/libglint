@@ -1,8 +1,4 @@
-//! Native Vulkan presentation for a nested host window (SDL3 or another raw-handle owner).
-//!
-//! Smithay's WinitGraphicsBackend always creates an EGL surface. This path
-//! instead copies the completed Vulkan composition target into a KHR swapchain
-//! on the same device and queue that rendered it.
+//! Native Vulkan presentation for a nested host window (SDL3 or.
 
 use std::sync::Arc;
 
@@ -18,11 +14,9 @@ struct Swapchain {
     images: Vec<vk::Image>,
     extent: vk::Extent2D,
     format: vk::Format,
-    // A present wait semaphore is tied to the image, not the CPU frame. It is
-    // safe to reuse only after that image is acquired again.
+
     present_semaphores: Vec<vk::Semaphore>,
-    // swapchainMaintenance1 fences also prove presentation has stopped using
-    // the semaphores and swapchain when resize or shutdown retires every image.
+
     present_fences: Vec<vk::Fence>,
     present_pending: Vec<bool>,
 }
@@ -35,7 +29,6 @@ struct FrameSlot {
     source: Option<VulkanTexture>,
 }
 
-/// A temporary host/GPU wait is not a renderer error and must preserve the target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresentResult {
     Presented,
@@ -51,8 +44,6 @@ struct AcquiredImage {
     acquire_ready: bool,
 }
 
-/// The image and its signaled acquire semaphore stay owned while its old
-/// presentation fence is pending. Never acquire another image in that state.
 #[derive(Default)]
 struct Acquisition {
     image: Option<AcquiredImage>,
@@ -99,8 +90,6 @@ struct CopySync {
     fence: vk::Fence,
 }
 
-/// Owns the surface, swapchain, and binary semaphores. The host window and
-/// display connection must outlive this object.
 pub struct VulkanWsi {
     ctx: Arc<VulkanContext>,
     surface_api: ash::khr::surface::Instance,
@@ -118,9 +107,7 @@ pub struct VulkanWsi {
 
 impl VulkanWsi {
     fn wait_for_queue_idle(&self, context: &'static str) -> anyhow::Result<()> {
-        // `vkQueueWaitIdle` has the same queue-level host synchronization
-        // requirement as queue submission.  Keep it under the context lock so
-        // a concurrent renderer submission cannot race this retirement path.
+
         let _queue_lock = self.ctx.command_lock.lock().unwrap();
         unsafe { self.ctx.device.queue_wait_idle(self.ctx.graphics_queue) }.context(context)
     }
@@ -140,8 +127,7 @@ impl VulkanWsi {
     }
 
     fn discard_retired_swapchain(&mut self) {
-        // Passing oldSwapchain to vkCreateSwapchainKHR retires it even when
-        // creation fails. Never reuse that handle on the next resize attempt.
+
         if let Some(old) = self.swapchain.take() {
             self.destroy_swapchain(old);
         }
@@ -156,7 +142,7 @@ impl VulkanWsi {
     ) -> anyhow::Result<Self> {
         let surface_api = ash::khr::surface::Instance::new(&ctx.entry, &ctx.instance);
         let swapchain_api = ash::khr::swapchain::Device::new(&ctx.instance, &ctx.device);
-        // SAFETY: the caller retains the host window and display connection.
+
         let surface = unsafe { handle.create_surface(&ctx.entry, &ctx.instance) }
             .context("creating Vulkan host surface")?;
         let mut this = Self {
@@ -250,9 +236,7 @@ impl VulkanWsi {
         if width == 0 || height == 0 || self.acquisition.image.is_some() {
             return Ok(false);
         }
-        // Do not wait on the compositor's input loop while an old composition
-        // or host presentation still owns the swapchain. Keep every owner until
-        // the paced retry observes completion.
+
         for slot in self.slots.iter().filter(|slot| slot.in_flight) {
             if !unsafe { self.ctx.device.get_fence_status(slot.fence) }
                 .context("checking old Vulkan swapchain copy")?
@@ -349,12 +333,7 @@ impl VulkanWsi {
             .swapchain
             .as_ref()
             .map_or(vk::SwapchainKHR::null(), |old| old.handle);
-        // Drivers without swapchainMaintenance1 have no presentation fence.
-        // Keep the legacy queue-idle compatibility fallback for resize and
-        // shutdown; it completes queue submissions but cannot formally prove
-        // the presentation engine has released its semaphore/swapchain users.
-        // Maintenance1 present fences provide that guarantee. Steady-state
-        // presentation below never waits for queue idle.
+
         if !self.ctx.supports_swapchain_maintenance && self.swapchain.is_some() {
             self.wait_for_queue_idle("waiting for old Vulkan swapchain queue")?;
         }
@@ -468,10 +447,6 @@ impl VulkanWsi {
         Ok(true)
     }
 
-    /// Copy a submitted target and present it through Vulkan WSI. The source
-    /// renderer uses the same graphics queue, so its submission precedes this
-    /// copy without a CPU fence wait. The frame slot retains the target until
-    /// its copy fence signals.
     pub fn present(&mut self, source: &VulkanTexture) -> anyhow::Result<PresentResult> {
         if self.requested_size.is_none() && self.acquisition.image.is_none() {
             return Ok(PresentResult::Recreate);
@@ -501,11 +476,7 @@ impl VulkanWsi {
             self.slots[slot_index].in_flight = false;
             self.slots[slot_index].source = None;
         }
-        // Pace presents to scanout: refuse to queue another present
-        // while a previous slot copy or present is still in flight.
-        // Compositor frame callbacks fire on Presented returns; two
-        // queued presents let callbacks pair inside one host vsync
-        // (visible strobe in callback-driven shells).
+
         for (i, slot) in self.slots.iter().enumerate() {
             if i != slot_index && slot.in_flight {
                 if !unsafe { self.ctx.device.get_fence_status(slot.fence) }
@@ -571,8 +542,6 @@ impl VulkanWsi {
                 .context("resetting Vulkan image present fence")?;
         }
 
-        // The pool and queue are shared with the renderer. Its completed frame
-        // has left the source in GENERAL layout; restore it after this copy.
         let _queue_lock = self.ctx.command_lock.lock().unwrap();
         unsafe {
             self.ctx
@@ -591,9 +560,7 @@ impl VulkanWsi {
                 fence,
             },
         ) {
-            // A rejected copy did not consume the signaled acquire semaphore.
-            // Keep the acquired image for the paced retry instead of waiting for
-            // queue-idle and abandoning a live host image.
+
             return Err(err).context("submitting Vulkan WSI copy");
         }
         self.acquisition.submitted();
@@ -638,7 +605,7 @@ impl VulkanWsi {
         }
         match presented {
             Ok(present_suboptimal) if suboptimal || present_suboptimal => {
-                // Recreate on a later attempt once all old work is ready.
+
                 self.requested_size = None;
             }
             Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
@@ -647,9 +614,7 @@ impl VulkanWsi {
             }
             Err(err) => {
                 if !present_operation_is_queued(&presented) {
-                    // The copy may still be signaling its semaphore. Retire it
-                    // only after resize's nonblocking copy readiness check; the
-                    // rejected present never owned that semaphore or its fence.
+
                     self.requested_size = None;
                 }
                 return Err(err).context("presenting Vulkan swapchain image");
@@ -768,10 +733,6 @@ fn color_layers() -> vk::ImageSubresourceLayers {
         .layer_count(1)
 }
 
-/// Return whether `vkQueuePresentKHR` enqueued the queue operations that own
-/// the wait semaphore and present fence.  The four rejection results below
-/// are explicitly specified to enqueue those operations; allocation errors
-/// leave every referenced object untouched, so their fence must not be waited.
 fn present_operation_is_queued(result: &Result<bool, vk::Result>) -> bool {
     matches!(
         result,
@@ -784,10 +745,7 @@ fn present_operation_is_queued(result: &Result<bool, vk::Result>) -> bool {
 
 impl Drop for VulkanWsi {
     fn drop(&mut self) {
-        // A present fence, unlike a submit fence or device_wait_idle, proves
-        // that the presentation engine has released its wait semaphore. Keep
-        // the driver objects alive on timeout/device loss instead of freeing
-        // objects that the presentation engine might still reference.
+
         let pending_presents = self
             .swapchain
             .as_ref()
@@ -801,11 +759,7 @@ impl Drop for VulkanWsi {
             })
             .unwrap_or_default();
         if !self.ctx.supports_swapchain_maintenance {
-            // Legacy compatibility policy: complete queue work before cleanup.
-            // Core Vulkan cannot formally prove presentation resource release
-            // with QueueWaitIdle alone; unlike the maintenance1 path above,
-            // this is the common best-effort shutdown convention, not a fence
-            // guarantee. See docs/vulkan-validation.md for the limitation.
+
             if let Err(err) =
                 self.wait_for_queue_idle("waiting for Vulkan WSI queue during shutdown")
             {
@@ -848,9 +802,7 @@ impl Drop for VulkanWsi {
                 }
             }
         }
-        // The WSI slots share VulkanContext's command pool with rendering and
-        // transfers. Freeing their command buffers needs the same external
-        // synchronization used for allocation and recording.
+
         let _command_lock = self.ctx.command_lock.lock().unwrap();
         unsafe {
             if let Some(swapchain) = self.swapchain.take() {
@@ -877,8 +829,7 @@ mod tests {
     #[test]
     fn pending_acquisition_keeps_the_same_image_and_semaphore_slot_until_submission() {
         let mut acquisition = Acquisition::default();
-        // Temporary acquire failures neither own an image nor authorize binary
-        // semaphore reuse after a successful acquisition.
+
         for error in [vk::Result::NOT_READY, vk::Result::TIMEOUT] {
             assert_eq!(acquisition.get_or_acquire(1, || Err(error)), Ok(None));
             assert!(acquisition.image.is_none());
@@ -887,8 +838,7 @@ mod tests {
             .get_or_acquire(1, || Ok((2, true)))
             .unwrap()
             .unwrap();
-        // A slow acquire signal/present fence must never call acquire again or
-        // reset the already signaled semaphore/fence on that slot.
+
         for _ in 0..1000 {
             assert_eq!(
                 acquisition.get_or_acquire(1, || panic!("acquired twice")),

@@ -1,4 +1,4 @@
-//! Hardware test fixtures and helpers for Vulkan testing on a DRM render node.
+//! Hardware test fixtures and helpers for Vulkan testing on a DRM.
 
 use ash::vk;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};

@@ -1,8 +1,4 @@
-//! C ABI for `libglint.so`.
-//!
-//! The compositor uses the Rust API directly. These entry points exist for
-//! external tools (themes, tests, future non-Rust consumers) and keep the
-//! effect geometry available without a Rust toolchain.
+//! C ABI for `libglint.
 
 use std::ffi::c_char;
 use std::slice;
@@ -10,36 +6,29 @@ use std::slice;
 use crate::mask::Mask;
 use crate::style::CornerRadius;
 
-/// Current revision of the client-facing C ABI.
-///
-/// This is intentionally distinct from [`glint_version`], which encodes the
-/// crate version. The ABI revision changes only when existing entry points are
-/// removed or their behaviour changes incompatibly.
 pub const ABI_VERSION: u32 = 1;
 
-/// Return codes for the C API.
 pub mod code {
-    /// The call succeeded.
+
     pub const OK: i32 = 0;
-    /// A pointer was null.
+
     pub const NULL: i32 = -1;
-    /// The output buffer is too small.
+
     pub const SHORT_BUFFER: i32 = -2;
-    /// The requested dimensions were rejected.
+
     pub const BAD_SIZE: i32 = -3;
 }
 
-/// Per-corner radii in the same order as the Rust type.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GlintRadii {
-    /// Top-left radius.
+
     pub top_left: f32,
-    /// Top-right radius.
+
     pub top_right: f32,
-    /// Bottom-right radius.
+
     pub bottom_right: f32,
-    /// Bottom-left radius.
+
     pub bottom_left: f32,
 }
 
@@ -65,43 +54,21 @@ impl From<CornerRadius> for GlintRadii {
     }
 }
 
-/// Returns the encoded library version (`major << 16 | minor << 8 | patch`).
 #[unsafe(no_mangle)]
 pub extern "C" fn glint_version() -> u32 {
     crate::VERSION
 }
 
-/// Returns a static, NUL-terminated version string.
 #[unsafe(no_mangle)]
 pub extern "C" fn glint_version_string() -> *const c_char {
     c"0.1.0".as_ptr()
 }
 
-/// Returns the C ABI revision implemented by this library.
-///
-/// The initial shared-library slice reports [`ABI_VERSION`] (`1`). Callers
-/// should compare this against the revision they were compiled for before
-/// using other entry points.
 #[unsafe(no_mangle)]
 pub extern "C" fn glint_abi_version() -> u32 {
     ABI_VERSION
 }
 
-/// Fits per-corner radii to a `width` by `height` rectangle.
-///
-/// The algorithm is [`CornerRadius::fitted`]: finite negative radii are
-/// clamped to zero, radii are scaled down when adjacent pairs exceed a side,
-/// and each corner is capped at half the rectangle's smaller dimension.
-///
-/// Returns [`code::OK`] and writes the fitted radii to `out`. Returns
-/// [`code::NULL`] when `out` is null, and [`code::BAD_SIZE`] when either
-/// dimension is non-positive or non-finite, or any input radius is non-finite.
-/// On every error path `out` is left untouched.
-///
-/// # Safety
-///
-/// When `out` is non-null it must be valid for an aligned write of one
-/// [`GlintRadii`] value. Glint never retains the pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn glint_fit_radii(
     width: f32,
@@ -123,22 +90,13 @@ pub unsafe extern "C" fn glint_fit_radii(
     }
 
     let fitted = CornerRadius::from(radii).fitted(width, height);
-    // Safety: `out` is non-null (checked above); the caller guarantees it is
-    // writable. `write_unaligned` also avoids imposing an alignment fault on a
-    // pointer the C caller passed us.
+
     unsafe {
         out.write_unaligned(fitted.into());
     }
     code::OK
 }
 
-/// Fills `out` (`width * height` bytes) with an anti-aliased rounded-rectangle
-/// coverage mask.
-///
-/// # Safety
-///
-/// `out` must be valid for writes of `out_len` bytes. The caller owns the
-/// buffer; Glint never retains it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn glint_rounded_mask(
     width: u32,
@@ -157,16 +115,13 @@ pub unsafe extern "C" fn glint_rounded_mask(
     if out_len < mask.data().len() {
         return code::SHORT_BUFFER;
     }
-    // Safety: checked non-null and long enough above.
+
     unsafe {
         slice::from_raw_parts_mut(out, mask.data().len()).copy_from_slice(mask.data());
     }
     code::OK
 }
 
-/// Writes a single coverage sample at `(x, y)` for a rounded rectangle.
-///
-/// Returns `0..=255`, or `-1` for invalid dimensions/coordinates.
 #[unsafe(no_mangle)]
 pub extern "C" fn glint_rounded_sample(
     width: u32,
@@ -197,7 +152,7 @@ mod tests {
     #[test]
     fn version_round_trips() {
         assert_eq!(glint_version(), crate::VERSION);
-        // Safety: the returned pointer is a static c-string.
+
         let text = unsafe { std::ffi::CStr::from_ptr(glint_version_string()) };
         assert_eq!(text.to_str().unwrap(), "0.1.0");
     }
@@ -246,8 +201,7 @@ mod tests {
         };
         assert_eq!(rc, code::OK);
         assert_eq!(out[5 * 10 + 5], 255);
-        // A rounded corner legitimately covers part of the corner pixel; it
-        // must not be fully opaque.
+
         assert!(out[0] < 128, "{}", out[0]);
     }
 
@@ -284,25 +238,19 @@ mod tests {
 
     #[test]
     fn fit_radii_interpolates_and_fits_extremes() {
-        // Uniform 40 on a 100x50 rectangle: vertical pairs sum to 80 > 50,
-        // so every corner scales by 50/80 = 0.625.
+
         let (status, out) = fit_radii(100.0, 50.0, radii(40.0, 40.0, 40.0, 40.0));
         assert_eq!(status, code::OK);
         assert_eq!(out.unwrap(), radii(25.0, 25.0, 25.0, 25.0));
 
-        // Oversized uniform radii are capped at half the smaller side.
         let (status, out) = fit_radii(100.0, 100.0, radii(200.0, 200.0, 200.0, 200.0));
         assert_eq!(status, code::OK);
         assert_eq!(out.unwrap(), radii(50.0, 50.0, 50.0, 50.0));
 
-        // A single oversized corner scales by the adjacent-pair rule
-        // only (no half-min-side cap): top and left pairs are 200 on a
-        // 100px side, so the corner halves to 100.
         let (status, out) = fit_radii(100.0, 100.0, radii(200.0, 0.0, 0.0, 0.0));
         assert_eq!(status, code::OK);
         assert_eq!(out.unwrap(), radii(100.0, 0.0, 0.0, 0.0));
 
-        // Fractional dimensions preserve the same exact ratio.
         let (status, out) = fit_radii(10.5, 5.25, radii(4.0, 4.0, 4.0, 4.0));
         assert_eq!(status, code::OK);
         assert_eq!(out.unwrap(), radii(2.625, 2.625, 2.625, 2.625));
@@ -319,20 +267,16 @@ mod tests {
         assert_eq!(out.top_right, expected.top_right);
         assert_eq!(out.bottom_right, expected.bottom_right);
         assert_eq!(out.bottom_left, expected.bottom_left);
-        // Right side: TL+TR=100 <= 100, BL+BR=50 <= 100, left=60 <= 60,
-        // right=90 > 60, so all radii scale by 60/90 = 2/3 (no further
-        // per-corner cap: a corner may exceed half the smaller side).
+
         assert!((out.top_left - 100.0 / 3.0).abs() < 1e-4);
         assert!((out.top_right - 100.0 / 3.0).abs() < 1e-4);
         assert!((out.bottom_right - 80.0 / 3.0).abs() < 1e-4);
         assert!((out.bottom_left - 20.0 / 3.0).abs() < 1e-4);
 
-        // Negative finite radii clamp to zero; valid neighbours are unchanged.
         let (status, out) = fit_radii(100.0, 100.0, radii(-5.0, -10.0, 0.0, 3.0));
         assert_eq!(status, code::OK);
         assert_eq!(out.unwrap(), radii(0.0, 0.0, 0.0, 3.0));
 
-        // Oversized asymmetric values scale and then cap each corner.
         let input = radii(80.0, 20.0, 60.0, 90.0);
         let (status, out) = fit_radii(100.0, 70.0, input);
         assert_eq!(status, code::OK);
@@ -390,7 +334,6 @@ mod tests {
             unsafe { glint_fit_radii(10.0, 10.0, radii(5.0, 5.0, 5.0, 5.0), std::ptr::null_mut()) };
         assert_eq!(status, code::NULL);
 
-        // Null output wins even when the dimensions are also invalid.
         let status = unsafe {
             glint_fit_radii(
                 -1.0,

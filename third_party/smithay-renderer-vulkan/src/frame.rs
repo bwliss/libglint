@@ -1,4 +1,5 @@
-//! Deferred Vulkan compositing with ordered rendering and capture scopes.
+//! Deferred Vulkan compositing with ordered rendering and capture.
+
 #![allow(clippy::too_many_arguments)]
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -22,9 +23,7 @@ const BASE_IDLE_SCRATCH_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IDLE_SCRATCH_BYTES: u64 = 512 * 1024 * 1024;
 
 fn color_scratch_budget(local_heap_bytes: u64) -> u64 {
-    // Six 4K FP16 window conversions exceed 256 MiB even without decorations.
-    // Retain their working set on larger devices instead of allocating and
-    // backing new images on every submission. Do not reserve memory up front.
+
     (local_heap_bytes / 8).clamp(BASE_IDLE_SCRATCH_BYTES, MAX_IDLE_SCRATCH_BYTES)
 }
 
@@ -40,10 +39,6 @@ struct ScratchEntry {
     class: ScratchClass,
 }
 
-/// Separate reuse classes share one bounded idle budget and at most 64 images.
-/// A single decorated client can need more than eight color intermediates.
-/// Keep small subsurfaces from exhausting the object limit and evicting large
-/// window conversions every frame; actual allocation bytes remain bounded.
 #[derive(Debug)]
 pub struct ScratchPool {
     entries: Vec<ScratchEntry>,
@@ -74,9 +69,6 @@ impl ScratchPool {
     }
 }
 
-/// Only full-overwrite color intermediates from one ordered graphics queue.
-/// Unlike capture/blur history, these may be written again by a later queued
-/// submission before the earlier completion owner is retired on the CPU.
 #[derive(Debug)]
 pub(super) struct ColorScratchPool {
     context: std::sync::Weak<VulkanContext>,
@@ -142,7 +134,7 @@ pub(super) fn scratch_allocation_count_for_test() -> u64 {
 }
 
 fn scratch_bytes(texture: &VulkanTexture) -> u64 {
-    // Include driver alignment and tiling padding, not only logical pixels.
+
     texture.inner.allocation_size
 }
 
@@ -176,7 +168,7 @@ fn recycle_scratch_as(
         idle.entries.push(ScratchEntry { texture, class });
     }
     drop(idle);
-    // Image destruction must not hold the shared cache lock.
+
     drop(discarded);
 }
 
@@ -300,8 +292,7 @@ pub struct VulkanFrame<'frame> {
     damage: Option<vk::Rect2D>,
     vertex_buffers: Vec<StagingBuffer>,
     client_buffers: Vec<WlBufferOwner>,
-    // Last (target format, destination format, blit supported) result from
-    // capture_region; physical-device format features never change.
+
     capture_blit_cache: Option<(vk::Format, vk::Format, bool)>,
     gpu_timing: Option<super::timing::QueryLease>,
     #[cfg(test)]
@@ -341,9 +332,6 @@ impl<'frame> VulkanFrame<'frame> {
         self.color_output_reference = output_reference;
     }
 
-    /// Convert client pixels before sampling, clipping, opacity or backdrop effects.
-    /// A source allocation is converted once per frame; attachment metadata stays
-    /// on its imported handle, so retained snapshots never observe a newer commit.
     pub(super) fn color_texture(
         &mut self,
         source: &VulkanTexture,
@@ -484,9 +472,6 @@ impl<'frame> VulkanFrame<'frame> {
         self.force_scene_color_transform_for_test = true;
     }
 
-    /// Recover an initialized framebuffer's previous scene before its first
-    /// managed partial repaint. Targets only promise TRANSFER_SRC, so snapshot
-    /// into a sampled image rather than sampling the external attachment.
     pub(super) fn initialize_color_scene(
         &mut self,
         source: &VulkanTexture,
@@ -520,25 +505,20 @@ impl<'frame> VulkanFrame<'frame> {
         self.clear_color = None;
         Ok(())
     }
-    /// Retain a known target owner even if a submitted frame fails its fence wait.
+
     pub(super) fn retain_target(&mut self, target: &VulkanTexture) {
         debug_assert_eq!(target.image(), self.target_image);
         debug_assert!(Arc::ptr_eq(&self.ctx, &target.inner.ctx));
         self.target_keepalive = Some(target.clone());
     }
 
-    /// Copy an in-bounds, untransformed attachment region at this point in draw order.
-    /// Each destination must be private to this capture until it is enqueued.
     pub(super) fn capture_into(
         &mut self,
         texture: &VulkanTexture,
         x: i32,
         y: i32,
     ) -> Result<(), vk::Result> {
-        // A capture destination in a different packed format (e.g. an
-        // Abgr8888 DMA-BUF while the presented target is Argb8888) goes
-        // through the scratch-blit path, which converts format; the
-        // direct copy path requires matching formats.
+
         let scaled = texture.format as i32 != self.target_format.as_raw();
         self.capture_region(texture, x, y, texture.width, texture.height, scaled)
     }
@@ -583,17 +563,13 @@ impl<'frame> VulkanFrame<'frame> {
         if used
             || !Arc::ptr_eq(&self.ctx, &texture.inner.ctx)
             || texture.image() == self.target_image
-            // External (DMA-BUF) destinations are allowed: screencopy
-            // fulfillment copies the presented target into client
-            // DMA-BUFs this way. The TRANSFER_DST usage check below
-            // still gates which imports are usable as destinations.
+
             || (!scaled && texture.format as i32 != self.target_format.as_raw())
             || !texture
                 .inner
                 .usage
                 .contains(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
-            // Opaque captures into an alpha texture go through the alpha_one render pass,
-            // which requires the destination to be usable as a color attachment.
+
             || (!self.target_has_alpha
                 && texture.has_alpha
                 && !texture
@@ -608,8 +584,7 @@ impl<'frame> VulkanFrame<'frame> {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
         let scratch = if scaled {
-            // Kit patch: format features are device constants, but the two
-            // queries ran on every scaled capture. Cache the last pair.
+
             let dst_format = vk::Format::from_raw(texture.format as i32);
             let blit_supported = match self.capture_blit_cache {
                 Some((src, dst, supported)) if src == self.target_format && dst == dst_format => {
@@ -655,8 +630,6 @@ impl<'frame> VulkanFrame<'frame> {
         Ok(())
     }
 
-    /// Set the physical output scissor for subsequent draws. None restores the
-    /// frame damage scissor. An empty/outside rectangle suppresses drawing.
     pub fn set_clip(
         &mut self,
         clip: Option<smithay::utils::Rectangle<i32, smithay::utils::Physical>>,
@@ -673,8 +646,6 @@ impl<'frame> VulkanFrame<'frame> {
         })));
     }
 
-    /// Clear selected output regions in command order, including alpha. A clear
-    /// replaces pixels rather than blending a transparent quad over old content.
     pub fn clear_regions(
         &mut self,
         color: [f32; 4],
@@ -804,8 +775,6 @@ impl<'frame> VulkanFrame<'frame> {
         })
     }
 
-    /// Acquire a producer on the GPU, or defer an unimportable unfinished fence.
-    /// No compatibility path may wait for the producer on the desktop thread.
     pub(super) fn wait_for_producer(
         &mut self,
         sync: &smithay::backend::renderer::sync::SyncPoint,
@@ -846,8 +815,7 @@ impl<'frame> VulkanFrame<'frame> {
             }
         }
         if let Err(pending) = crate::render_helpers::sync::require_ready(sync) {
-            // Latch the refusal for this frame: even a caller that ignores the
-            // acquisition error cannot submit commands without the dependency.
+
             if !matches!(
                 self.producer_error,
                 Some(crate::render_helpers::sync::ProducerNotReady::Failed(_))
@@ -948,8 +916,7 @@ impl<'frame> VulkanFrame<'frame> {
                 fade_cutoff: [0.; 2],
                 hdr_transfer: 1.,
             },
-            // This is a pixel-for-pixel transfer. Filtering across a damage
-            // edge would mix freshly composed SDR with retained PQ pixels.
+
             false,
         ));
         Ok(())
@@ -1051,8 +1018,7 @@ impl<'frame> VulkanFrame<'frame> {
         let scratch = self.acquire_scratch(self.width, self.height, self.target_has_alpha)?;
         self.capture_into(&scratch, 0, 0)?;
         self.scratch_textures.push(scratch.clone());
-        // Retained pixels are already PQ encoded. Convert each newly composed
-        // scene pixel exactly once, leaving all undamaged output bytes intact.
+
         for rect in damage {
             self.set_clip(Some(rect));
             self.draw_texture_hdr(&scratch)?;
@@ -1124,7 +1090,7 @@ impl<'frame> VulkanFrame<'frame> {
         {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
-        // Resolve format-specific pipelines before mutating the deferred frame.
+
         self.pipeline_mgr
             .get_pipelines(vk::Format::from_raw(target.format as i32))?;
         self.draws.push(Draw::TexturePass(
@@ -1184,8 +1150,7 @@ impl<'frame> VulkanFrame<'frame> {
         )?;
         Ok(())
     }
-    /// Preserve the fully composited GLES scene through a GPU-only intermediate.
-    /// This respects popups, layer surfaces, output transforms and all existing effects.
+
     pub(super) fn composite_scene(
         &mut self,
         scratch: VulkanTexture,
@@ -1279,11 +1244,6 @@ impl<'frame> VulkanFrame<'frame> {
         program.draw(self.target_format, &converted, uniforms)
     }
 
-    /// Find client allocations that will be sampled by this submission. Native
-    /// rendering uses these handles to retain Smithay buffer owners until the
-    /// GPU fence completes; the imported VkImage alone does not own wl_buffer.
-    /// Draw::Capture's texture is only written, never sampled here, so it
-    /// adds no sampled client allocation.
     pub(super) fn external_sampled_textures(&self) -> Vec<&VulkanTexture> {
         let mut textures = Vec::new();
         for draw in &self.draws {
@@ -1378,7 +1338,7 @@ impl<'frame> VulkanFrame<'frame> {
                     .get_or_create_texture_descriptor_set(snapshot, false)
             })
             .transpose()?;
-        // Allocate descriptors before recording; failure leaves external buffers untouched.
+
         let mut textures = Vec::new();
         let mut texture_images = HashSet::new();
         let mut capture_images = HashSet::new();
@@ -1464,8 +1424,7 @@ impl<'frame> VulkanFrame<'frame> {
             .and_then(|size| size.checked_add(mesh_size))
             .ok_or(vk::Result::ERROR_OUT_OF_HOST_MEMORY)?;
         let vertex_buffer = if vertex_size != 0 {
-            // Mesh and particle batches share one pooled, host-coherent upload per frame.
-            // Meshes occupy the first region; particles follow with their own vertex stride.
+
             let staging = self.ctx.acquire_vertex_buffer(vertex_size)?;
             let mapped = unsafe {
                 self.ctx.device.map_memory(
@@ -1577,11 +1536,7 @@ impl<'frame> VulkanFrame<'frame> {
                 );
             }
         }
-        // A persistent offscreen target may still be sampled by the previous
-        // frame's submission. TOP_OF_PIPE/empty would not order those reads
-        // ahead of the new attachment writes, so derive the source scope from
-        // the tracked layout instead. External targets keep relying on their
-        // acquire-side synchronization, and a fresh image has no prior work.
+
         let (target_src_stage, target_src_access) = if self.snapshot.is_some() {
             (
                 vk::PipelineStageFlags::TRANSFER,
@@ -1619,7 +1574,7 @@ impl<'frame> VulkanFrame<'frame> {
             false,
         );
         for t in &textures {
-            // Capture destinations become readable only at their ordered copy.
+
             if capture_images.contains(&t.image()) {
                 continue;
             }
@@ -1837,7 +1792,7 @@ impl<'frame> VulkanFrame<'frame> {
             );
             let draw_rect = self.damage.unwrap_or(rect);
             if self.damage.is_some() {
-                // Clear only the redraw area; alpha must not blend over the old scene twice.
+
                 let attachment = vk::ClearAttachment::default()
                     .aspect_mask(vk::ImageAspectFlags::COLOR)
                     .color_attachment(0)
@@ -1976,8 +1931,7 @@ impl<'frame> VulkanFrame<'frame> {
                             false,
                             false,
                         );
-                        // Preserve the main attachment and restore its viewport and active damage
-                        // clip.
+
                         let resumed_attachment =
                             [attachment[0].load_op(vk::AttachmentLoadOp::LOAD)];
                         let resumed = rendering.color_attachments(&resumed_attachment);
@@ -2105,8 +2059,7 @@ impl<'frame> VulkanFrame<'frame> {
                             );
                         }
                         if !self.target_has_alpha && texture.has_alpha {
-                            // LOAD preserves the captured RGB while the pass fixes alpha.
-                            // The layout transition must make those reads visible too.
+
                             self.barrier(
                                 texture.image(),
                                 vk::ImageLayout::TRANSFER_DST_OPTIMAL,
@@ -2205,8 +2158,7 @@ impl<'frame> VulkanFrame<'frame> {
                             false,
                             false,
                         );
-                        // Resuming must preserve all previous draws even if the original scope
-                        // cleared.
+
                         let resumed_attachment =
                             [attachment[0].load_op(vk::AttachmentLoadOp::LOAD)];
                         let resumed = rendering.color_attachments(&resumed_attachment);
@@ -2548,10 +2500,7 @@ impl<'frame> VulkanFrame<'frame> {
             device.reset_fences(&[fence])?;
             let buffers = [self.command_buffer];
             let waits = &self.acquire_semaphores;
-            // External images require a FOREIGN_EXT queue-family acquire before
-            // their layout transition and sampling. Without maintenance8's
-            // ownership-transfer stage flag, those acquire operations are not
-            // scoped to FRAGMENT_SHADER: Vulkan requires ALL_COMMANDS waits.
+
             let stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
             let mut submit = vk::SubmitInfo::default().command_buffers(&buffers);
             if !waits.is_empty() {
@@ -2570,8 +2519,7 @@ impl<'frame> VulkanFrame<'frame> {
                 device.queue_submit(self.ctx.graphics_queue, &[submit], fence)?;
             }
             self.fence = Some(fence);
-            // Track the queued layout as soon as submission succeeds. A CPU wait
-            // failure does not cancel these transitions; later work uses this queue.
+
             for t in textures {
                 t.current_layout().set(if t.inner.external {
                     vk::ImageLayout::GENERAL
@@ -2594,26 +2542,18 @@ impl<'frame> VulkanFrame<'frame> {
                 let _latency = crate::utils::latency::Span::new(
                     crate::utils::latency::Operation::VulkanRecycle,
                 );
-                // Queue submission has succeeded and all layout metadata now
-                // describes its queued reads. The next full color pass uses an
-                // ALL_COMMANDS/MEMORY_READ|WRITE -> attachment-write barrier.
-                // Completion still retains each TexturePass target, so eviction
-                // cannot free GPU storage before its actual fence completes.
+
                 recycle_scratch_as(
                     &pool.textures,
                     self.color_scratch.drain(..).map(|mut texture| {
-                        // This is storage reuse: every texel will be replaced.
-                        // Source inversion is assigned anew by color_texture.
+
                         texture.y_inverted = false;
                         texture
                     }),
                     ScratchClass::OrderedColor,
                 );
             }
-            // Queue submissions and layout metadata must remain ordered, but a
-            // CPU fence wait does not need the queue/command-pool lock. Keeping
-            // it here stalls submissions for other outputs while this GPU work
-            // is pending (and can prevent a producer from unblocking the queue).
+
             drop(_command_lock);
             if wait {
                 super::wait_for_fences(device, &[fence])?;
@@ -2625,16 +2565,11 @@ impl<'frame> VulkanFrame<'frame> {
         }
         Ok(())
     }
-    /// Submit without a CPU completion wait. The returned owner must stay alive
-    /// until completion; dropping its last owner waits before freeing GPU objects.
+
     pub fn finish_async(self, target: VulkanTexture) -> Result<Arc<GpuCompletion>, vk::Result> {
         self.finish_async_with_export(target, true)
     }
 
-    /// Internal targets use the same command/fence retirement without exporting
-    /// a display sync file. Some drivers block fd export behind timeline waits.
-    /// FrameCompletion owns the returned fence; consumers must not pretend that
-    /// an absent sync file means GPU work has finished.
     #[cfg(test)]
     pub(super) fn finish_async_unexported(
         self,
@@ -2649,9 +2584,7 @@ impl<'frame> VulkanFrame<'frame> {
         export_required: bool,
     ) -> Result<Arc<GpuCompletion>, vk::Result> {
         let (completion, export_error) = self.finish_async_retained(target, export_required)?;
-        // Standalone raw Vulkan callers keep their synchronous failure-cleanup
-        // contract. NativeRenderer instead queues this retained owner before
-        // propagating an export failure, using its pre-reserved bounded slot.
+
         if let Some(error) = export_error {
             return Err(error);
         }
@@ -2663,9 +2596,6 @@ impl<'frame> VulkanFrame<'frame> {
         self.sync_export_error_for_test = Some(error);
     }
 
-    /// Submission owns every referenced resource even if exporting its display
-    /// fence fails afterward. The caller must retire this owner before returning
-    /// the original export error, without dropping a pending frame on its thread.
     pub(super) fn finish_async_retained(
         mut self,
         target: VulkanTexture,
@@ -2678,8 +2608,7 @@ impl<'frame> VulkanFrame<'frame> {
         {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
-        // Keep the target alive across every partial-initialization failure.
-        // A submitted frame transfers this owner into its retained completion.
+
         self.target_keepalive = Some(target.clone());
         if export_required {
             let mut export = vk::ExportSemaphoreCreateInfo::default()
@@ -2716,7 +2645,7 @@ impl<'frame> VulkanFrame<'frame> {
                 }
             };
             result.map(|fd| {
-                // -1 is Vulkan's already-signaled sentinel, not an owned fd.
+
                 (fd >= 0).then(|| Arc::new(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) }))
             })
         } else {
@@ -2793,8 +2722,7 @@ impl<'frame> VulkanFrame<'frame> {
             fence: self.completion_fence,
             semaphores,
             exported,
-            // An export failure is pending VkFence work, never the signaled
-            // SYNC_FD sentinel. The completion worker uses its real fence.
+
             unexported_status: (!export_required || export_error.is_some())
                 .then(|| Arc::new(std::sync::atomic::AtomicI8::new(0))),
         };
@@ -2822,9 +2750,7 @@ impl Drop for VulkanFrame<'_> {
         if let Some(fence) = self.fence {
             if let Err(err) = super::wait_for_fences(&self.ctx.device, &[fence]) {
                 warn!(?err, "Vulkan fence wait failed; retaining in-flight GPU resources until process exit");
-                // Returning from Drop still drops every Rust field. Retain all
-                // image, custom shader and pipeline owners before abandoning
-                // the raw command, semaphore and vertex-buffer handles.
+
                 super::lifecycle::record_quarantine();
                 std::mem::forget(std::mem::take(&mut self.draws));
                 super::lifecycle::record_quarantine();
@@ -2873,7 +2799,6 @@ impl Drop for VulkanFrame<'_> {
     }
 }
 
-/// Owns every resource used by an asynchronous submission and its native fence.
 pub struct GpuCompletion {
     ctx: Arc<VulkanContext>,
     _pipeline: Arc<VulkanPipelineManager>,
@@ -2899,9 +2824,7 @@ impl std::fmt::Debug for GpuCompletion {
     }
 }
 impl GpuCompletion {
-    /// Unexported internal frames retain this owner while a worker waits. The
-    /// cloned owner prevents VkFence reset/reuse; no main retirement mutex or
-    /// command lock needs to cover this driver wait.
+
     pub(super) fn wait_in_worker(&self) -> Result<(), vk::Result> {
         unsafe {
             self.ctx
@@ -2922,8 +2845,6 @@ impl GpuCompletion {
         self.exported.clone()
     }
 
-    /// Called only when committing to retirement. Cache errors too: Drop must
-    /// retain failed submissions, without performing a second timeout wait.
     pub(super) fn prepare_retirement(&self) -> Result<(), vk::Result> {
         let result = *self
             .retirement_result
@@ -2952,9 +2873,6 @@ impl GpuCompletion {
         std::mem::take(&mut *self.client_buffers.lock().unwrap())
     }
 
-    /// GPU image leases can retire independently of the fence's wait owner.
-    /// A worker may still hold this object while returning from vkWaitForFences;
-    /// its command/fence lifetime must not pin finished snapshot storage.
     pub(super) fn release_retired_image_owners(&self) {
         assert_eq!(self.retirement_result.get(), Some(&Ok(())));
         let textures = std::mem::take(&mut *self._textures.lock().unwrap());
@@ -3054,8 +2972,7 @@ impl smithay::backend::renderer::sync::Fence for UnexportedFence {
             frame.confirm_retirement().map_err(|_| Interrupted)?;
             return Ok(());
         }
-        // A final owner may be in its bounded destructor wait. Weak expiration
-        // alone cannot imply success: only confirmed retirement updates status.
+
         let deadline = std::time::Instant::now()
             + std::time::Duration::from_nanos(super::FENCE_WAIT_TIMEOUT_NS);
         loop {
@@ -3078,8 +2995,6 @@ impl smithay::backend::renderer::sync::Fence for UnexportedFence {
     }
 }
 
-/// Linux's SYNC_IOC_FILE_INFO ABI. With num_fences == 0 the kernel returns the
-/// aggregate fence status without accessing a userspace fence-info array.
 #[repr(C)]
 #[derive(Default)]
 struct SyncFileInfo {
@@ -3097,7 +3012,7 @@ impl CompletionFence {
         use std::sync::atomic::Ordering;
 
         let Some(fd) = &self.exported else {
-            // Vulkan's -1 SYNC_FD export sentinel is already signaled.
+
             return true;
         };
         let status = self.status.load(Ordering::Acquire);
@@ -3113,8 +3028,7 @@ impl CompletionFence {
         {
             return false;
         }
-        // poll reports readability for errored sync_files too. Preserve the
-        // original Vulkan fence wait's failure semantics on GPU/device loss.
+
         let mut info = SyncFileInfo::default();
         let request = libc::_IOWR::<SyncFileInfo>(u32::from(b'>'), 4);
         if unsafe { libc::ioctl(fd.as_raw_fd(), request, &mut info) } < 0 {
@@ -3157,9 +3071,7 @@ impl GpuCompletion {
                 status: status.clone(),
             });
         }
-        // Native fence fds own their signal independently of the reusable
-        // Vulkan fence and command buffer. A consumer may retain this SyncPoint
-        // indefinitely without keeping client buffers or GPU images alive.
+
         smithay::backend::renderer::sync::SyncPoint::from(CompletionFence {
             exported: self.exported.clone(),
             status: std::sync::atomic::AtomicI8::new(0),
@@ -3234,8 +3146,7 @@ mod tests {
                 (3840, 2160)
             };
         let modifiers = crate::hardware_tests::modifiers(&renderer, &gles, Fourcc::Argb8888);
-        // One application plus its title, corners, edges and labels exceeded
-        // the old eight-object cache despite using far less than 256 MiB.
+
         let sizes = [
             (window_width, window_height),
             (3840, 128),
@@ -3307,9 +3218,7 @@ mod tests {
         let mut samples = Vec::new();
         let mut warm_allocations = 0;
         for index in 0..64 {
-            // Exercise ordered reuse while the previous two completion owners
-            // still retain every image. These test-owned DMA-BUFs are immutable
-            // until all submitted reads finish; no Wayland lease is invented.
+
             if pending.len() == 3 {
                 pending.pop_front().unwrap().prepare_retirement().unwrap();
             }
@@ -3612,8 +3521,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        // Both alpha scratch images are idle here, so this exercises the key
-        // rather than succeeding merely because the pool was empty.
+
         let opaque = different_size.acquire_scratch(32, 16, false).unwrap();
         assert!(![first_image, second_image].contains(&opaque.image()));
         assert_eq!(renderer.scratch_textures.lock().unwrap().len(), 2);
@@ -3644,8 +3552,7 @@ mod tests {
             )
             .unwrap()
         };
-        // Five quarter-budget RGBA images exceed the byte budget, independent
-        // of its configured value; driver padding can only increase their cost.
+
         let side = (byte_limit / (4 * 4)).isqrt() as u32;
         recycle_scratch(&pool, (0..5).map(|_| make_texture(side, side)));
         {
@@ -3824,7 +3731,7 @@ mod tests {
             1,
             "one pooled upload serves the entire batch"
         );
-        // The upload stays owned by completion until its GPU fence has finished.
+
         smithay::backend::renderer::sync::Fence::wait(completion.as_ref()).unwrap();
     }
 
@@ -3867,9 +3774,7 @@ mod tests {
             .unwrap();
         let mut completion = frame.finish_async(target).unwrap();
         smithay::backend::renderer::sync::Fence::wait(completion.as_ref()).unwrap();
-        // The actual submission completes first so exporting its SYNC_FD is
-        // valid. Inject an unsignaled fence only to exercise the owner's Drop
-        // failure path; this does not simulate a still-running original draw.
+
         let injected = unsafe {
             ctx.device
                 .create_fence(&vk::FenceCreateInfo::default(), None)

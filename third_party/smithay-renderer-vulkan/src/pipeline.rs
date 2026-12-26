@@ -1,8 +1,4 @@
 //! Vulkan Graphics Pipelines & Shaders for Clarion.
-//!
-//! Manages SPIR-V shader modules, pipeline layouts, descriptor sets,
-//! texture samplers, and dynamic rendering graphics pipelines for quads
-//! and animated borders.
 
 use std::sync::Arc;
 
@@ -19,8 +15,6 @@ pub(super) struct YuvKey {
     pub filter: vk::Filter,
 }
 
-// Each combined YCbCr sampler may consume several pool slots even though the
-// descriptor-set binding contains exactly one sampler2D.
 pub(super) const MAX_YUV_DESCRIPTORS_PER_SET: u32 = 4;
 
 #[derive(Clone, Copy)]
@@ -31,8 +25,6 @@ pub(super) struct YuvDrawPipelines {
     pub color: vk::Pipeline,
 }
 
-/// Immutable conversion and sampler shared by every imported image with this
-/// format/color policy. The image view and descriptor use this same conversion.
 pub(crate) struct YuvPipeline {
     ctx: Arc<VulkanContext>,
     pub conversion: vk::SamplerYcbcrConversion,
@@ -121,8 +113,6 @@ impl YuvPipeline {
             .transpose()
     }
 
-    // Raw Vulkan callers retain their synchronous compatibility API. Native
-    // frames check readiness before submission and never build through this call.
     pub(super) fn get_pipelines(&self, format: vk::Format) -> Result<YuvDrawPipelines, vk::Result> {
         self.prepare_format(format)
     }
@@ -134,8 +124,7 @@ impl YuvPipeline {
         if let Some(result) = self.pipelines.read().unwrap().get(&format).copied() {
             return result;
         }
-        // Compile outside cache locks so a known format remains usable while
-        // another output's target is being prepared on the device worker.
+
         let built = self.build_format(format);
         let (result, published) = {
             let mut cache = self.pipelines.write().unwrap();
@@ -254,7 +243,6 @@ impl Drop for YuvPipeline {
     }
 }
 
-/// Optional rounded geometry mask in sampled texture coordinates.
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct TextureClip {
@@ -265,7 +253,6 @@ pub struct TextureClip {
     pub enabled: f32,
 }
 
-/// Push constants for drawing 2D textured window quads and elements.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct QuadPushConstants {
@@ -280,15 +267,12 @@ pub struct QuadPushConstants {
     pub saturation: f32,
     pub target_size: [f32; 2],
     pub bg_color: [f32; 4],
-    /// Left/right edge of the right-side gradient fade, in texture UV space.
-    /// Disabled when `fade_cutoff[0] >= fade_cutoff[1]`.
+
     pub fade_cutoff: [f32; 2],
-    /// Convert the sampled SDR/sRGB scene to PQ HDR10 output when non-zero.
+
     pub hdr_transfer: f32,
 }
 
-/// A color conversion uses the existing texture descriptor and push range.
-/// Matrices are row major; all transfer function luminances are cd/m².
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct ColorPushConstants {
@@ -326,7 +310,6 @@ impl Default for QuadPushConstants {
     }
 }
 
-/// Push constants for drawing the animated rotating OKLCH gradient border.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct BorderPushConstants {
@@ -361,8 +344,8 @@ impl Default for BorderPushConstants {
             geo_size: [800.0, 600.0],
             grad_offset: [0.0, 0.0],
             grad_vec: [1.0, 0.0],
-            colorspace: 3.0,        // OKLCh
-            hue_interpolation: 1.0, // Longer hue
+            colorspace: 3.0,
+            hue_interpolation: 1.0,
             grad_width: 800.0,
             border_width: 4.0,
             alpha: 1.0,
@@ -375,7 +358,6 @@ impl Default for BorderPushConstants {
     }
 }
 
-/// Analytic rounded shadow, including an optional window-interior cutout.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ShadowPushConstants {
@@ -386,10 +368,9 @@ pub struct ShadowPushConstants {
     pub coords_bounds: [f32; 4],
     pub geometry: [f32; 4],
     pub window_geometry: [f32; 4],
-    pub params: [f32; 4], // sigma, antialiasing scale, alpha, reserved
+    pub params: [f32; 4],
 }
 
-// Both untextured effects use the same pipeline layout and no descriptors.
 const _: () = assert!(
     std::mem::size_of::<ShadowPushConstants>() <= std::mem::size_of::<BorderPushConstants>()
 );
@@ -398,11 +379,10 @@ const _: () = assert!(
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct BlurPushConstants {
     pub matrix: [f32; 16],
-    pub params: [f32; 4], // sampling offset x/y, upsample flag, source y-inversion
-    pub noise: [f32; 4],  // grain intensity, monochromatic flag, seed, spare
+    pub params: [f32; 4],
+    pub noise: [f32; 4],
 }
 
-/// Shared transform for a batch of particle triangles. Reuses the border pipeline layout.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ParticlePushConstants {
@@ -413,7 +393,6 @@ const _: () = assert!(
     std::mem::size_of::<ParticlePushConstants>() <= std::mem::size_of::<BorderPushConstants>()
 );
 
-/// Textured triangle mesh used by the workspace cube and elastic windows.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct MeshPushConstants {
@@ -463,7 +442,6 @@ const ALPHA_ONE_FRAG_SPV: &[u8] = include_bytes!("shaders/alpha_one.frag.spv");
 const MESH_VERT_SPV: &[u8] = include_bytes!("shaders/mesh.vert.spv");
 const MESH_FRAG_SPV: &[u8] = include_bytes!("shaders/mesh.frag.spv");
 
-/// Graphics pipelines compiled for a specific render target color format.
 #[derive(Debug, Clone, Copy)]
 pub struct FormatPipelines {
     pub quad_pipeline: vk::Pipeline,
@@ -498,7 +476,6 @@ impl VulkanPipelineManager {
         let device = &ctx.device;
         let mut guard = BuildGuard::new(device);
 
-        // 1. Create samplers
         let linear_sampler_info = vk::SamplerCreateInfo::default()
             .mag_filter(vk::Filter::LINEAR)
             .min_filter(vk::Filter::LINEAR)
@@ -521,7 +498,6 @@ impl VulkanPipelineManager {
         let sampler_nearest = unsafe { device.create_sampler(&nearest_sampler_info, None) }?;
         guard.samplers.push(sampler_nearest);
 
-        // 2. Create descriptor set layout
         let bindings = [vk::DescriptorSetLayoutBinding::default()
             .binding(0)
             .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
@@ -533,7 +509,6 @@ impl VulkanPipelineManager {
             unsafe { device.create_descriptor_set_layout(&set_layout_info, None) }?;
         guard.set_layouts.push(descriptor_set_layout);
 
-        // 3. Create descriptor pool
         let pool_sizes = [vk::DescriptorPoolSize::default()
             .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
             .descriptor_count(1024 * MAX_YUV_DESCRIPTORS_PER_SET)];
@@ -546,7 +521,6 @@ impl VulkanPipelineManager {
         let descriptor_pool = unsafe { device.create_descriptor_pool(&pool_info, None) }?;
         guard.pools.push(descriptor_pool);
 
-        // 4. Create Quad Pipeline Layout
         let quad_push_ranges = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
             .offset(0)
@@ -560,7 +534,6 @@ impl VulkanPipelineManager {
             unsafe { device.create_pipeline_layout(&quad_layout_info, None) }?;
         guard.layouts.push(quad_pipeline_layout);
 
-        // 5. Create Border Pipeline Layout (Border does not need a texture sampler)
         let border_push_ranges = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
             .offset(0)
@@ -573,7 +546,6 @@ impl VulkanPipelineManager {
             unsafe { device.create_pipeline_layout(&border_layout_info, None) }?;
         guard.layouts.push(border_pipeline_layout);
 
-        // 7. Create Alpha-One Pipeline Layout (for resetting alpha to 1.0 on opaque captures)
         let alpha_one_layout_info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&[])
             .push_constant_ranges(&[]);
@@ -581,7 +553,6 @@ impl VulkanPipelineManager {
             unsafe { device.create_pipeline_layout(&alpha_one_layout_info, None) }?;
         guard.layouts.push(alpha_one_pipeline_layout);
 
-        // Build default pipelines for color_format
         let default_pipelines = Self::create_pipelines_for_format(
             device,
             ctx.pipeline_cache,
@@ -623,7 +594,6 @@ impl VulkanPipelineManager {
             .copied()
     }
 
-    /// Retrieve or build graphics pipelines matching the given attachment format.
     pub fn get_pipelines(&self, format: vk::Format) -> Result<FormatPipelines, vk::Result> {
         {
             let read = self.pipelines_by_format.read().unwrap();
@@ -631,8 +601,7 @@ impl VulkanPipelineManager {
                 return Ok(pipes);
             }
         }
-        // Driver compilation can take many milliseconds. Readers drawing a known format
-        // must remain independent of preparation for another output's new format.
+
         let pipes = Self::create_pipelines_for_format(
             &self.ctx.device,
             self.ctx.pipeline_cache,
@@ -652,7 +621,7 @@ impl VulkanPipelineManager {
             self.ctx.note_pipeline_created();
         }
         if !published {
-            // Another preparer published first. No render submission could have used ours.
+
             unsafe {
                 for pipeline in [
                     pipes.quad_pipeline,
@@ -671,10 +640,6 @@ impl VulkanPipelineManager {
         Ok(selected)
     }
 
-    /// Compile the common output/scene format pipelines on a worker
-    /// thread so first frames do not stall on synchronous driver
-    /// compilation. Races with on-demand preparation are resolved by
-    /// the format cache (first publisher wins, duplicates destroyed).
     pub fn warm_formats_async(self: &Arc<Self>) {
         let manager = self.clone();
         std::thread::spawn(move || {
@@ -710,12 +675,11 @@ impl VulkanPipelineManager {
             .entry(key)
             .or_insert_with(|| variant.clone())
             .clone();
-        // An unused duplicate drops outside the cache mutex.
+
         drop(variant);
         Ok(selected)
     }
 
-    /// Build a set of quad, border, and alpha_one pipelines for a specific color format.
     pub fn create_pipelines_for_format(
         device: &ash::Device,
         cache: vk::PipelineCache,
@@ -839,7 +803,7 @@ impl VulkanPipelineManager {
         )?;
         guard.pipelines.push(color_pipeline);
 
-        guard.pipelines.clear(); // Transfer pipeline ownership; modules are temporary.
+        guard.pipelines.clear();
 
         Ok(FormatPipelines {
             quad_pipeline,
@@ -924,11 +888,7 @@ impl VulkanPipelineManager {
             .src_color_blend_factor(vk::BlendFactor::ONE)
             .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
             .color_blend_op(vk::BlendOp::ADD)
-            // Coverage union: Ad + As * (1 - Ad). The equivalent source-
-            // first form can round an opaque FP16 destination below one on
-            // fixed-function blend hardware, leaking the next scene on replay.
-            // This form keeps Ad=1 exactly, without changing RGB blending or
-            // treating genuinely translucent near-one samples as opaque.
+
             .src_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_DST_ALPHA)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE)
             .alpha_blend_op(vk::BlendOp::ADD)];
@@ -1115,11 +1075,7 @@ impl VulkanPipelineManager {
             .src_color_blend_factor(vk::BlendFactor::ONE)
             .dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
             .color_blend_op(vk::BlendOp::ADD)
-            // Coverage union: Ad + As * (1 - Ad). The equivalent source-
-            // first form can round an opaque FP16 destination below one on
-            // fixed-function blend hardware, leaking the next scene on replay.
-            // This form keeps Ad=1 exactly, without changing RGB blending or
-            // treating genuinely translucent near-one samples as opaque.
+
             .src_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_DST_ALPHA)
             .dst_alpha_blend_factor(vk::BlendFactor::ONE)
             .alpha_blend_op(vk::BlendOp::ADD)];
@@ -1155,7 +1111,6 @@ impl VulkanPipelineManager {
         Ok(pipelines[0])
     }
 
-    /// Get or allocate and bind a cached descriptor set for a texture.
     pub fn get_or_create_texture_descriptor_set(
         self: &Arc<Self>,
         texture: &VulkanTexture,
@@ -1164,8 +1119,7 @@ impl VulkanPipelineManager {
         if !Arc::ptr_eq(&self.ctx, &texture.inner.ctx) {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
-        // The immutable YCbCr sampler fixes filtering for this conversion;
-        // nearest/linear draw hints need not consume two descriptor sets.
+
         let linear = texture.inner.yuv_pipeline.is_some() || use_linear_filter;
         let mut descriptors = texture.inner.descriptors.lock().unwrap();
         if let Some(lease) = descriptors
@@ -1199,7 +1153,7 @@ impl VulkanPipelineManager {
             .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
             .image_view(texture.sampled_image_view())
             .sampler(if texture.inner.yuv_pipeline.is_some() {
-                vk::Sampler::null() // immutable in the YCbCr descriptor layout
+                vk::Sampler::null()
             } else {
                 sampler
             })];
@@ -1223,7 +1177,6 @@ impl VulkanPipelineManager {
         Ok(descriptor_set)
     }
 
-    /// Backwards-compatible alias for descriptor set acquisition.
     pub fn create_texture_descriptor_set(
         self: &Arc<Self>,
         texture: &VulkanTexture,
@@ -1272,7 +1225,6 @@ impl Drop for VulkanPipelineManager {
     }
 }
 
-// A texture keeps its pool and samplers alive and returns its descriptor slots.
 pub(super) struct TextureDescriptor {
     owner: Arc<VulkanPipelineManager>,
     set: vk::DescriptorSet,
@@ -1291,7 +1243,6 @@ impl Drop for TextureDescriptor {
     }
 }
 
-/// RAII for partial pipeline construction (ash handles do not implement Drop).
 struct BuildGuard<'a> {
     device: &'a ash::Device,
     conversions: Vec<vk::SamplerYcbcrConversion>,

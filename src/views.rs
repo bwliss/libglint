@@ -1,28 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Container widgets: scroll state, list/grid layouts, modal surfaces and
-//! settings/list rows.
-//!
-//! These helpers centralise geometry and chrome that previously lived in
-//! individual screens: scroll clamping/glide, visible-range calculation,
-//! reveal-selected, modal scrims and the standard settings row card.
+//! Container widgets: scroll state, list/grid layouts, modal.
 
 use crate::render::{FontFamily, Rect, Rgba, Scene};
 use crate::theme::ThemePalette;
 use crate::widgets::{self, Elevation};
 
-/// Scrollable viewport state with a smooth animated offset.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScrollState {
-    /// Current painted scroll offset in logical pixels.
+
     pub offset: f32,
-    /// Target offset that [`Self::advance`] eases toward.
+
     pub target: f32,
-    /// Maximum legal scroll offset.
+
     pub limit: f32,
 }
 
 impl ScrollState {
-    /// Creates a scroll state at offset `offset` with `limit` max scroll.
+
     pub fn new(offset: f32, limit: f32) -> Self {
         let limit = limit.max(0.0);
         let offset = offset.clamp(0.0, limit);
@@ -33,31 +27,26 @@ impl ScrollState {
         }
     }
 
-    /// Updates the scrollable extent, clamping both offset and target.
     pub fn set_limit(&mut self, limit: f32) {
         self.limit = limit.max(0.0);
         self.offset = self.offset.clamp(0.0, self.limit);
         self.target = self.target.clamp(0.0, self.limit);
     }
 
-    /// Sets the target and clamps it into range.
     pub fn scroll_to(&mut self, target: f32) {
         self.target = target.clamp(0.0, self.limit);
     }
 
-    /// Adds a delta to the target and clamps.
     pub fn scroll_by(&mut self, delta: f32) {
         self.scroll_to(self.target + delta);
     }
 
-    /// Jumps immediately to `offset` (snap / reduced motion).
     pub fn jump_to(&mut self, offset: f32) {
         let offset = offset.clamp(0.0, self.limit);
         self.offset = offset;
         self.target = offset;
     }
 
-    /// Advances the exponential ease toward the target; true while moving.
     pub fn advance(&mut self, dt: f32) -> bool {
         if !dt.is_finite() || dt <= 0.0 {
             return (self.target - self.offset).abs() > 0.001;
@@ -72,23 +61,21 @@ impl ScrollState {
     }
 }
 
-/// Frame-rate independent smooth scroll easing toward a target.
 pub fn smooth_scroll_step(current: f32, target: f32, dt: f32) -> f32 {
     let dt = dt.clamp(0.0, 0.25);
     let t = 1.0 - (-dt * 18.0).exp();
     current + (target - current) * t
 }
 
-/// Vertical list metrics.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ListMetrics {
-    /// Row height for regular rows.
+
     pub row_h: f32,
-    /// Gap between rows.
+
     pub gap: f32,
-    /// Padding before the first row.
+
     pub pad_top: f32,
-    /// Bottom padding after the last row.
+
     pub pad_bottom: f32,
 }
 
@@ -103,7 +90,6 @@ impl Default for ListMetrics {
     }
 }
 
-/// Total content height for `count` rows under `metrics`.
 pub fn list_content_height(count: usize, metrics: &ListMetrics) -> f32 {
     if count == 0 {
         return metrics.pad_top + metrics.pad_bottom;
@@ -114,7 +100,6 @@ pub fn list_content_height(count: usize, metrics: &ListMetrics) -> f32 {
         + metrics.pad_bottom
 }
 
-/// Rect of row `index` inside a list viewport scrolled by `scroll`.
 pub fn list_row_rect(viewport: Rect, index: usize, scroll: f32, metrics: &ListMetrics) -> Rect {
     Rect::new(
         viewport.x,
@@ -124,7 +109,6 @@ pub fn list_row_rect(viewport: Rect, index: usize, scroll: f32, metrics: &ListMe
     )
 }
 
-/// Inclusive-exclusive range of rows intersecting `viewport` at `scroll`.
 pub fn list_visible_range(
     count: usize,
     viewport_h: f32,
@@ -142,7 +126,6 @@ pub fn list_visible_range(
     start.min(count)..end.min(count)
 }
 
-/// Scroll offset that reveals row `index` in a viewport of `viewport_h`.
 pub fn list_reveal_scroll(
     index: usize,
     viewport_h: f32,
@@ -160,20 +143,19 @@ pub fn list_reveal_scroll(
     }
 }
 
-/// Grid metrics for icon/file/wallpaper grids.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GridMetrics {
-    /// Fixed cell width.
+
     pub cell_w: f32,
-    /// Fixed cell height.
+
     pub cell_h: f32,
-    /// Horizontal gap.
+
     pub gap_x: f32,
-    /// Vertical gap.
+
     pub gap_y: f32,
-    /// Padding before the first row.
+
     pub pad_top: f32,
-    /// Padding after the last row.
+
     pub pad_bottom: f32,
 }
 
@@ -190,13 +172,11 @@ impl Default for GridMetrics {
     }
 }
 
-/// Number of columns fitting in `viewport_w`.
 pub fn grid_columns(viewport_w: f32, metrics: &GridMetrics) -> usize {
     let stride = (metrics.cell_w + metrics.gap_x).max(0.001);
     (((viewport_w + metrics.gap_x) / stride).floor() as usize).max(1)
 }
 
-/// Total rows needed for `count` cells.
 pub fn grid_rows(count: usize, columns: usize) -> usize {
     if columns == 0 || count == 0 {
         0
@@ -205,7 +185,6 @@ pub fn grid_rows(count: usize, columns: usize) -> usize {
     }
 }
 
-/// Total content height for `count` grid cells.
 pub fn grid_content_height(count: usize, viewport_w: f32, metrics: &GridMetrics) -> f32 {
     let columns = grid_columns(viewport_w, metrics);
     let rows = grid_rows(count, columns);
@@ -218,7 +197,6 @@ pub fn grid_content_height(count: usize, viewport_w: f32, metrics: &GridMetrics)
         + metrics.pad_bottom
 }
 
-/// Cell rect for `index` in a grid viewport scrolled by `scroll`.
 pub fn grid_cell_rect(viewport: Rect, index: usize, scroll: f32, metrics: &GridMetrics) -> Rect {
     let columns = grid_columns(viewport.w, metrics);
     let col = index % columns;
@@ -231,7 +209,6 @@ pub fn grid_cell_rect(viewport: Rect, index: usize, scroll: f32, metrics: &GridM
     )
 }
 
-/// Inclusive-exclusive range of grid cells whose rows intersect the viewport.
 pub fn grid_visible_range(
     count: usize,
     viewport: Rect,
@@ -252,7 +229,6 @@ pub fn grid_visible_range(
     start..end
 }
 
-/// Scroll offset that reveals grid cell `index`.
 pub fn grid_reveal_scroll(
     index: usize,
     viewport_w: f32,
@@ -273,23 +249,22 @@ pub fn grid_reveal_scroll(
     }
 }
 
-/// Style for a modal dialog/sheet/panel surface.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DialogStyle {
-    /// Corner radius in logical pixels.
+
     pub radius: f32,
-    /// Background glass alpha (`0..=1`).
+
     pub glass_alpha: f32,
-    /// Optional elevated shadow.
+
     pub elevation: Elevation,
-    /// Outline width.
+
     pub outline_width: f32,
-    /// Outline alpha.
+
     pub outline_alpha: f32,
 }
 
 impl DialogStyle {
-    /// Default glass dialog surface matching the shell overlays.
+
     pub fn glass(radius: f32, glass_alpha: f32) -> Self {
         Self {
             radius,
@@ -301,7 +276,6 @@ impl DialogStyle {
     }
 }
 
-/// Paints a modal scrim over `rect` using the theme's scrim colour.
 pub fn paint_scrim(
     scene: &mut Scene,
     rect: Rect,
@@ -328,8 +302,6 @@ pub fn paint_scrim(
     );
 }
 
-/// Paints a dialog/sheet/popover surface: shadow, tinted glass fill and
-/// outline. Returns nothing; draw panel content afterwards.
 pub fn paint_dialog_surface(
     scene: &mut Scene,
     rect: Rect,
@@ -366,22 +338,21 @@ pub fn paint_dialog_surface(
     );
 }
 
-/// Visual style for a settings row / list tile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ListTileStyle {
-    /// Horizontal inner padding.
+
     pub pad_x: f32,
-    /// Top inner padding.
+
     pub pad_y: f32,
-    /// Title font size.
+
     pub title_size: f32,
-    /// Title font weight.
+
     pub title_weight: u16,
-    /// Description font size.
+
     pub desc_size: f32,
-    /// Description font weight.
+
     pub desc_weight: u16,
-    /// Gap between title and description.
+
     pub gap: f32,
 }
 
@@ -399,34 +370,30 @@ impl Default for ListTileStyle {
     }
 }
 
-/// A settings/list row with title, description, optional state overlay and
-/// per-corner radii. Trailing controls are painted by the caller inside the
-/// reserved trailing width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ListTileSpec<'a> {
-    /// Row bounds.
+
     pub rect: Rect,
-    /// Corner radii `[tl, tr, br, bl]`.
+
     pub radii: [f32; 4],
-    /// Row container fill.
+
     pub fill: Rgba,
-    /// Optional hover/press overlay covering the row.
+
     pub overlay: Option<Rgba>,
-    /// Title text.
+
     pub title: &'a str,
-    /// Description text.
+
     pub description: &'a str,
-    /// Width reserved for trailing controls (shrinks the description wrap).
+
     pub trailing_width: f32,
-    /// Whether the row is enabled; disabled rows dim their ink.
+
     pub enabled: bool,
-    /// Title ink.
+
     pub title_ink: Rgba,
-    /// Description ink.
+
     pub desc_ink: Rgba,
 }
 
-/// Paints a settings/list tile container and text block.
 pub fn paint_list_tile(scene: &mut Scene, spec: &ListTileSpec<'_>, style: &ListTileStyle) {
     let rect = spec.rect;
     if rect.w <= 0.0 || rect.h <= 0.0 {
@@ -480,7 +447,6 @@ pub fn paint_list_tile(scene: &mut Scene, spec: &ListTileSpec<'_>, style: &ListT
     }
 }
 
-/// Paints a rounded card surface used for settings groups and general cards.
 pub fn paint_card_surface(scene: &mut Scene, rect: Rect, radius: f32, fill: Rgba) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
@@ -488,8 +454,6 @@ pub fn paint_card_surface(scene: &mut Scene, rect: Rect, radius: f32, fill: Rgba
     scene.round_rect(rect.x, rect.y, rect.w, rect.h, radius, fill);
 }
 
-/// Paints a marquee/band-selection rectangle: translucent accent fill with a
-/// solid accent outline.
 pub fn paint_selection_band(scene: &mut Scene, rect: Rect, theme: &ThemePalette) {
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;

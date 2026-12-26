@@ -1,4 +1,5 @@
-//! Minimal rectangle disjoint damage coverage without external dependencies.
+//! Minimal rectangle disjoint damage coverage without external.
+
 use smallvec::SmallVec;
 use smithay::utils::{Rectangle, Size};
 

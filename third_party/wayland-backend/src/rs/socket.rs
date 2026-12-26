@@ -1,4 +1,4 @@
-//! Wayland socket manipulation
+//! Wayland socket manipulation.
 
 use std::collections::VecDeque;
 use std::io::{ErrorKind, IoSlice, IoSliceMut, Result as IoResult};
@@ -18,29 +18,17 @@ use crate::rs::DEFAULT_MAX_BUFFER_SIZE;
 
 use super::wire::{parse_message, write_to_buffers, MessageParseError, MessageWriteError};
 
-/// Maximum number of FD that can be sent in a single socket message
 pub const MAX_FDS_OUT: usize = 28;
-/// Maximum number of bytes that can be sent in a single socket message
+
 pub const MAX_BYTES_OUT: usize = 4096;
 
-/*
- * Socket
- */
-
-/// A wayland socket
 #[derive(Debug)]
 pub struct Socket {
     stream: UnixStream,
 }
 
 impl Socket {
-    /// Send a single message to the socket
-    ///
-    /// A single socket message can contain several wayland messages
-    ///
-    /// The `fds` slice should not be longer than `MAX_FDS_OUT`, and the `bytes`
-    /// slice should not be longer than `MAX_BYTES_OUT` otherwise the receiving
-    /// end may lose some data.
+
     pub fn send_msg(&self, bytes: &[u8], fds: &[OwnedFd]) -> IoResult<usize> {
         #[cfg(not(any(target_os = "macos", target_os = "redox")))]
         let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
@@ -61,17 +49,6 @@ impl Socket {
         }
     }
 
-    /// Receive a single message from the socket
-    ///
-    /// Return the number of bytes received and the number of Fds received.
-    ///
-    /// Errors with `WouldBlock` is no message is available.
-    ///
-    /// A single socket message can contain several wayland messages.
-    ///
-    /// The `buffer` slice should be at least `MAX_BYTES_OUT` long and the `fds`
-    /// slice `MAX_FDS_OUT` long, otherwise some data of the received message may
-    /// be lost.
     pub fn rcv_msg(&self, buffer: &mut [u8], fds: &mut VecDeque<OwnedFd>) -> IoResult<usize> {
         #[cfg(not(any(target_os = "macos", target_os = "redox")))]
         let flags = RecvFlags::DONTWAIT | RecvFlags::CMSG_CLOEXEC;
@@ -103,7 +80,7 @@ impl Socket {
 
 impl From<UnixStream> for Socket {
     fn from(stream: UnixStream) -> Self {
-        // macOS doesn't have MSG_NOSIGNAL, but has SO_NOSIGPIPE instead
+
         #[cfg(target_os = "macos")]
         let _ = rustix::net::sockopt::set_socket_nosigpipe(&stream, true);
         Self { stream }
@@ -122,12 +99,6 @@ impl AsRawFd for Socket {
     }
 }
 
-/*
- * BufferedSocket
- */
-
-/// An adapter around a raw Socket that directly handles buffering and
-/// conversion from/to wayland messages
 #[derive(Debug)]
 pub struct BufferedSocket {
     socket: Socket,
@@ -139,7 +110,7 @@ pub struct BufferedSocket {
 }
 
 impl BufferedSocket {
-    /// Wrap a Socket into a Buffered Socket
+
     pub fn new(socket: Socket, max_buffer_size: Option<usize>) -> Self {
         Self {
             socket,
@@ -151,7 +122,6 @@ impl BufferedSocket {
         }
     }
 
-    /// Flush the contents of the outgoing buffer into the socket
     pub fn flush(&mut self) -> IoResult<()> {
         let bytes = self.out_data.get_contents();
         let fds = &self.out_fds;
@@ -162,24 +132,17 @@ impl BufferedSocket {
             let mut bytes_to_write = &bytes[written_bytes..];
             let mut fds_to_write = &fds[written_fds..];
             if fds_to_write.len() > MAX_FDS_OUT {
-                // While we need to send more than MAX_FDS_OUT fds,
-                // send them with separate send_msg calls in MAX_FDS_OUT sized chunks
-                // together with 1 byte of normal data.
-                // This achieves the same that libwayland does in wl_connection_flush
-                // and ensures that all file descriptors are sent
-                // before we run out of bytes of normal data to send.
+
                 bytes_to_write = &bytes_to_write[..1];
                 fds_to_write = &fds_to_write[..MAX_FDS_OUT];
             }
             if bytes_to_write.len() > MAX_BYTES_OUT {
-                // Also ensure the MAX_BYTES_OUT limit, this stays redundant as long
-                // as self.out_data has a fixed MAX_BYTES_OUT size and cannot grow.
+
                 bytes_to_write = &bytes_to_write[..MAX_BYTES_OUT];
             }
             match self.socket.send_msg(bytes_to_write, fds_to_write) {
                 Ok(0) => {
-                    // This branch should be unreachable because
-                    // a non-zero sized send or sendmsg should never return 0
+
                     written_fds += fds_to_write.len();
                     break;
                 }
@@ -193,21 +156,13 @@ impl BufferedSocket {
                 }
             }
         }
-        // Either the flush is done or got an error, so clean up and
-        // remove the data and the fds which were sent form the outgoing buffers
+
         self.out_data.offset(written_bytes);
         self.out_data.move_to_front();
         self.out_fds.drain(..written_fds);
         ret
     }
 
-    // internal method
-    //
-    // attempts to write a message in the internal out buffers,
-    // returns true if successful
-    //
-    // if false is returned, it means there is not enough space
-    // in the buffer
     fn attempt_write_message(&mut self, msg: &Message<u32, RawFd>) -> IoResult<bool> {
         let fds_len = self.out_fds.len();
         loop {
@@ -230,54 +185,39 @@ impl BufferedSocket {
         }
     }
 
-    /// Write a message to the outgoing buffer
-    ///
-    /// This method may flush the internal buffer if necessary (if it is full).
-    ///
-    /// If the message is too big to fit in the buffer, the error `Error::Sys(E2BIG)`
-    /// will be returned.
     pub fn write_message(&mut self, msg: &Message<u32, RawFd>) -> IoResult<()> {
         if !self.attempt_write_message(msg)? {
-            // the attempt failed, there is not enough space in the buffer
-            // we need to flush it
+
             if let Err(e) = self.flush() {
                 if e.kind() != ErrorKind::WouldBlock {
                     return Err(e);
                 }
             }
             if !self.attempt_write_message(msg)? {
-                // If this fails again, this means the message is too big
-                // to be transmitted at all
+
                 return Err(rustix::io::Errno::TOOBIG.into());
             }
         }
         Ok(())
     }
 
-    /// Try to fill the incoming buffers of this socket, to prepare
-    /// a new round of parsing.
     pub fn fill_incoming_buffers(&mut self) -> IoResult<()> {
-        // reorganize the buffers
+
         self.in_data.move_to_front();
-        // receive a message
+
         let in_bytes = {
             let bytes = self.in_data.get_writable_storage();
             self.socket.rcv_msg(bytes, &mut self.in_fds)?
         };
         if in_bytes == 0 {
-            // the other end of the socket was closed
+
             return Err(rustix::io::Errno::PIPE.into());
         }
-        // advance the storage
+
         self.in_data.advance(in_bytes);
         Ok(())
     }
 
-    /// Read and deserialize a single message from the incoming buffers socket
-    ///
-    /// This method requires one closure that given an object id and an opcode,
-    /// must provide the signature of the associated request/event, in the form of
-    /// a `&'static [ArgumentType]`.
     pub fn read_one_message<F>(
         &mut self,
         mut signature: F,
@@ -299,7 +239,7 @@ impl BufferedSocket {
                     Err(e) => return Err(e),
                 }
             } else {
-                // no signature found ?
+
                 return Err(MessageParseError::Malformed);
             }
         };
@@ -310,7 +250,7 @@ impl BufferedSocket {
     }
 
     pub fn set_max_buffer_size(&mut self, max_buffer_size: Option<usize>) {
-        // TODO: what if it decreases?
+
         self.max_buffer_size = max_buffer_size.map(round_max_buffer_size);
     }
 }
@@ -327,9 +267,6 @@ impl AsFd for BufferedSocket {
     }
 }
 
-/*
- * Buffer
- */
 #[derive(Debug)]
 struct Buffer<T: Copy> {
     storage: Vec<T>,
@@ -342,12 +279,10 @@ impl<T: Copy + Default> Buffer<T> {
         Self { storage: vec![T::default(); size], occupied: 0, offset: 0 }
     }
 
-    /// Advance the internal counter of occupied space
     fn advance(&mut self, bytes: usize) {
         self.occupied += bytes;
     }
 
-    /// Advance the read offset of current occupied space
     fn offset(&mut self, bytes: usize) {
         self.offset += bytes;
     }
@@ -357,28 +292,20 @@ impl<T: Copy + Default> Buffer<T> {
         self.storage.resize_with(new_len, Default::default);
     }
 
-    /// Clears the contents of the buffer
-    ///
-    /// This only sets the counter of occupied space back to zero,
-    /// allowing previous content to be overwritten.
     #[allow(unused)]
     fn clear(&mut self) {
         self.occupied = 0;
         self.offset = 0;
     }
 
-    /// Get the current contents of the occupied space of the buffer
     fn get_contents(&self) -> &[T] {
         &self.storage[(self.offset)..(self.occupied)]
     }
 
-    /// Get mutable access to the unoccupied space of the buffer
     fn get_writable_storage(&mut self) -> &mut [T] {
         &mut self.storage[(self.occupied)..]
     }
 
-    /// Move the unread contents of the buffer to the front, to ensure
-    /// maximal write space availability
     fn move_to_front(&mut self) {
         if self.occupied > self.offset {
             self.storage.copy_within((self.offset)..(self.occupied), 0)
@@ -408,10 +335,6 @@ mod tests {
         stat1.st_dev == stat2.st_dev && stat1.st_ino == stat2.st_ino
     }
 
-    // check if two messages are equal
-    //
-    // if arguments contain FDs, check that the fd point to
-    // the same file, rather than are the same number.
     fn assert_eq_msgs<Fd: AsRawFd + std::fmt::Debug>(
         msg1: &Message<u32, Fd>,
         msg2: &Message<u32, Fd>,
@@ -485,8 +408,8 @@ mod tests {
             sender_id: 42,
             opcode: 7,
             args: smallvec![
-                Argument::Fd(1), // stdin
-                Argument::Fd(0), // stdout
+                Argument::Fd(1),
+                Argument::Fd(0),
             ],
         };
 
@@ -529,8 +452,8 @@ mod tests {
                 sender_id: 42,
                 opcode: 1,
                 args: smallvec![
-                    Argument::Fd(1), // stdin
-                    Argument::Fd(0), // stdout
+                    Argument::Fd(1),
+                    Argument::Fd(0),
                 ],
             },
             Message {
@@ -538,7 +461,7 @@ mod tests {
                 opcode: 2,
                 args: smallvec![
                     Argument::Uint(3),
-                    Argument::Fd(2), // stderr
+                    Argument::Fd(2),
                 ],
             },
         ];

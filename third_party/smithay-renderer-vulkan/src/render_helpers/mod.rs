@@ -8,7 +8,6 @@ pub mod vulkan {
     pub use crate::*;
 }
 
-/// Helper function to copy pixel bytes from a mapped texture into a Vec.
 pub fn mapping_to_vec<R>(renderer: &mut R, mapping: &R::TextureMapping) -> anyhow::Result<Vec<u8>>
 where
     R: smithay::backend::renderer::ExportMem,

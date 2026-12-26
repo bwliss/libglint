@@ -1,12 +1,7 @@
-//! Core interfaces of the protocol
-//!
-//! This module contains hard-coded interfaces for `wl_display`, `wl_registry` and `wl_callback`.
-//! These interfaces are frozen in the protocol and can never change. They are the only interfaces
-//! which the backends need to be aware of in particular.
+//! Core interfaces of the protocol This module contains hard-coded.
 
 use crate::protocol::{AllowNull, ArgumentType, Interface, MessageDesc, ANONYMOUS_INTERFACE};
 
-/// Interface `wl_display`
 pub static WL_DISPLAY_INTERFACE: Interface = Interface {
     name: "wl_display",
     version: 1,
@@ -53,7 +48,6 @@ pub static WL_DISPLAY_INTERFACE: Interface = Interface {
     c_ptr: None,
 };
 
-/// Interface `wl_registry`
 pub static WL_REGISTRY_INTERFACE: Interface = Interface {
     name: "wl_registry",
     version: 1,
@@ -91,7 +85,6 @@ pub static WL_REGISTRY_INTERFACE: Interface = Interface {
     c_ptr: None,
 };
 
-/// Interface `wl_callback`
 pub static WL_CALLBACK_INTERFACE: Interface = Interface {
     name: "wl_callback",
     version: 1,

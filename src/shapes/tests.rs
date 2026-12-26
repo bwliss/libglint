@@ -40,7 +40,7 @@ fn normalized_outlines_are_finite_closed_and_inside_unit_square() {
         for cubic in &outline.cubics {
             for v in cubic.points {
                 assert!(v.is_finite(), "{:?} has non-finite point", shape);
-                // Control points may lie slightly outside the fitted curve bounds.
+
                 assert!(
                     (-0.15..=1.15).contains(&v),
                     "{:?} control point {v} outside normalized bounds",
@@ -128,19 +128,19 @@ fn circle_and_square_geometry_symmetry() {
     let min = square.iter().copied().fold(f32::MAX, f32::min);
     assert!(approx(min, 1.0, 0.002), "square min {min}");
     assert!(approx(max, 1.1657, 0.002), "square max {max}");
-    // 4-fold symmetry: r[i] == r[i + 36] for the 144 sample table.
+
     for i in 0..36 {
         assert!(
             approx(square[i], square[i + 36], 1e-4),
             "square asym at {i}"
         );
     }
-    // 8-fold symmetry for sunny.
+
     let sunny = MaterialShape::Sunny.radii();
     for i in 0..18 {
         assert!(approx(sunny[i], sunny[i + 18], 1e-4), "sunny asym at {i}");
     }
-    // 12-fold symmetry for cookie12.
+
     let cookie12 = MaterialShape::Cookie12Sided.radii();
     for i in 0..12 {
         assert!(approx(cookie12[i], cookie12[i + 12], 1e-4));
@@ -190,7 +190,7 @@ fn radial_outline_matches_lucid_formula() {
     let bx = square_outline.bounds();
     assert!(bx[0] >= -0.01 && bx[1] >= -0.01);
     assert!(bx[2] <= 1.01 && bx[3] <= 1.01);
-    // Radial linear mix must equal the table formula.
+
     let mixed = morph_radii(MaterialShape::Circle, MaterialShape::Square, 0.5);
     for i in 0..RADIAL_SAMPLES {
         assert!(approx(mixed[i], (1.0 + square[i]) / 2.0, 1e-6));
@@ -244,7 +244,6 @@ fn point_segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     distance(p[0] - q[0], p[1] - q[1])
 }
 
-/// Symmetric Hausdorff distance between flattened closed outlines.
 fn outline_hausdorff(a: &ShapeGeometry, b: &ShapeGeometry) -> f32 {
     let pa = a.flatten(0.001);
     let pb = b.flatten(0.001);
@@ -264,7 +263,7 @@ fn outline_hausdorff(a: &ShapeGeometry, b: &ShapeGeometry) -> f32 {
 }
 
 fn point_at_outline(outline: &ShapeGeometry, u: f32) -> [f32; 2] {
-    // Sample by cumulative chord length after flattening.
+
     let pts = outline.flatten(0.0005);
     let mut lengths = Vec::with_capacity(pts.len());
     let mut total = 0.0f32;
@@ -348,7 +347,7 @@ fn morph_midpoint_and_continuity() {
         bounds[2] - bounds[0] > 0.6 && bounds[3] - bounds[1] > 0.6,
         "{bounds:?}"
     );
-    // Shape area grows from circle (pi/4) to rounded square (~0.97).
+
     let area_circle = polygon_area(&MaterialShape::Circle.outline());
     let area_mid = polygon_area(&mid);
     let area_square = polygon_area(&MaterialShape::Square.outline());
@@ -356,7 +355,7 @@ fn morph_midpoint_and_continuity() {
         area_circle < area_mid && area_mid < area_square + 0.005,
         "{area_circle} {area_mid} {area_square}"
     );
-    // Continuity: small progress steps produce small geometric motion.
+
     let a = morph.outline(0.50);
     let b = morph.outline(0.51);
     let mut worst = 0.0f32;
@@ -367,7 +366,7 @@ fn morph_midpoint_and_continuity() {
         worst = worst.max(distance(pa[0] - pb[0], pa[1] - pb[1]));
     }
     assert!(worst < 0.12, "morph discontinuity {worst}");
-    // Extrapolation is finite (spring overshoot support).
+
     for progress in [-0.2, 1.2] {
         let o = morph.outline(progress);
         assert!(o
@@ -417,8 +416,7 @@ fn tessellation_covers_each_shape_and_has_valid_triangles() {
             assert!(tri_area.is_finite());
             area += tri_area;
             let centroid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
-            // Sliver triangles from curve flattening can have centroids a
-            // few 1e-5 outside the independently flattened outline.
+
             assert!(
                 outline.contains(centroid) || point_near_outline(&outline, centroid, 0.004),
                 "{shape:?} triangle centroid {centroid:?} outside outline"
@@ -497,28 +495,25 @@ fn primitive_circle_rectangle_star_constructors_work() {
 #[test]
 fn ring_arc_geometry_has_round_caps_and_closed_full_ring() {
     use std::f32::consts::{FRAC_PI_2, PI};
-    // Quarter ring from twelve o'clock, clockwise: the end cap bulges
-    // past the end angle along the tangent by thickness/2.
+
     let arc = ring_arc_geometry(-FRAC_PI_2, PI * 0.5, 0.44, 0.08, 32);
     let pts = arc.flatten(0.001);
     assert!(pts.len() > 40, "points {}", pts.len());
-    // End mid-point is at angle 0 (3 o'clock), mid radius 0.40 from centre.
-    // The cap tip sits thickness/2 further along +y (tangent at 3 o'clock,
-    // clockwise travel) from that mid-point.
+
     let tip_ok = pts.iter().any(|p| {
         let dx = p[0] - 0.5;
         let dy = p[1] - 0.5;
         (dx - 0.40).abs() < 0.01 && (dy - 0.04).abs() < 0.01
     });
     assert!(tip_ok, "end cap tip missing: {pts:?}");
-    // Start cap tip bulges opposite travel from the top mid-point.
+
     let start_ok = pts.iter().any(|p| {
         let dx = p[0] - 0.5;
         let dy = p[1] - 0.5;
         (dx + 0.04).abs() < 0.01 && (dy + 0.40).abs() < 0.01
     });
     assert!(start_ok, "start cap tip missing: {pts:?}");
-    // Full turn: closed annulus, every point on outer or inner radius.
+
     let full = ring_arc_geometry(0.0, PI * 2.0, 0.44, 0.08, 64);
     for p in full.flatten(0.001) {
         let dx = p[0] - 0.5;

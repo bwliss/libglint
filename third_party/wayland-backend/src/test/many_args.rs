@@ -30,7 +30,7 @@ macro_rules! serverdata_impls {
                     assert_eq!(*f, 4589);
                     assert_eq!(&**a, &[1, 2, 3, 4, 5, 6, 7, 8, 9]);
                     assert_eq!(&***s, CStr::from_bytes_with_nul(b"I like trains\0").unwrap());
-                    // compare the fd to stdin
+
                     let stat1 = rustix::fs::fstat(&fd).unwrap();
                     let stat2 = rustix::fs::fstat(std::io::stdin()).unwrap();
                     assert_eq!(stat1.st_dev, stat2.st_dev);
@@ -71,7 +71,7 @@ macro_rules! serverdata_impls {
                             Argument::Fixed(9823),
                             Argument::Array(Box::new(vec![10, 20, 30, 40, 50, 60, 70, 80, 90])),
                             Argument::Str(Some(Box::new(CString::new("I want cake".as_bytes()).unwrap()))),
-                            Argument::Fd(1), // stdout
+                            Argument::Fd(1),
                         ],
                     ))
                     .unwrap();
@@ -103,7 +103,7 @@ macro_rules! clientdata_impls {
                     assert_eq!(*f, 9823);
                     assert_eq!(&**a, &[10, 20, 30, 40, 50, 60, 70, 80, 90]);
                     assert_eq!(&***s, CStr::from_bytes_with_nul(b"I want cake\0").unwrap());
-                    // compare the fd to stdout
+
                     let stat1 = rustix::fs::fstat(&fd).unwrap();
                     let stat2 = rustix::fs::fstat(std::io::stdout()).unwrap();
                     assert_eq!(stat1.st_dev, stat2.st_dev);
@@ -122,7 +122,6 @@ macro_rules! clientdata_impls {
 clientdata_impls!(client_rs);
 clientdata_impls!(client_sys);
 
-// create a global and send the many_args method
 expand_test!(many_args, {
     let (tx, rx) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut server = server_backend::Backend::new().unwrap();
@@ -132,10 +131,8 @@ expand_test!(many_args, {
     let server_data = Arc::new(ServerData(AtomicBool::new(false)));
     let client_data = Arc::new(ClientData(AtomicBool::new(false)));
 
-    // Prepare a global
     server.handle().create_global(&interfaces::TEST_GLOBAL_INTERFACE, 1, server_data.clone());
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -144,7 +141,7 @@ expand_test!(many_args, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -170,7 +167,6 @@ expand_test!(many_args, {
     client.prepare_read().unwrap().read().unwrap();
     assert!(client_data.0.load(Ordering::SeqCst));
 
-    // send the many_args request
     client
         .send_request(
             message!(
@@ -184,7 +180,7 @@ expand_test!(many_args, {
                     Argument::Str(Some(Box::new(
                         CString::new("I like trains".as_bytes()).unwrap()
                     ))),
-                    Argument::Fd(0), // stdin
+                    Argument::Fd(0),
                 ],
             ),
             None,

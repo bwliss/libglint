@@ -4,10 +4,7 @@
 use super::*;
 
 impl Scene {
-    /// Mirrors the scene vertically around `height / 2` while keeping text
-    /// upright. Shapes keep their upright orientation and only move; rounded
-    /// rectangle corner radii swap top and bottom so hanging shapes stay on
-    /// the correct side. Used by Lucid's bottom bar (`barBottom`).
+
     pub fn mirrored_y(mut self, height: f32) -> Self {
         for rect in &mut self.rects {
             rect.y = height - rect.y - rect.h;
@@ -48,14 +45,10 @@ impl Scene {
         self
     }
 
-    /// Adds foreground content with a blur radius to the scene.
     pub fn blur_foreground(&mut self, content: Scene, radius: f32) {
         self.foreground_blur = Some((Box::new(content), radius, None, 0.0));
     }
 
-    /// Like [`Scene::blurred`] but the blurred composite is masked to
-    /// `clip` (logical `x, y, w, h` + corner `radius`), so the blur
-    /// cannot bleed outside the panel it backs.
     pub fn blurred_clipped(self, radius: f32, clip: BlurClip) -> Self {
         if radius <= 0.25 {
             return self;
@@ -66,14 +59,6 @@ impl Scene {
         scene
     }
 
-    /// Frosts this scene's own content behind `clip`: the scene keeps
-    /// painting sharp, and a Gaussian-blurred copy of it is composited
-    /// over the top masked to `clip` (with `clip.feather` softening
-    /// the boundary). Unlike [`Self::blurred_clipped`], which replaces
-    /// the scene with the masked composite — leaving everything
-    /// outside the clip transparent — this stays opaque everywhere:
-    /// outside the clip the sharp content shows, inside it reads as
-    /// frosted glass. Use for modal backdrops over a live window.
     pub fn frosted_clipped(mut self, radius: f32, clip: BlurClip, alpha: f32) -> Self {
         let strength = alpha.clamp(0.0, 1.0);
         if radius <= 0.25 || strength <= 0.001 {
@@ -85,13 +70,6 @@ impl Scene {
         self
     }
 
-    /// Like [`Self::blurred_clipped`] but always wraps, even at radius
-    /// 0: the composite is rendered to a texture and drawn back
-    /// masked to `clip`'s rounded shape, giving arbitrary scene
-    /// content (text, images, shapes) a true rounded-rect clip —
-    /// the scissor `clip` alone is rectangular and leaks content
-    /// into the panel's corner cutouts during morphs. A nonzero
-    /// `radius` additionally Gaussian-blurs the composite.
     pub fn clipped_rounded(self, radius: f32, clip: BlurClip) -> Self {
         let mut scene = Self::new([0.; 4]);
         scene.clip = self.clip;
@@ -99,7 +77,6 @@ impl Scene {
         scene
     }
 
-    /// Returns a copy of the scene with foreground content blurred.
     pub fn blurred(self, radius: f32) -> Self {
         if radius <= 0.25 {
             return self;
@@ -110,7 +87,6 @@ impl Scene {
         scene
     }
 
-    /// Creates an empty scene with the given background color.
     pub fn new(clear: Rgba) -> Self {
         Self {
             foreground_blur: None,
@@ -126,7 +102,6 @@ impl Scene {
         }
     }
 
-    /// Sets the scene's hardware scissor clip rectangle in logical pixels.
     pub fn with_clip(mut self, clip: Rect) -> Self {
         if clip.w > 0.0 && clip.h > 0.0 {
             self.clip = Some([clip.x, clip.y, clip.w, clip.h]);
@@ -136,8 +111,6 @@ impl Scene {
         self
     }
 
-    /// Draws a rounded rectangle whose alpha fades vertically from `top_alpha`
-    /// through `middle_alpha` (at 45% height) to `bottom_alpha`.
     #[allow(clippy::too_many_arguments)]
     pub fn vertical_fade_rect(
         &mut self,
@@ -171,7 +144,6 @@ impl Scene {
         self
     }
 
-    /// Pushes a pre-built shape item, validating geometry and visibility.
     pub fn shape(&mut self, mut item: ShapeItem) -> &mut Self {
         if !valid_shape_box(item.x, item.y, item.w, item.h)
             || !item.rotation.is_finite()
@@ -202,7 +174,6 @@ impl Scene {
         self
     }
 
-    /// Draws one Material shape with a flat fill.
     pub fn material_shape(
         &mut self,
         x: f32,
@@ -224,7 +195,6 @@ impl Scene {
         })
     }
 
-    /// Draws a Material shape with rotation (degrees, clockwise on screen).
     pub fn material_shape_rotated(
         &mut self,
         x: f32,
@@ -247,7 +217,6 @@ impl Scene {
         })
     }
 
-    /// Draws a real shape morph from `from` to `to` at `progress` with fill.
     #[allow(clippy::too_many_arguments)]
     pub fn shape_morph(
         &mut self,
@@ -272,7 +241,6 @@ impl Scene {
         })
     }
 
-    /// Draws a rotated shape morph.
     #[allow(clippy::too_many_arguments)]
     pub fn shape_morph_rotated(
         &mut self,
@@ -298,14 +266,6 @@ impl Scene {
         })
     }
 
-    /// Material 3 expressive loading indicator: one shape morphing through
-    /// the sequence while it turns (`t` in shape steps, 650ms each). The
-    /// AndroidX motion is evaluated by [`crate::loading`] — an underdamped
-    /// `spring(0.6, 200, visibilityThreshold = 0.1)` per step with a settle
-    /// hold, plus the continuous 4666ms global rotation and a 90° turn per
-    /// step. The clamped morph drives the shape; the raw spring value drives
-    /// the rotation overshoot. With `contained`, it sits on a
-    /// primary-container disc at 62% size.
     pub fn loading_indicator(
         &mut self,
         cx: f32,
@@ -351,7 +311,6 @@ impl Scene {
         )
     }
 
-    /// Draws a caller-provided normalized outline.
     pub fn shape_outline(
         &mut self,
         x: f32,
@@ -373,8 +332,6 @@ impl Scene {
         })
     }
 
-    /// Draws a caller-provided normalized outline with an optional
-    /// border stroke (centered on the outline path).
     pub fn shape_outline_bordered(
         &mut self,
         x: f32,
@@ -398,7 +355,6 @@ impl Scene {
         })
     }
 
-    /// Draws a filled Material shape with an optional border.
     #[allow(clippy::too_many_arguments)]
     pub fn material_shape_bordered(
         &mut self,
@@ -423,7 +379,6 @@ impl Scene {
         })
     }
 
-    /// Adds a perspective-projected 3D card drawn in exact painter order.
     pub fn card3d(&mut self, item: Card3dItem) -> &mut Self {
         if item.alpha.is_finite()
             && item.alpha > 0.0
@@ -437,8 +392,6 @@ impl Scene {
         self
     }
 
-    /// Draws a cached native icon into `(x, y, w, h)` with `alpha` in `0..=1`.
-    /// Invalid (non-positive/non-finite) geometry or zero alpha is ignored.
     #[allow(dead_code)]
     pub fn image(
         &mut self,
@@ -478,8 +431,6 @@ impl Scene {
         self
     }
 
-    /// Draws a raster image clipped to a rounded rectangle. The radius is
-    /// clamped to half the shorter edge; `0` is equivalent to [`Scene::image`].
     #[allow(clippy::too_many_arguments)]
     pub fn image_rounded(
         &mut self,
@@ -503,24 +454,18 @@ impl Scene {
         self
     }
 
-    /// Rotates the most recently drawn image around its center, in radians.
     pub fn rotate_last_image(&mut self, radians: f32) {
         if let Some(image) = self.images.last_mut() {
             image.rotation = if radians.is_finite() { radians } else { 0.0 };
         }
     }
 
-    /// Overrides the UV crop rectangle `[u0, v0, u1, v1]` of the last image.
     pub fn crop_last_image(&mut self, crop: [f32; 4]) {
         if let Some(image) = self.images.last_mut() {
             image.crop = Some(crop);
         }
     }
 
-    /// Centre-crops the most recently pushed image to its box aspect
-    /// (`PreserveAspectCrop`): the sampled asset sub-rect matches the
-    /// box's aspect, so the image fills the box without stretching.
-    /// Use after [`Scene::image`] / [`Scene::image_rounded`].
     pub fn cover_crop_last_image(&mut self) {
         if let Some(image) = self.images.last_mut() {
             let aw = image.asset.width as f32;
@@ -541,12 +486,6 @@ impl Scene {
         }
     }
 
-    /// Cover-crops the last image as [`Self::cover_crop_last_image`], but
-    /// for an image whose painted rect is only the *visible part* of
-    /// `frame` (e.g. a horizontally scrolling tile clipped at a viewport
-    /// edge): the uv window is the sub-window of the frame's cover crop
-    /// that the visible rect covers, so the image shows the correct slice
-    /// of the full-tile picture instead of squeezing into the sliver.
     pub fn cover_crop_last_image_in(&mut self, frame: Rect) {
         if let Some(image) = self.images.last_mut() {
             let aw = image.asset.width as f32;
@@ -583,7 +522,6 @@ impl Scene {
         }
     }
 
-    /// Tints the most recently added image.
     pub fn tint_last_image(&mut self, color: Rgba, amount: f32, monochrome: bool) {
         if let Some(image) = self.images.last_mut() {
             image.tint = [color[0], color[1], color[2], amount.clamp(0.0, 1.0)];
@@ -591,7 +529,6 @@ impl Scene {
         }
     }
 
-    /// Cuts a rounded transparent region from the most recently added image.
     pub fn cutout_last_image(&mut self, cx: f32, cy: f32, w: f32, h: f32, radius: f32) {
         if w > 0.0 && h > 0.0 && cx.is_finite() && cy.is_finite() && w.is_finite() && h.is_finite()
         {
@@ -608,8 +545,6 @@ impl Scene {
         }
     }
 
-    /// Draws the compact glyph centred vertically on `center_y`, using the
-    /// supplied SVG's native portrait aspect ratio.
     #[allow(clippy::too_many_arguments)]
     pub fn compact_mark(
         &mut self,
@@ -631,12 +566,10 @@ impl Scene {
         self
     }
 
-    /// Returns the width-to-height ratio of the compact mark.
     pub fn compact_mark_aspect() -> f32 {
         COMPACT_ASPECT
     }
 
-    /// Adds the application mark to the scene.
     pub fn mark(
         &mut self,
         x: f32,
@@ -658,7 +591,7 @@ impl Scene {
     }
 
     #[allow(dead_code)]
-    /// Adds a filled rectangle and returns the scene for chaining.
+
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, fill: Rgba) -> &mut Self {
         if w > 0.0 && h > 0.0 && fill[3] > 0.0 {
             self.rects.push(RectItem {
@@ -675,7 +608,6 @@ impl Scene {
         self
     }
 
-    /// Adds a rounded rectangle and returns the scene for chaining.
     pub fn round_rect(
         &mut self,
         x: f32,
@@ -688,7 +620,6 @@ impl Scene {
         self.round_rect_radii(x, y, w, h, [radius; 4], fill)
     }
 
-    /// Adds a rounded rectangle with per-corner radii.
     pub fn round_rect_radii(
         &mut self,
         x: f32,
@@ -715,14 +646,6 @@ impl Scene {
         self
     }
 
-    /// Draws one analytic Gaussian-blurred shadow layer: the blurred
-    /// silhouette of the `(x, y, w, h)` rect at `radius`, with coverage
-    /// falling off as `0.5 * erfc(sdf / (sigma * sqrt(2)))` outside it and
-    /// plateauing at `fill` alpha inside. `sigma` is in logical pixels and
-    /// is clamped to `256`; non-finite/non-positive sigma or geometry (or
-    /// a non-visible fill) draws nothing. The caller positions the rect
-    /// (typically the cast surface shifted by the light offset) and draws
-    /// the surface itself afterwards so it occludes the plateau.
     pub fn soft_shadow_round_rect(
         &mut self,
         x: f32,
@@ -759,7 +682,6 @@ impl Scene {
         self
     }
 
-    /// Adds a rounded rectangle with a border.
     pub fn outlined_round_rect(
         &mut self,
         x: f32,
@@ -787,8 +709,6 @@ impl Scene {
         self
     }
 
-    /// Like [`outlined_round_rect`](Self::outlined_round_rect) with per-corner
-    /// radii `[top-left, top-right, bottom-right, bottom-left]`.
     pub fn outlined_round_rect_radii(
         &mut self,
         x: f32,
@@ -816,17 +736,8 @@ impl Scene {
         self
     }
 
-    /// Draws an analytic circular arc with round caps inside `(x, y, w, h)`.
-    /// The outer radius fills the rect's inscribed circle and `thickness`
-    /// runs inward, so an arc and an `outlined_round_rect` track with the
-    /// same bounds and thickness line up exactly. `start` and `sweep` are
-    /// radians clockwise from +x (screen coordinates, so `-FRAC_PI_2` is
-    /// 12 o'clock); a sweep of `TAU` or more draws a closed ring with no
-    /// caps. Coverage comes from the rect shader's analytic SDF, giving
-    /// smooth antialiased curves at any size.
     #[allow(clippy::too_many_arguments)]
-    /// Aspect-matched elliptical radial vignette scrim: `fill.a * center_ratio`
-    /// at the center, smoothly ramping to `fill.a` toward the edges/corners.
+
     pub fn vignette(
         &mut self,
         x: f32,
@@ -867,8 +778,6 @@ impl Scene {
         self
     }
 
-    /// Analytic SDF round-cap Material checkmark drawn progressively from
-    /// `0.0` (hidden) to `1.0` (fully written).
     pub fn check_mark(
         &mut self,
         x: f32,
@@ -904,7 +813,6 @@ impl Scene {
         self
     }
 
-    /// Adds an analytic ring arc with round caps.
     pub fn ring_arc(
         &mut self,
         x: f32,
@@ -944,8 +852,7 @@ impl Scene {
             h,
             radii: [limit; 4],
             fill,
-            // Thickness rides in border_width for the RingArc shader mode;
-            // the fill carries the arc colour.
+
             border: Some((thickness, fill)),
             mask: RectMask::RingArc {
                 start,
@@ -955,7 +862,6 @@ impl Scene {
         self
     }
 
-    /// Adds a filled circle and returns the scene for chaining.
     pub fn circle(&mut self, cx: f32, cy: f32, radius: f32, fill: Rgba) -> &mut Self {
         self.round_rect(
             cx - radius,
@@ -968,7 +874,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Adds left-aligned text to the scene.
+
     pub fn text(
         &mut self,
         x: f32,
@@ -1009,7 +915,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Adds text aligned to the supplied anchor.
+
     pub fn text_anchored(
         &mut self,
         x: f32,
@@ -1024,9 +930,6 @@ impl Scene {
         self.text_anchored_styled(x, y, text, size, weight, color, family, anchor, false, None)
     }
 
-    /// Anchored text with Lucid tabular/tracking overrides (see
-    /// [`TextItem::tabular`]). Widget painting uses this for clock
-    /// figures and metric values; other callers keep the heuristic.
     #[allow(clippy::too_many_arguments)]
     pub fn text_anchored_styled(
         &mut self,
@@ -1070,9 +973,6 @@ impl Scene {
         self
     }
 
-    /// Sets the GPU quad scale around the run center for the most recently
-    /// added text item (default `1.0`). Prevents re-rasterization and
-    /// hinting jumps during smooth scale animations.
     pub fn scale_last_text(&mut self, scale: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.scale = if scale.is_finite() && scale > 0.01 {
@@ -1084,9 +984,6 @@ impl Scene {
         self
     }
 
-    /// Pins glyph raster subpixel bins to `Zero` for the most recently added
-    /// text item so continuous translation animations stay free of bitmap-swap
-    /// shimmer.
     pub fn pin_last_text_subpixel(&mut self) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.pin_subpixel = true;
@@ -1094,9 +991,6 @@ impl Scene {
         self
     }
 
-    /// Applies a per-glyph vertical wave lift (and synced glow envelope)
-    /// directly on the shaped `cosmic_text` run of the most recently added
-    /// text item, preserving exact kerning and advance widths.
     pub fn text_glyph_wave(&mut self, frac: f32, amp: f32, glow_weight: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.pin_subpixel = true;
@@ -1117,7 +1011,6 @@ impl Scene {
         self
     }
 
-    /// Sets the glow used by subsequent text items.
     pub fn text_glow(&mut self, color: Rgba, radius: f32, intensity: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.glow = Some(TextGlow {
@@ -1137,8 +1030,6 @@ impl Scene {
         self
     }
 
-    /// Sets the Flex `ROND` axis (`0..=100`) on the most recently added text
-    /// item. Text faces without a `ROND` axis ignore it.
     pub fn text_rond(&mut self, rond: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.rond = if rond.is_finite() {
@@ -1150,7 +1041,6 @@ impl Scene {
         self
     }
 
-    /// Sets the Material Symbols face on the most recently added text item.
     pub fn icon_variant(&mut self, variant: IconVariant) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_variant = variant;
@@ -1158,8 +1048,6 @@ impl Scene {
         self
     }
 
-    /// Sets the Material Symbols FILL axis (`0..=1`) on the most recent text
-    /// item, overriding `symbol_filled`.
     pub fn icon_fill(&mut self, fill: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_fill = Some(if fill.is_finite() {
@@ -1171,8 +1059,6 @@ impl Scene {
         self
     }
 
-    /// Sets the Material Symbols GRAD axis (`-50..=200`) on the most recent
-    /// text item.
     pub fn icon_grad(&mut self, grad: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_grad = if grad.is_finite() {
@@ -1189,8 +1075,6 @@ impl Scene {
         self
     }
 
-    /// Sets an explicit Material Symbols opsz override (`20..=48`) on the most
-    /// recent text item. `None`/NaN clears the override and follows pixel size.
     pub fn icon_opsz(&mut self, opsz: f32) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_opsz = if opsz.is_finite() {
@@ -1202,8 +1086,6 @@ impl Scene {
         self
     }
 
-    /// Sets an explicit Material Symbols wght override (`100..=700`) on the
-    /// most recent text item.
     pub fn icon_weight(&mut self, weight: u16) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_weight =
@@ -1212,9 +1094,6 @@ impl Scene {
         self
     }
 
-    /// Applies a full [`IconAxes`] override to the most recently added text
-    /// item. This explicitly sets FILL (overriding `symbol_filled`), GRAD,
-    /// opsz and wght according to the axes' clamped values.
     pub fn icon_axes(&mut self, axes: IconAxes) -> &mut Self {
         if let Some(item) = self.texts.last_mut() {
             item.icon_fill = Some(if axes.fill.is_finite() {
@@ -1247,11 +1126,6 @@ impl Scene {
         self
     }
 
-    /// Draws a Material Symbols icon with explicit face, fill and anchor.
-    ///
-    /// `y` follows the Icons-family em-box convention (top of the square icon
-    /// box, not a text line-box top); use [`crate::render::icon_vcenter`] or
-    /// [`crate::layout::centered_icon_y`] to centre it on a point.
     #[allow(clippy::too_many_arguments)]
     pub fn text_icon(
         &mut self,
@@ -1269,10 +1143,6 @@ impl Scene {
         self.icon_variant(variant).icon_fill(fill)
     }
 
-    /// Draws a Material Symbols icon with explicit face, full variable axes and
-    /// anchor. `y` is the em-box top (use [`crate::render::icon_vcenter`]);
-    /// `axes.weight: None` uses `weight`; `axes.opsz: None` follows the
-    /// rendered pixel size.
     #[allow(clippy::too_many_arguments)]
     pub fn text_icon_axes(
         &mut self,
@@ -1291,7 +1161,7 @@ impl Scene {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Adds wrapped text lines to the scene.
+
     pub fn paragraph(
         &mut self,
         x: f32,
@@ -1330,9 +1200,7 @@ impl Scene {
         });
         self
     }
-    /// Appends another scene's items translated by `offset` and multiplied by
-    /// `alpha`. Used for slide/fade page and launcher transitions when the
-    /// renderer has no per-layer transform.
+
     pub fn append_transformed(&mut self, other: &Scene, offset: (f32, f32), alpha: f32) {
         let alpha = alpha.clamp(0.0, 1.0);
         if alpha <= 0.0 {
@@ -1473,9 +1341,6 @@ impl Scene {
         }
     }
 
-    /// Appends another scene scaled around `origin`, translated by `offset`
-    /// and multiplied by `alpha`. Text sizes and corner radii scale with the
-    /// geometry so Material pop-in transitions stay proportional.
     pub fn append_scaled_transformed(
         &mut self,
         other: &Scene,

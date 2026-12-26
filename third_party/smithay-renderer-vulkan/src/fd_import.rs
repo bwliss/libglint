@@ -1,6 +1,5 @@
-//! Import failure ownership varies in deployed drivers. A fixed pre-import budget
-//! bounds uncertain descriptors without ever closing a number the driver may
-//! already have consumed and another thread may have reused.
+//! Import failure ownership varies in deployed drivers.
+
 use std::os::fd::{IntoRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -23,7 +22,7 @@ impl FailureBudget {
             limit,
         }
     }
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
+
     #[allow(deprecated)]
     fn reserve(&self) -> Option<Permit<'_>> {
         self.occupied
@@ -62,9 +61,7 @@ struct Handoff<'a> {
 impl Drop for Handoff<'_> {
     fn drop(&mut self) {
         if let Some(permit) = self.permit.take() {
-            // EBADF proves there is no descriptor to retain at this instant.
-            // Every other outcome is ambiguous: never check identity then close,
-            // since another thread can reuse the number between those calls.
+
             if !(self.definitely_closed)(self.raw) {
                 permit.quarantine();
             }
@@ -105,8 +102,7 @@ fn with_budget_and_probe<T, E>(
     };
     match operation(raw) {
         Ok(value) => {
-            // A successful Vulkan import transfers the descriptor to the driver.
-            // Its ownership is no longer uncertain and consumes no failure slot.
+
             drop(handoff.permit.take());
             Ok(value)
         }
@@ -125,8 +121,7 @@ mod tests {
         std::fs::File::open("/dev/null").unwrap().into()
     }
     fn close_known_fixture_descriptor(raw: RawFd) {
-        // The fixture created and still owns this exact descriptor. Production
-        // failure cleanup deliberately performs no analogous reconstruction.
+
         drop(unsafe { OwnedFd::from_raw_fd(raw) });
     }
     #[test]
@@ -146,8 +141,7 @@ mod tests {
         );
         assert!(success.is_ok());
         assert_eq!(budget.occupied.load(Ordering::Acquire), 0);
-        // Inject a definite EBADF observation rather than racing unrelated
-        // parallel test file opens after this fixture closes its descriptor.
+
         let failure: Result<(), ImportError<()>> = with_budget_and_probe(
             &budget,
             || Ok(descriptor()),
@@ -198,7 +192,7 @@ mod tests {
         for raw in uncertain {
             close_known_fixture_descriptor(raw);
         }
-        // Cleanup in the fixture cannot resurrect a permanently uncertain slot.
+
         assert_eq!(budget.occupied.load(Ordering::Acquire), 2);
     }
     #[test]
@@ -210,8 +204,7 @@ mod tests {
             &budget,
             || Ok(descriptor()),
             |raw| {
-                // Atomically models a driver consuming the import followed by an
-                // unrelated file occupying its number before the error returns.
+
                 assert_eq!(unsafe { libc::dup2(replacement.as_raw_fd(), raw) }, raw);
                 reused.set(raw);
                 Err(())

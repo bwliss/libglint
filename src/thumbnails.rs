@@ -1,4 +1,5 @@
-//! Bounded background raster previews shared by Files and the desktop.
+//! Bounded background raster previews shared by Files and the.
+
 use crate::icons::{decode_backdrop_asset, IconAsset, MAX_BACKDROP_INPUT_BYTES};
 use std::collections::VecDeque;
 use std::fs::File;
@@ -26,7 +27,6 @@ struct CachedPreview {
 
 type Preview = (Source, Option<CachedPreview>);
 
-/// An in-memory LRU and at most one background decoder.
 #[derive(Default)]
 pub struct Thumbnails {
     entries: VecDeque<Preview>,
@@ -34,7 +34,7 @@ pub struct Thumbnails {
 }
 
 impl Thumbnails {
-    /// Collects a finished preview. Call from the host's regular tick.
+
     pub fn poll(&mut self) -> bool {
         let Some(rx) = self.pending.as_ref() else {
             return false;
@@ -53,14 +53,10 @@ impl Thumbnails {
         true
     }
 
-    /// Returns a pre-generated preview or schedules one bounded job.
-    /// Failures are cached against the source revision too.
     pub fn request(&mut self, path: &Path) -> Option<Arc<IconAsset>> {
         self.request_inner(path, false)
     }
 
-    /// Returns a smaller area-averaged preview sized for compact list rows
-    /// (avoids aliasing when downsampling a 160px thumbnail without mipmaps).
     pub fn request_small(&mut self, path: &Path) -> Option<Arc<IconAsset>> {
         self.request_inner(path, true)
     }
@@ -152,11 +148,9 @@ fn generate(path: &Path) -> Option<CachedPreview> {
     Some(CachedPreview { grid, list })
 }
 
-/// Reads a regular file without blocking on pipes or growing past the limit.
 pub fn read_bounded_file(path: &Path, limit: usize) -> Option<Vec<u8>> {
     use std::os::unix::fs::OpenOptionsExt;
-    // A directory entry may change between stat and open. O_NONBLOCK
-    // prevents a replacement FIFO from stalling the worker.
+
     let file: File = File::options()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
@@ -173,7 +167,6 @@ pub fn read_bounded_file(path: &Path, limit: usize) -> Option<Vec<u8>> {
     (bytes.len() <= limit).then_some(bytes)
 }
 
-/// Fits the thumbnail in a square while preserving its aspect ratio.
 pub fn paint_preview(
     scene: &mut crate::render::Scene,
     asset: Arc<IconAsset>,

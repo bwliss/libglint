@@ -48,14 +48,12 @@ expand_test!(protocol_error, {
 
     let object_id = Arc::new(Mutex::new(None));
 
-    // Prepare a global
     server.handle().create_global(
         &interfaces::TEST_GLOBAL_INTERFACE,
         3,
         Arc::new(ServerData(object_id.clone())),
     );
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -64,7 +62,7 @@ expand_test!(protocol_error, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     client
         .send_request(
             message!(
@@ -87,10 +85,8 @@ expand_test!(protocol_error, {
     client.flush().unwrap();
     server.dispatch_all_clients(&mut ()).unwrap();
 
-    // get the object_id for the global
     let oid = object_id.lock().unwrap().clone().unwrap();
 
-    // post the error
     server.handle().post_error(oid, 42, CString::new("I don't like you.".as_bytes()).unwrap());
 
     server.flush(None).unwrap();
@@ -104,7 +100,7 @@ expand_test!(protocol_error, {
             if std::any::TypeId::of::<client_backend::Backend>()
                 == std::any::TypeId::of::<client_rs::Backend>()
             {
-                // only the RS client backed can retrieve the error message
+
                 assert_eq!(err.message, "I don't like you.");
             }
         }
@@ -121,10 +117,10 @@ expand_test!(client_wrong_id, {
 
     socket
         .write_message(&Message {
-            sender_id: 1, // wl_display
-            opcode: 1,    // wl_registry
+            sender_id: 1,
+            opcode: 1,
             args: smallvec::smallvec![
-                Argument::NewId(3), // should be 2
+                Argument::NewId(3),
             ],
         })
         .unwrap();
@@ -133,7 +129,6 @@ expand_test!(client_wrong_id, {
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
-    // server should have killed us due to the error, but it might send us that error first
     let ret = socket.fill_incoming_buffers().and_then(|_| socket.fill_incoming_buffers());
     assert!(ret.is_err());
 });
@@ -147,8 +142,8 @@ expand_test!(client_wrong_opcode, {
 
     socket
         .write_message(&Message {
-            sender_id: 1, // wl_display
-            opcode: 42,   // inexistant
+            sender_id: 1,
+            opcode: 42,
             args: smallvec::smallvec![],
         })
         .unwrap();
@@ -157,7 +152,6 @@ expand_test!(client_wrong_opcode, {
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
-    // server should have killed us due to the error, but it might send us that error first
     let ret = socket.fill_incoming_buffers().and_then(|_| socket.fill_incoming_buffers());
     assert!(ret.is_err());
 });
@@ -171,8 +165,8 @@ expand_test!(client_wrong_sender, {
 
     socket
         .write_message(&Message {
-            sender_id: 2, // inexistant
-            opcode: 0,    //
+            sender_id: 2,
+            opcode: 0,
             args: smallvec::smallvec![],
         })
         .unwrap();
@@ -181,7 +175,6 @@ expand_test!(client_wrong_sender, {
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
-    // server should have killed us due to the error, but it might send us that error first
     let ret = socket.fill_incoming_buffers().and_then(|_| socket.fill_incoming_buffers());
     assert!(ret.is_err());
 });
@@ -264,16 +257,13 @@ expand_test!(protocol_error_in_request_without_object_init, {
     let _client_id = server.handle().insert_client(rx, Arc::new(())).unwrap();
     let client = client_backend::Backend::connect(tx).unwrap();
 
-    // Prepare a global
     server.handle().create_global(
         &interfaces::TEST_GLOBAL_INTERFACE,
         3,
-        // The user code will provide an user data even if it triggers a protocol error
-        // (and thus destroys the object)
+
         Arc::new(ProtocolErrorServerData),
     );
 
-    // get the registry client-side
     let client_display = client.display_id();
     let registry_id = client
         .send_request(
@@ -282,7 +272,7 @@ expand_test!(protocol_error_in_request_without_object_init, {
             Some((&interfaces::WL_REGISTRY_INTERFACE, 1)),
         )
         .unwrap();
-    // create the test global
+
     let test_global_id = client
         .send_request(
             message!(
@@ -305,7 +295,6 @@ expand_test!(protocol_error_in_request_without_object_init, {
     client.flush().unwrap();
     server.dispatch_all_clients(&mut ()).unwrap();
 
-    // Now, the client sends a request, which will trigger a protocol error
     client
         .send_request(
             message!(test_global_id, 1, [Argument::NewId(client_backend::ObjectId::null())]),
@@ -317,8 +306,6 @@ expand_test!(protocol_error_in_request_without_object_init, {
     client.flush().unwrap();
     server.dispatch_all_clients(&mut ()).unwrap();
 
-    // the server should not panic, and gracefull accept that the user did not provide any object data for
-    // the already destroyed object
 });
 
 expand_test!(protocol_version_check, {
@@ -328,7 +315,6 @@ expand_test!(protocol_version_check, {
 
     let object_id = Arc::new(Mutex::new(None));
 
-    // Prepare a global
     server.handle().create_global(
         &interfaces::TEST_GLOBAL_INTERFACE,
         2,
@@ -378,7 +364,6 @@ expand_test!(protocol_version_check, {
     server.dispatch_all_clients(&mut ()).unwrap();
     server.flush(None).unwrap();
 
-    // server should have killed us due to the error, but it might send us that error first
     let ret = socket.fill_incoming_buffers().and_then(|_| socket.fill_incoming_buffers());
     assert!(ret.is_err());
 });

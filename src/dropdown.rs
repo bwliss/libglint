@@ -1,18 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Dropdown select field: an animated chevron plus a popup [`crate::Menu`].
-//!
-//! [`DropdownMenu`] is the one dropdown used everywhere (bar/dock
-//! editor choice rows, colour-mode rows, settings selects):
-//! - the host row paints [`DropdownChevron`] / [`DropdownMenu::paint_chevron`]
-//!   in its trailing slot; the chevron turns right→down while open and
-//!   back when the popup is dismissed or a value lands;
-//! - the popup is a [`ContextMenu`] rendered on its own popup surface
-//!   (glass card, compositor blur), flipping at screen edges;
-//! - keyboard (arrows/type-ahead/enter/escape) and pointer hover are
-//!   the shared menu core's, so every dropdown behaves identically.
-//!
-//! Drive it per frame: `advance(dt)` (chevron + enter tween), keep
-//! repainting while it returns true.
+//! Dropdown select field: an animated chevron plus a popup.
 
 use crate::context_menu::{paint_rotating_chevron, ContextMenu};
 use crate::menu::{MenuEntry, MenuKey, MenuKeyOutcome, MenuMetrics};
@@ -20,13 +7,11 @@ use crate::motion::cubic_bezier_ease;
 use crate::render::{FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::theme::ThemePalette;
 
-/// Emphasized-deceleration turn for the dropdown chevron.
 const ENTER_CURVE: [f32; 4] = [0.05, 0.7, 0.1, 1.0];
 const EXIT_CURVE: [f32; 4] = [0.3, 0.0, 0.8, 0.15];
-/// Chevron turn duration (seconds).
+
 pub const DROPDOWN_CHEVRON_SECS: f32 = 0.21;
 
-/// The rotating trailing chevron of a dropdown row/field.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DropdownChevron {
     progress: f32,
@@ -43,7 +28,7 @@ impl Default for DropdownChevron {
 }
 
 impl DropdownChevron {
-    /// Creates a closed dropdown chevron.
+
     pub fn new() -> Self {
         Self {
             progress: 0.0,
@@ -54,7 +39,6 @@ impl DropdownChevron {
         }
     }
 
-    /// Sets reduced motion to the supplied value.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.reduced_motion = reduced;
         if reduced {
@@ -63,23 +47,18 @@ impl DropdownChevron {
         }
     }
 
-    /// 0 = pointing right (closed), 1 = pointing down (open).
     pub fn progress(&self) -> f32 {
         self.progress
     }
 
-    /// Returns whether the chevron points to the open state.
     pub fn is_open(&self) -> bool {
         self.to > 0.5
     }
 
-    /// Returns whether the chevron transition is active.
     pub fn is_animating(&self) -> bool {
         (self.progress - self.to).abs() > 1e-4 && !self.reduced_motion
     }
 
-    /// Targets the open (1) or closed (0) turn, continuing from the
-    /// currently painted progress so a mid-flight reversal is smooth.
     pub fn set_open(&mut self, open: bool) {
         let target = f32::from(open);
         if (self.to - target).abs() <= 1e-4 && !self.is_animating() {
@@ -96,7 +75,6 @@ impl DropdownChevron {
         }
     }
 
-    /// Advances the turn; returns true while still moving.
     pub fn advance(&mut self, dt: f32) -> bool {
         if self.reduced_motion {
             self.progress = self.to;
@@ -126,19 +104,16 @@ impl DropdownChevron {
         true
     }
 
-    /// Paints the chevron centred in `rect` (the glyph itself is sized
-    /// to the rect height by the caller).
     pub fn paint(&self, scene: &mut Scene, rect: Rect, color: Rgba) {
         paint_rotating_chevron(scene, rect, self.progress, color);
     }
 }
 
-/// A select field's popup menu + its chevron, as one widget.
 #[derive(Clone, Debug)]
 pub struct DropdownMenu {
     menu: ContextMenu,
     chevron: DropdownChevron,
-    /// Entry index pressed but not yet released (pointer activation).
+
     pressed_index: Option<usize>,
 }
 
@@ -149,7 +124,7 @@ impl Default for DropdownMenu {
 }
 
 impl DropdownMenu {
-    /// Creates a closed dropdown menu with the supplied entries.
+
     pub fn new(entries: Vec<MenuEntry>) -> Self {
         Self {
             menu: ContextMenu::new(entries),
@@ -158,51 +133,43 @@ impl DropdownMenu {
         }
     }
 
-    /// Sets reduced motion to the supplied value.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         self.menu.set_reduced_motion(reduced);
         self.chevron.set_reduced_motion(reduced);
     }
 
-    /// Returns the context menu.
     pub fn menu(&self) -> &ContextMenu {
         &self.menu
     }
-    /// Returns mutable access to the context menu.
+
     pub fn menu_mut(&mut self) -> &mut ContextMenu {
         &mut self.menu
     }
-    /// Returns the dropdown chevron.
+
     pub fn chevron(&self) -> &DropdownChevron {
         &self.chevron
     }
-    /// Returns mutable access to the dropdown chevron.
+
     pub fn chevron_mut(&mut self) -> &mut DropdownChevron {
         &mut self.chevron
     }
 
-    /// Returns the current menu entries.
     pub fn entries(&self) -> &[MenuEntry] {
         self.menu.entries()
     }
 
-    /// Sets entries to the supplied value.
     pub fn set_entries(&mut self, entries: Vec<MenuEntry>) {
         self.menu.set_entries(entries);
     }
 
-    /// Returns whether the dropdown menu is open.
     pub fn is_open(&self) -> bool {
         self.menu.is_open()
     }
 
-    /// Returns the bounds in logical coordinates.
     pub fn rect(&self) -> Rect {
         self.menu.rect()
     }
 
-    /// Opens the popup anchored at `anchor` (flipping inside `bounds`)
-    /// and turns the chevron down. Focuses `focused` when given.
     pub fn open_at(
         &mut self,
         anchor: (f32, f32),
@@ -219,7 +186,6 @@ impl DropdownMenu {
         self.pressed_index = None;
     }
 
-    /// Toggles: closes when open, otherwise opens at `anchor`.
     pub fn toggle(
         &mut self,
         anchor: (f32, f32),
@@ -235,14 +201,12 @@ impl DropdownMenu {
         }
     }
 
-    /// Closes the popup and turns the chevron back.
     pub fn close(&mut self) {
         self.menu.close();
         self.chevron.set_open(false);
         self.pressed_index = None;
     }
 
-    /// Repositions the open popup (anchor row moved, e.g. scrolled).
     pub fn reposition(
         &mut self,
         anchor: (f32, f32),
@@ -253,24 +217,20 @@ impl DropdownMenu {
         self.menu.reposition(anchor, bounds, scale, metrics);
     }
 
-    /// Drives chevron + enter tween; true while either is animating.
     pub fn advance(&mut self, dt: f32) -> bool {
         let chevron_moving = self.chevron.advance(dt);
         let menu_moving = self.menu.advance(dt);
         chevron_moving || menu_moving || self.chevron.is_animating() || self.menu.is_animating()
     }
 
-    /// Returns whether the menu or chevron transition is active.
     pub fn is_animating(&self) -> bool {
         self.chevron.is_animating() || self.menu.is_animating()
     }
 
-    /// Paints the trailing chevron for the host row.
     pub fn paint_chevron(&self, scene: &mut Scene, rect: Rect, color: Rgba) {
         self.chevron.paint(scene, rect, color);
     }
 
-    /// Paints the popup on its own surface/scene.
     pub fn paint_popup(
         &self,
         scene: &mut Scene,
@@ -282,12 +242,10 @@ impl DropdownMenu {
         self.menu.paint(scene, scale, metrics, theme, glass_alpha);
     }
 
-    /// Entry index under `(x, y)`.
     pub fn hit_at(&self, x: f32, y: f32, scale: f32, metrics: &MenuMetrics) -> Option<usize> {
         self.menu.hit_at(x, y, scale, metrics)
     }
 
-    /// Hover update; returns the hovered entry id.
     pub fn pointer_motion(
         &mut self,
         x: f32,
@@ -301,8 +259,6 @@ impl DropdownMenu {
         self.menu.pointer_motion(x, y, scale, metrics)
     }
 
-    /// Pointer press: records the pressed entry inside the popup, or
-    /// dismisses when pressed outside. Returns true when consumed.
     pub fn pointer_press(&mut self, x: f32, y: f32, scale: f32, metrics: &MenuMetrics) -> bool {
         if !self.is_open() {
             return false;
@@ -314,7 +270,6 @@ impl DropdownMenu {
         true
     }
 
-    /// Pointer release: activates when released over the pressed entry.
     pub fn pointer_release(
         &mut self,
         x: f32,
@@ -336,7 +291,6 @@ impl DropdownMenu {
         }
     }
 
-    /// Handles a menu key and reports the resulting action.
     pub fn handle_key(&mut self, key: MenuKey) -> MenuKeyOutcome {
         if !self.is_open() {
             return MenuKeyOutcome::Unhandled;
@@ -353,32 +307,31 @@ impl DropdownMenu {
     }
 }
 
-/// Visual metrics for a filterable combo box / pick list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ComboBoxStyle {
-    /// Preferred popup width in logical pixels.
+
     pub width: f32,
-    /// Maximum popup height in logical pixels.
+
     pub max_height: f32,
-    /// Field label font size.
+
     pub field_size: f32,
-    /// Field horizontal padding.
+
     pub field_pad_x: f32,
-    /// Field/popup corner radius.
+
     pub radius: f32,
-    /// Popup row height.
+
     pub row_h: f32,
-    /// Filter/search field height.
+
     pub search_h: f32,
-    /// Number of rows visible before scrolling.
+
     pub visible_rows: usize,
-    /// Popup inner padding.
+
     pub popup_pad: f32,
-    /// Popup row font size.
+
     pub font_size: f32,
-    /// Filter text size.
+
     pub search_size: f32,
-    /// Show the filter field (`None` auto-shows when entries exceed 8).
+
     pub show_search: Option<bool>,
 }
 
@@ -401,49 +354,47 @@ impl Default for ComboBoxStyle {
     }
 }
 
-/// Popup geometry shared by painting, hit-testing and pointer routing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComboBoxPopupLayout {
-    /// Outer popup card rect in window coordinates.
+
     pub card: Rect,
-    /// Filter field rect.
+
     pub search: Rect,
-    /// List content rect passed to the [`Menu`] core.
+
     pub list: Rect,
-    /// Scrollbar track.
+
     pub track: Rect,
-    /// Scrollbar thumb.
+
     pub thumb: Rect,
-    /// Visible filtered rows: `(filtered_index, entry_index, rect)`.
+
     pub rows: Vec<(usize, usize, Rect)>,
-    /// Total filtered entries.
+
     pub total: usize,
-    /// First visible filtered index.
+
     pub first_visible: usize,
-    /// Number of visible rows.
+
     pub visible_rows: usize,
 }
 
-/// Filterable combo box built on the shared [`Menu`] row core.
 #[derive(Clone, Debug, Default)]
 pub struct ComboBox {
     entries: Vec<String>,
     selected: Option<usize>,
     open: bool,
     filter: String,
-    /// Caret byte index into `filter`.
+
     pub cursor: usize,
-    /// Selection anchor byte index into `filter`.
+
     pub anchor: usize,
-    /// Index into the filtered entries currently highlighted.
+
     pub highlighted: usize,
-    /// First visible filtered index.
+
     pub first_visible: usize,
     chevron: DropdownChevron,
 }
 
 impl ComboBox {
-    /// Creates a combo box from display strings and an optional selected index.
+
     pub fn new(entries: Vec<String>, selected: Option<usize>) -> Self {
         let selected = selected.filter(|&i| i < entries.len());
         Self {
@@ -459,7 +410,6 @@ impl ComboBox {
         }
     }
 
-    /// Replaces entries and resets selection when out of range.
     pub fn set_entries(&mut self, entries: Vec<String>) {
         self.entries = entries;
         if self.selected.is_some_and(|i| i >= self.entries.len()) {
@@ -470,39 +420,32 @@ impl ComboBox {
             .min(self.filtered_indices().len().saturating_sub(1));
     }
 
-    /// Returns all entries.
     pub fn entries(&self) -> &[String] {
         &self.entries
     }
 
-    /// Returns selected entry index.
     pub fn selected(&self) -> Option<usize> {
         self.selected
     }
 
-    /// Returns selected entry text.
     pub fn selected_label(&self) -> Option<&str> {
         self.selected
             .and_then(|i| self.entries.get(i))
             .map(String::as_str)
     }
 
-    /// Sets selected entry index.
     pub fn set_selected(&mut self, index: Option<usize>) {
         self.selected = index.filter(|&i| i < self.entries.len());
     }
 
-    /// Whether the popup is open.
     pub fn is_open(&self) -> bool {
         self.open
     }
 
-    /// Current filter text.
     pub fn filter(&self) -> &str {
         &self.filter
     }
 
-    /// Updates filter text and clamps the highlight/visible window.
     pub fn set_filter(&mut self, filter: impl Into<String>) {
         self.filter = filter.into();
         self.cursor = self.cursor.min(self.filter.len());
@@ -511,7 +454,6 @@ impl ComboBox {
         self.first_visible = 0;
     }
 
-    /// Opens the popup, optionally focusing the current selection.
     pub fn open(&mut self, current_label: Option<&str>, visible_rows: usize) {
         self.open = true;
         self.chevron.set_open(true);
@@ -532,23 +474,19 @@ impl ComboBox {
         self.ensure_visible(visible_rows);
     }
 
-    /// Closes the popup and retracts the chevron.
     pub fn close(&mut self) {
         self.open = false;
         self.chevron.set_open(false);
     }
 
-    /// Advances the chevron tween; true while animating.
     pub fn advance(&mut self, dt: f32) -> bool {
         self.chevron.advance(dt)
     }
 
-    /// Chevron animation progress (`0` closed, `1` open).
     pub fn chevron_progress(&self) -> f32 {
         self.chevron.progress()
     }
 
-    /// Indices of entries matching the current case-insensitive filter.
     pub fn filtered_indices(&self) -> Vec<usize> {
         let query = self.filter.trim().to_lowercase();
         self.entries
@@ -559,7 +497,6 @@ impl ComboBox {
             .collect()
     }
 
-    /// Keeps `highlighted` and `first_visible` inside `visible_rows`.
     pub fn ensure_visible(&mut self, visible_rows: usize) {
         let total = self.filtered_indices().len();
         let rows = visible_rows.max(1);
@@ -577,7 +514,6 @@ impl ComboBox {
         self.first_visible = self.first_visible.min(total.saturating_sub(rows));
     }
 
-    /// Moves the highlighted row by `delta` in the filtered list.
     pub fn move_highlight(&mut self, delta: i32, visible_rows: usize) {
         let total = self.filtered_indices().len();
         if total == 0 {
@@ -588,20 +524,17 @@ impl ComboBox {
         self.ensure_visible(visible_rows);
     }
 
-    /// Moves highlight to the first matching entry (Home).
     pub fn highlight_first(&mut self) {
         self.highlighted = 0;
         self.first_visible = 0;
     }
 
-    /// Moves highlight to the last matching entry (End).
     pub fn highlight_last(&mut self, visible_rows: usize) {
         let total = self.filtered_indices().len();
         self.highlighted = total.saturating_sub(1);
         self.ensure_visible(visible_rows);
     }
 
-    /// Activates the highlighted filtered row; returns the chosen entry index.
     pub fn activate_highlighted(&mut self) -> Option<usize> {
         let filtered = self.filtered_indices();
         let entry = *filtered.get(self.highlighted)?;
@@ -610,7 +543,6 @@ impl ComboBox {
         Some(entry)
     }
 
-    /// Scrolls the visible window by `delta` rows.
     pub fn scroll_rows(&mut self, delta: i32, visible_rows: usize) {
         let total = self.filtered_indices().len();
         let rows = visible_rows.max(1);
@@ -619,15 +551,12 @@ impl ComboBox {
             (self.first_visible as i64 + i64::from(delta)).clamp(0, max_first as i64) as usize;
     }
 
-    /// Builds the popup layout below (or above) `trigger` within `bounds`.
-    /// Returns whether the popup shows the filter field.
     pub fn shows_search(&self, style: &ComboBoxStyle) -> bool {
         style
             .show_search
             .unwrap_or(self.entries.len() > 8 || !self.filter.is_empty())
     }
 
-    /// Computes popup geometry for the open combo box.
     pub fn popup_layout(
         &self,
         trigger: Rect,
@@ -724,7 +653,6 @@ impl ComboBox {
         }
     }
 
-    /// Paints the closed/open combo field surface, label and chevron.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_field(
         &self,
@@ -827,9 +755,6 @@ impl ComboBox {
         );
     }
 
-    /// Paints the popup on its own surface (or overlay layer). The row list
-    /// is drawn by the shared [`Menu`] core, giving combo boxes the same row
-    /// visuals, check marks and hover/focus treatment as every menu.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_popup(
         &self,
@@ -861,10 +786,6 @@ impl ComboBox {
         );
     }
 
-    /// Paints popup chrome and optionally separates the scrolling rows into a
-    /// clipped layer. Row geometry comes from the same layout used for hits.
-    /// A host can suppress the highlight while scrolling and provide the
-    /// scrollbar's hover and drag progress.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_popup_layers(
         &self,
@@ -956,7 +877,7 @@ impl ComboBox {
             };
             crate::field::paint_text_field(scene, search, &field_spec, &field_style, &colors);
         }
-        // Menu core rows.
+
         let entries: Vec<crate::menu::MenuEntry> = layout
             .rows
             .iter()
@@ -990,8 +911,7 @@ impl ComboBox {
             } else {
                 &mut *scene
             };
-            // Metrics are already in physical coordinates; Menu scales
-            // them once, so use the unscaled style here.
+
             menu.paint_entries_in(rows_scene, rows_card, 1.0, &metrics, theme, glass, alpha);
         }
         if layout.thumb.h > 0.0 {
@@ -1034,7 +954,6 @@ impl ComboBox {
         }
     }
 
-    /// Returns the entry index under popup-local point `(x, y)`.
     pub fn hit_test_popup(
         &self,
         layout: &ComboBoxPopupLayout,
@@ -1055,8 +974,6 @@ impl ComboBox {
         None
     }
 
-    /// Paints the wall behind the popup on its own surface (transparent
-    /// fallback; the host can use a compositor-blurred popup surface).
     pub fn clear_popup_surface(&mut self) -> Scene {
         let _ = &mut self.open;
         Scene::new([0.0; 4])
@@ -1079,9 +996,6 @@ fn menu_metrics(style: &ComboBoxStyle, scale: f32) -> crate::menu::MenuMetrics {
     .scaled(scale)
 }
 
-/// Paints a closed/active select-field surface with display text and a
-/// rotating chevron without owning a [`ComboBox`] state (for hosts whose
-/// selection lives in their own preference model).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_select_field(
     scene: &mut Scene,
@@ -1203,7 +1117,7 @@ mod tests {
         assert!(chevron.advance(0.1));
         let mid = chevron.progress();
         assert!(mid > 0.0 && mid < 1.0, "{mid}");
-        // Mid-flight reversal continues from the painted progress.
+
         chevron.set_open(false);
         assert_eq!(chevron.progress(), mid);
         chevron.advance(1.0);

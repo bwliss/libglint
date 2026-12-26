@@ -1,5 +1,5 @@
-//! Owned-source compiler process. Parent pipe ends are nonblocking, and inherited grandchild
-//! pipe ends cannot extend the deadline. Only this Child is killed/reaped; no session/group kill.
+//! Owned-source compiler process.
+
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::process::{Child, Command, Stdio};
@@ -24,7 +24,7 @@ impl Default for Limits {
     }
 }
 fn nonblocking(fd: RawFd) -> io::Result<()> {
-    // These are our private pipe ends, never a client/shared application descriptor.
+
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
         return Err(io::Error::last_os_error());
@@ -36,8 +36,7 @@ fn stop(child: &mut Child, already_reaped: bool) {
         return;
     }
     let _ = child.kill();
-    // A kernel-uninterruptible child can retain this fixed worker slot until SIGKILL completes.
-    // No unbounded reaper thread or replacement compiler is spawned for such a child.
+
     loop {
         match child.try_wait() {
             Ok(Some(_)) | Err(_) => break,
@@ -47,7 +46,7 @@ fn stop(child: &mut Child, already_reaped: bool) {
 }
 fn take_pipe(pipe: &mut impl Read, bytes: &mut Vec<u8>, limit: usize) -> io::Result<bool> {
     let mut buffer = [0u8; 16 * 1024];
-    // At most one chunk per turn keeps both stdout and stderr draining fairly.
+
     match pipe.read(&mut buffer) {
         Ok(0) => Ok(true),
         Ok(size) => {
@@ -188,7 +187,7 @@ pub(super) fn process(
                 .saturating_duration_since(now)
                 .as_millis()
                 .clamp(1, 10) as i32;
-            // SAFETY: the descriptor array and all referenced private pipes remain live.
+
             if unsafe {
                 libc::poll(
                     descriptors.as_mut_ptr(),
@@ -204,7 +203,7 @@ pub(super) fn process(
             }
         }
     })();
-    // All parent pipe ends have dropped before cleanup. Reaping never waits for inherited pipes.
+
     stop(&mut child, reaped);
     result
 }

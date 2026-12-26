@@ -1,31 +1,26 @@
 //! CPU coverage masks.
-//!
-//! These are used for deterministic tests, hit-testing, and as a fallback when
-//! the GPU path is unavailable. The GPU renderer uses the same signed-distance
-//! math, so a mask is also a useful reference image for shader regressions.
 
 use thiserror::Error;
 
 use crate::sdf::{rounded_rect_coverage, rounded_rect_sdf};
 use crate::style::{shadow_box_radius, CornerRadius, ShadowStyle};
 
-/// Mask construction errors.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum MaskError {
-    /// Width or height was zero.
+
     #[error("mask dimensions must be non-zero (got {width}x{height})")]
     Empty {
-        /// Requested width.
+
         width: u32,
-        /// Requested height.
+
         height: u32,
     },
-    /// The requested allocation is larger than the addressable buffer.
+
     #[error("mask dimensions {width}x{height} are too large")]
     TooLarge {
-        /// Requested width.
+
         width: u32,
-        /// Requested height.
+
         height: u32,
     },
 }
@@ -41,7 +36,6 @@ fn checked_len(width: u32, height: u32) -> Result<usize, MaskError> {
     Ok(len)
 }
 
-/// An 8-bit alpha mask, one byte per pixel, row-major.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mask {
     width: u32,
@@ -50,7 +44,7 @@ pub struct Mask {
 }
 
 impl Mask {
-    /// Creates an empty (fully transparent) mask.
+
     pub fn empty(width: u32, height: u32) -> Result<Self, MaskError> {
         let len = checked_len(width, height)?;
         Ok(Self {
@@ -60,31 +54,26 @@ impl Mask {
         })
     }
 
-    /// Width in pixels.
     #[must_use]
     pub const fn width(&self) -> u32 {
         self.width
     }
 
-    /// Height in pixels.
     #[must_use]
     pub const fn height(&self) -> u32 {
         self.height
     }
 
-    /// Raw alpha bytes.
     #[must_use]
     pub fn data(&self) -> &[u8] {
         &self.data
     }
 
-    /// Raw alpha bytes, mutably.
     #[must_use]
     pub fn data_mut(&mut self) -> &mut [u8] {
         &mut self.data
     }
 
-    /// Alpha at `(x, y)`, or zero outside the mask.
     #[must_use]
     pub fn get(&self, x: u32, y: u32) -> u8 {
         if x >= self.width || y >= self.height {
@@ -93,12 +82,6 @@ impl Mask {
         self.data[(y * self.width + x) as usize]
     }
 
-    /// Renders an anti-aliased rounded rectangle.
-    ///
-    /// Coverage is the covered area fraction from a 4x4 supersample of the
-    /// hard shape. A single centre sample with a one-pixel smoothstep leaves
-    /// visible stair-steps on shallow curves; area coverage is the exact
-    /// filter a supersampled render would produce.
     pub fn rounded_rect(
         width: u32,
         height: u32,
@@ -140,10 +123,6 @@ impl Mask {
         Ok(mask)
     }
 
-    /// Renders an anti-aliased border ring.
-    ///
-    /// Supersampled area coverage like [`Mask::rounded_rect`]: the ring
-    /// fraction of each pixel, averaged over a 4x4 grid.
     pub fn border(
         width: u32,
         height: u32,
@@ -164,16 +143,12 @@ impl Mask {
             bottom_right: (radius.bottom_right - border_width).max(0.0),
             bottom_left: (radius.bottom_left - border_width).max(0.0),
         };
-        // A 1.5px filter, integrated over the pixel, keeps shallow curves
-        // from breaking into a dark staircase against dark chrome.
+
         let soft = |distance: f32| {
             let t = (0.5 - distance / 1.5).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        // Band early-out: only pixels near the ring need the 16x2 supersample
-        // evaluation. Centre SDFs decide: `soft(d)` is 0 for d >= 0.75 and 1
-        // for d <= -0.75, and subsample SDFs differ from the centre by at
-        // most ~0.54, so a centre distance beyond 1.3 cannot contribute.
+
         let covered_at = |x: u32, y: u32| -> f32 {
             let mut covered = 0.0f32;
             for j in 0..4 {
@@ -233,8 +208,6 @@ impl Mask {
     }
 }
 
-/// A shadow mask plus the offset of its top-left corner from the surface's
-/// top-left corner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShadowMask {
     mask: Mask,
@@ -243,29 +216,14 @@ pub struct ShadowMask {
 }
 
 impl ShadowMask {
-    /// Builds a blurred rounded-rectangle shadow.
-    ///
-    /// The canvas is inset from the surface by a per-side amount that
-    /// guarantees the blurred rectangle stays at least the blur support
-    /// (`3 * box_radius`, see `style::shadow_box_radius`) plus a 2px
-    /// anti-aliasing margin away from every canvas edge, for any offset
-    /// sign. Writing `need = support + 2` and `(ox, oy)` for the rounded
-    /// offset, the surface insets are
-    /// `left = need + max(0, -ox)`, `right = need + max(0, ox)` (and
-    /// analogously for top/bottom), the rectangle is placed at
-    /// `(left + ox, top + oy)` in canvas coordinates, and
-    /// [`Self::offset`] reports `(-left, -top)`: the offset of the canvas
-    /// top-left from the surface top-left. Hence the rectangle-to-edge
-    /// distance is `>= need` on every side, and blurred alpha is exactly
-    /// zero at every canvas edge instead of being truncated there.
+
     pub fn rounded_rect(
         width: u32,
         height: u32,
         radius: CornerRadius,
         style: ShadowStyle,
     ) -> Result<Self, MaskError> {
-        // Fit once: `rounded_rect_coverage` fits internally, and fitting a
-        // fitted radius is the identity, so this is exact.
+
         let radius = radius.fitted(width as f32, height as f32);
         let need = i64::from(style.blur_support()) + 2;
         let (ox, oy) = style.rounded_offset();
@@ -346,32 +304,17 @@ impl ShadowMask {
         })
     }
 
-    /// The mask.
     #[must_use]
     pub const fn mask(&self) -> &Mask {
         &self.mask
     }
 
-    /// Offset of the mask's top-left from the surface's top-left.
     #[must_use]
     pub const fn offset(&self) -> (i32, i32) {
         (self.offset_x, self.offset_y)
     }
 }
 
-/// Gaussian blur approximated by three box-blur passes with prefix sums,
-/// O(1) per pixel regardless of sigma (the direct convolution was
-/// O(kernel) per pixel: 145 taps at sigma=24). Three box passes of width
-/// m approximate a Gaussian with sigma^2 = 3(m^2-1)/12, so the radius is
-/// ~sigma. Zero padding at the edges matches the previous semantics:
-/// out-of-range taps contribute zero and the full divisor is kept.
-///
-/// Each pass is a horizontal box blur followed by a vertical box blur:
-/// horizontal reads `current` into `scratch`, vertical reads `scratch`
-/// back into `current`. (The previous version read the vertical pass
-/// from `current` and swapped the buffers afterwards, which discarded
-/// every vertical result: the output was three horizontal passes only,
-/// leaving the shadow's top and bottom edges unblurred steps.)
 fn gaussian_blur(src: &[f32], width: u32, height: u32, sigma: f32) -> Vec<f32> {
     if !(sigma > 0.0) || width == 0 || height == 0 {
         return src.to_vec();
@@ -384,7 +327,7 @@ fn gaussian_blur(src: &[f32], width: u32, height: u32, sigma: f32) -> Vec<f32> {
     let mut scratch = vec![0.0_f32; src.len()];
     let mut prefix = vec![0.0_f32; w.max(h) + 1];
     for _ in 0..3 {
-        // Horizontal pass: current -> scratch.
+
         for y in 0..h {
             let row = &current[y * w..(y + 1) * w];
             prefix[0] = 0.0;
@@ -397,7 +340,7 @@ fn gaussian_blur(src: &[f32], width: u32, height: u32, sigma: f32) -> Vec<f32> {
                 scratch[y * w + x] = (prefix[hi] - prefix[lo]) / divisor;
             }
         }
-        // Vertical pass: scratch -> current.
+
         for x in 0..w {
             prefix[0] = 0.0;
             for y in 0..h {
@@ -413,23 +356,6 @@ fn gaussian_blur(src: &[f32], width: u32, height: u32, sigma: f32) -> Vec<f32> {
     current
 }
 
-/// Blurred shadow alpha, computed only in the band around the rectangle
-/// edge where the blur differs from the source: far outside the
-/// rectangle the blurred alpha is 0 and far inside it is 1, both equal
-/// to the source there.
-///
-/// The band (bounding box `B` = rectangle expanded by `support + 1`,
-/// minus a safe interior hole) is covered by 8 axis-aligned rectangles
-/// (top/bottom/left/right strips plus four corner squares covering the
-/// rounded-corner cutouts of the hole). Each rectangle is blurred by
-/// extracting the source dilated by `support` (the full kernel support,
-/// so no tap needed by a rectangle pixel lies outside the extraction),
-/// running the ordinary [`gaussian_blur`] on it, and copying the
-/// rectangle back. This is mathematically the full-canvas blur for band
-/// pixels; prefix sums start at the extraction edge, so results can
-/// differ from the full blur by float rounding well below 1/255.
-/// Falls back to the full blur when there is no safe interior hole
-/// (thin/small windows) or when the hole is small relative to the band.
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 fn blur_shadow_alpha(
     src: &[f32],
@@ -456,9 +382,7 @@ fn blur_shadow_alpha(
     let bx1 = (rx1 + support + 1).min(w);
     let by0 = (ry0 - support - 1).max(0);
     let by1 = (ry1 + support + 1).min(h);
-    // Interior hole bounding box: rectangle inset by support+1. Pixels in
-    // this box may still need blur near the (rounded) corners; the corner
-    // rectangles below cover exactly those cutouts.
+
     let ix0 = rx0 + support + 1;
     let ix1 = rx1 - support - 1;
     let iy0 = ry0 + support + 1;
@@ -472,8 +396,7 @@ fn blur_shadow_alpha(
     };
     let band_area = area(bx1, by1, bx0, by0);
     let hole_area = area(ix1, iy1, ix0, iy0);
-    // The strips re-blur dilated overlaps, so this only pays off when the
-    // safe hole dominates the band; otherwise the full blur is cheaper.
+
     if hole_area * 4 < band_area * 3 {
         return gaussian_blur(src, width, height, sigma);
     }
@@ -490,40 +413,36 @@ fn blur_shadow_alpha(
         ceil_r(radius.bottom_left),
         ceil_r(radius.bottom_right),
     );
-    // (x0, y0, x1, y1) rectangles covering B minus the safe hole. The
-    // hole is the rectangle inset by support+1 with the same corner
-    // radii; its corner cutouts lie within the corner squares. Each
-    // square is padded by 1px beyond the arc centre to over-cover the
-    // cutout (over-covering is exact, under-covering would not be).
+
     let rects: [(i64, i64, i64, i64); 8] = [
-        (bx0, by0, bx1, iy0), // top
-        (bx0, iy1, bx1, by1), // bottom
-        (bx0, iy0, ix0, iy1), // left
-        (ix1, iy0, bx1, iy1), // right
+        (bx0, by0, bx1, iy0),
+        (bx0, iy1, bx1, by1),
+        (bx0, iy0, ix0, iy1),
+        (ix1, iy0, bx1, iy1),
         (
             ix0,
             iy0,
             (ix0 + r_tl + 1).min(ix1),
             (iy0 + r_tl + 1).min(iy1),
-        ), // TL corner
+        ),
         (
             (ix1 - r_tr - 1).max(ix0),
             iy0,
             ix1,
             (iy0 + r_tr + 1).min(iy1),
-        ), // TR corner
+        ),
         (
             ix0,
             (iy1 - r_bl - 1).max(iy0),
             (ix0 + r_bl + 1).min(ix1),
             iy1,
-        ), // BL corner
+        ),
         (
             (ix1 - r_br - 1).max(ix0),
             (iy1 - r_br - 1).max(iy0),
             ix1,
             iy1,
-        ), // BR corner
+        ),
     ];
     let mut out = src.to_vec();
     for rect in rects {
@@ -532,12 +451,6 @@ fn blur_shadow_alpha(
     out
 }
 
-/// Blurs `rect` of `src` (in canvas coordinates) by extracting the source
-/// dilated by `support` on every side, blurring the extraction, and
-/// copying `rect` back into `out`. Exact for pixels in `rect`: every
-/// kernel tap they depend on lies within the dilated extraction, and
-/// dilation clipped at the canvas edge reproduces the full blur's zero
-/// padding there.
 fn blur_rect_into(
     out: &mut [f32],
     src: &[f32],
@@ -583,7 +496,7 @@ mod tests {
         assert_eq!(mask.get(50, 50), 255);
         assert_eq!(mask.get(0, 0), 0);
         assert_eq!(mask.get(99, 99), 0);
-        // Pixel centres: x = 0.5 is inside the left edge, x = 0 would be on it.
+
         assert_eq!(mask.get(0, 50), 255);
     }
 
@@ -651,19 +564,19 @@ mod tests {
 
     #[test]
     fn shadow_alpha_is_zero_at_every_canvas_edge() {
-        // (sigma, offset_x, offset_y, w, h, radius, centre_is_opaque)
+
         let cases: [(f32, f32, f32, u32, u32, f32, bool); 11] = [
-            (24.0, 0.0, 6.0, 200, 200, 8.0, true), // kit config defaults
+            (24.0, 0.0, 6.0, 200, 200, 8.0, true),
             (24.0, 10.0, -8.0, 220, 180, 12.0, true),
             (24.0, -14.0, -4.0, 220, 200, 8.0, true),
-            (24.0, 10.0, -8.0, 40, 30, 8.0, false), // sigma > window
-            (1.0, 0.0, 0.0, 50, 50, 8.0, true),     // box radius 2: support 6 > 3*sigma
+            (24.0, 10.0, -8.0, 40, 30, 8.0, false),
+            (1.0, 0.0, 0.0, 50, 50, 8.0, true),
             (4.0, 3.0, 5.0, 100, 100, 8.0, true),
             (2.0, -7.0, 9.0, 80, 70, 20.0, true),
             (8.0, -20.0, 15.0, 60, 50, 4.0, false),
-            (12.0, 4.0, -4.0, 3, 3, 2.0, false),    // tiny window
-            (0.0, 5.0, -3.0, 50, 40, 0.0, true),    // hard shadow
-            (24.0, 0.0, 6.0, 200, 200, 60.0, true), // large corner radius
+            (12.0, 4.0, -4.0, 3, 3, 2.0, false),
+            (0.0, 5.0, -3.0, 50, 40, 0.0, true),
+            (24.0, 0.0, 6.0, 200, 200, 60.0, true),
         ];
         for (sigma, ox, oy, w, h, rad, centre_opaque) in cases {
             let style = ShadowStyle {
@@ -683,12 +596,12 @@ mod tests {
                 shadow.offset()
             );
             let (off_x, off_y) = shadow.offset();
-            // Surface centre pixel in canvas coordinates.
+
             let (cx, cy) = ((w as i32 / 2 - off_x) as u32, (h as i32 / 2 - off_y) as u32);
             let centre = mask.get(cx, cy);
             if centre_opaque {
                 assert_eq!(centre, 255, "surface centre sigma={sigma} win={w}x{h}");
-                // Shadow-rectangle centre is opaque too.
+
                 let (sx, sy) = (
                     (cx as i32 + ox.round() as i32) as u32,
                     (cy as i32 + oy.round() as i32) as u32,
@@ -732,8 +645,7 @@ mod tests {
 
     #[test]
     fn gaussian_blur_blurs_vertically() {
-        // Impulse at the centre of a 25x25 canvas, sigma=2 (box radius 3,
-        // support 9). A discarded vertical pass leaves dy != 0 at zero.
+
         let mut src = vec![0.0_f32; 25 * 25];
         src[12 * 25 + 12] = 1.0;
         let out = gaussian_blur(&src, 25, 25, 2.0);
@@ -747,7 +659,7 @@ mod tests {
             get(15, 12) > 0.0 && get(15, 12) < get(12, 12),
             "horizontal blur"
         );
-        // Symmetric, and exactly zero beyond the support in both axes.
+
         assert!((get(12, 9) - get(12, 15)).abs() < 1e-6);
         assert_eq!(get(12, 12 + 10), 0.0);
         assert_eq!(get(12 + 10, 12), 0.0);
@@ -755,8 +667,7 @@ mod tests {
 
     #[test]
     fn shadow_offset_and_dims_geometry() {
-        // sigma=24: support 75, need 77. offset (10, -8):
-        // insets left 77, right 87, top 85, bottom 77.
+
         let style = ShadowStyle {
             sigma: 24.0,
             offset_x: 10.0,
@@ -768,8 +679,6 @@ mod tests {
         assert_eq!(shadow.mask().height(), 160 + 85 + 77);
         assert_eq!(shadow.offset(), (-77, -85));
 
-        // Hard shadow: the rectangle's canvas position is
-        // (-offset + rounded offset); pixels just outside it are 0.
         let style = ShadowStyle {
             sigma: 0.0,
             offset_x: 5.0,
@@ -782,9 +691,7 @@ mod tests {
         assert_eq!(shadow.mask().width(), 50 + 2 + 7);
         assert_eq!(shadow.mask().height(), 40 + 5 + 2);
         let (rx, ry) = ((-off_x + 5) as u32, (-off_y - 3) as u32);
-        // Edge pixels follow the shared SDF coverage ramp (1.5px
-        // smoothstep): just inside is near-solid, just outside is
-        // near-clear, neither is hard-clipped any more.
+
         let inside = shadow.mask().get(rx, ry);
         assert!(inside > 200, "inside edge pixel {inside}");
         assert!(shadow.mask().get(rx - 1, ry) < 40);
@@ -795,9 +702,7 @@ mod tests {
 
     #[test]
     fn banded_shadow_matches_full_blur() {
-        // (sigma, offset_x, offset_y, w, h, radius). The 600x500 sigma=4
-        // and 700x500 sigma=8 cases take the banded path (safe hole >
-        // 75% of the band); the rest exercise the full-blur fallback.
+
         let cases: [(f32, f32, f32, u32, u32, f32); 7] = [
             (4.0, 2.0, 6.0, 600, 500, 30.0),
             (8.0, -9.0, 4.0, 1000, 800, 45.0),

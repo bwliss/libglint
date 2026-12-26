@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Native freedesktop icon resolution, SVG/PNG rasterization and bounded cache.
+//! Native freedesktop icon resolution, SVG/PNG rasterization and.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -8,24 +8,21 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-/// Default theme search order: the current user's GTK theme family first,
-/// then hicolor and Adwaita as standard fallbacks.
 pub const DEFAULT_PREFERRED_THEMES: [&str; 4] = ["MacTahoe-dark", "MacTahoe", "hicolor", "Adwaita"];
 
-/// Minimum supported icon size.
 pub const MIN_ICON_SIZE: u32 = 8;
-/// Maximum supported icon size.
+
 pub const MAX_ICON_SIZE: u32 = 512;
 
 const MAX_ICON_FILE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_THEME_INDEX_BYTES: u64 = 1024 * 1024;
 const MAX_PNG_DIMENSION: u32 = 1024;
 const MAX_PNG_PIXELS: u32 = 1024 * 1024;
-/// Maximum accepted encoded raster payload size for the generic decoder.
+
 pub const MAX_RASTER_INPUT_BYTES: usize = 16 * 1024 * 1024;
-/// Maximum accepted source width or height for a generic raster decode.
+
 pub const MAX_RASTER_DIMENSION: u32 = 4096;
-/// Maximum accepted source pixel count (16M pixels, 64 MiB as RGBA8).
+
 pub const MAX_RASTER_PIXELS: u64 = 16 * 1024 * 1024;
 const MAX_CACHE_ASSETS: usize = 256;
 const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
@@ -35,27 +32,21 @@ const MAX_THEME_DEPTH: usize = 32;
 const MAX_THEME_DIRECTORIES: usize = 2048;
 const MAX_NAME_LEN: usize = 1024;
 
-/// Material Symbols font face used for [`crate::render::FontFamily::Icons`].
-///
-/// All three official Google Material Symbols variable fonts are bundled;
-/// weight (`wght`), fill (`FILL`), grade (`GRAD`) and optical size (`opsz`)
-/// axes are applied when rendering icon glyphs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum IconVariant {
-    /// Outlined symbol design.
+
     Outlined,
     #[default]
-    /// Rounded symbol design.
+
     Rounded,
-    /// Sharp-cornered symbol design.
+
     Sharp,
 }
 
 impl IconVariant {
-    /// All bundled Material Symbols faces.
+
     pub const ALL: [Self; 3] = [Self::Outlined, Self::Rounded, Self::Sharp];
 
-    /// Stable lowercase variant name.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Outlined => "outlined",
@@ -64,7 +55,6 @@ impl IconVariant {
         }
     }
 
-    /// Font family name inside the bundled Material Symbols variable font.
     pub const fn family_name(self) -> &'static str {
         match self {
             Self::Outlined => "Material Symbols Outlined",
@@ -73,7 +63,6 @@ impl IconVariant {
         }
     }
 
-    /// Bundled source filename.
     pub const fn file_name(self) -> &'static str {
         match self {
             Self::Outlined => "MaterialSymbolsOutlined.ttf",
@@ -82,7 +71,6 @@ impl IconVariant {
         }
     }
 
-    /// Embedded official Google Material Symbols variable font bytes.
     pub fn font_bytes(self) -> &'static [u8] {
         match self {
             Self::Outlined => include_bytes!("../assets/fonts/MaterialSymbolsOutlined.ttf"),
@@ -92,50 +80,41 @@ impl IconVariant {
     }
 }
 
-/// Minimum Material Symbols FILL axis value.
 pub const ICON_FILL_MIN: f32 = 0.0;
-/// Maximum Material Symbols FILL axis value.
+
 pub const ICON_FILL_MAX: f32 = 1.0;
-/// Default Material Symbols FILL axis value.
+
 pub const ICON_FILL_DEFAULT: f32 = 0.0;
-/// Minimum Material Symbols GRAD axis value.
+
 pub const ICON_GRAD_MIN: f32 = -50.0;
-/// Maximum Material Symbols GRAD axis value.
+
 pub const ICON_GRAD_MAX: f32 = 200.0;
-/// Default Material Symbols GRAD axis value.
+
 pub const ICON_GRAD_DEFAULT: f32 = 0.0;
-/// Minimum Material Symbols opsz axis value.
+
 pub const ICON_OPSZ_MIN: f32 = 20.0;
-/// Maximum Material Symbols opsz axis value.
+
 pub const ICON_OPSZ_MAX: f32 = 48.0;
-/// Default Material Symbols opsz axis value.
+
 pub const ICON_OPSZ_DEFAULT: f32 = 24.0;
-/// Minimum Material Symbols wght axis value.
+
 pub const ICON_WEIGHT_MIN: u16 = 100;
-/// Maximum Material Symbols wght axis value.
+
 pub const ICON_WEIGHT_MAX: u16 = 700;
-/// Default Material Symbols wght axis value.
+
 pub const ICON_WEIGHT_DEFAULT: u16 = 400;
-/// Maximum number of cached rasterized Material Symbols glyph masks.
+
 pub const ICON_CACHE_CAPACITY: usize = 512;
 
-/// Public adjustable Material Symbols variation axes.
-///
-/// The field ranges match the official Google variable fonts exactly:
-/// `FILL` 0..=1 (default 0), `GRAD` -50..=200 (default 0), `opsz` 20..=48
-/// (default 24) and `wght` 100..=700 (default 400). Values are clamped to
-/// those ranges. `opsz: None` follows the rendered pixel size (rounded up and
-/// clamped to 20..=48, preserving the default icon behavior); `weight: None`
-/// uses the text item's weight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IconAxes {
-    /// FILL axis in `0..=1` (0 outlined, 1 filled).
+
     pub fill: f32,
-    /// GRAD axis in `-50..=200` (0 default; negative thins, positive thickens).
+
     pub grad: f32,
-    /// Explicit `opsz` override in `20..=48`; `None` follows pixel size.
+
     pub opsz: Option<f32>,
-    /// Explicit `wght` override in `100..=700`; `None` follows the text weight.
+
     pub weight: Option<u16>,
 }
 
@@ -150,16 +129,15 @@ impl Default for IconAxes {
     }
 }
 
-/// Effective, clamped Material Symbols axes used for rasterization and cache keys.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolvedIconAxes {
-    /// Fill color in RGBA order.
+
     pub fill: f32,
-    /// Gradient definition.
+
     pub grad: f32,
-    /// Variable font optical size axis in points.
+
     pub opsz: f32,
-    /// Clamped Material Symbols weight axis.
+
     pub weight: u16,
 }
 
@@ -176,8 +154,7 @@ fn clamp_axis(value: f32, default: f32, min: f32, max: f32) -> f32 {
 }
 
 impl IconAxes {
-    /// Resolves and clamps all axes, deriving automatic `opsz` from the rendered
-    /// pixel size and `wght` from `fallback_weight` when not overridden.
+
     pub fn resolve(self, pixel_size: f32, fallback_weight: u16) -> ResolvedIconAxes {
         let fill = clamp_axis(self.fill, ICON_FILL_DEFAULT, ICON_FILL_MIN, ICON_FILL_MAX);
         let grad = clamp_axis(self.grad, ICON_GRAD_DEFAULT, ICON_GRAD_MIN, ICON_GRAD_MAX);
@@ -203,18 +180,16 @@ impl IconAxes {
     }
 }
 
-/// A normalized icon lookup: a freedesktop icon name (or absolute icon path)
-/// and the desired square output size in physical pixels.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IconRequest {
-    /// Human-readable name.
+
     pub name: String,
-    /// Dimensions of the item.
+
     pub size: u32,
 }
 
 impl IconRequest {
-    /// Creates a new icon request.
+
     pub fn new(name: impl Into<String>, size: u32) -> Self {
         Self {
             name: name.into(),
@@ -223,45 +198,32 @@ impl IconRequest {
     }
 }
 
-/// Identity of a rasterized icon: the resolved file path, output size, file
-/// modification time identity and a stable FNV-1a hash of all three. Equal keys
-/// mean the same source pixels can be reused by the renderer atlas cache.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IconKey {
-    /// Filesystem path.
+
     pub path: PathBuf,
-    /// Dimensions of the item.
+
     pub size: u32,
-    /// File modification time in nanoseconds.
+
     pub mtime_ns: u128,
-    /// Content hash used to identify the asset.
+
     pub hash: u64,
 }
 
-/// A rasterized icon: premultiplied RGBA8 sRGB pixels in a square canvas.
 #[derive(Clone, Debug)]
 pub struct IconAsset {
-    /// Raster width in physical pixels.
+
     pub width: u32,
-    /// Raster height in physical pixels.
+
     pub height: u32,
-    /// Pixel data in RGBA byte order.
+
     pub pixels: Arc<[u8]>,
-    /// Identity used to look up this raster in the icon cache.
+
     pub key: IconKey,
 }
 
 impl IconAsset {
-    /// Builds a rectangular icon/media-art asset from already-premultiplied
-    /// RGBA8 sRGB pixels.
-    ///
-    /// Dimensions must be non-zero and within [`MAX_RASTER_DIMENSION`],
-    /// `width * height` must not exceed [`MAX_RASTER_PIXELS`], `pixels` must
-    /// have exactly `width * height * 4` bytes and every channel must satisfy
-    /// `channel <= alpha`. The returned [`IconKey`] is synthetic and
-    /// deterministic (path `media:<hash>`, `size = max(width, height)`,
-    /// `mtime_ns = 0`), so it is stable across runs and cannot collide with
-    /// absolute filesystem paths used by theme icons.
+
     pub fn from_premultiplied_rgba(
         width: u32,
         height: u32,
@@ -316,15 +278,6 @@ impl IconAsset {
         })
     }
 
-    /// Decodes a PNG, JPEG, WebP, GIF, BMP, TIFF, QOI, PNM, TGA or ICO
-    /// buffer (animated formats decode their first frame) into a
-    /// premultiplied RGBA8 [`IconAsset`], downscaling (never upscaling)
-    /// to fit `max_dim x max_dim` while preserving aspect ratio.
-    ///
-    /// `max_dim` is clamped to `8..=512`. Inputs larger than
-    /// [`MAX_RASTER_INPUT_BYTES`], dimensions above [`MAX_RASTER_DIMENSION`],
-    /// more than [`MAX_RASTER_PIXELS`] pixels, unsupported formats and
-    /// malformed data are rejected with a diagnostic string.
     pub fn from_encoded_raster(bytes: &[u8], max_dim: u32) -> Result<IconAsset, String> {
         if bytes.is_empty() {
             return Err("empty raster input".to_owned());
@@ -385,12 +338,11 @@ impl IconAsset {
     }
 }
 
-/// One decoded frame of an animated image (e.g. GIF) with its display delay.
 #[derive(Clone, Debug)]
 pub struct AnimationFrame {
-    /// Premultiplied RGBA icon asset ready for `Scene::image_rounded`.
+
     pub asset: Arc<IconAsset>,
-    /// Frame duration in milliseconds, clamped to a safe playback range.
+
     pub delay_ms: u32,
 }
 
@@ -429,12 +381,6 @@ fn clamp_frame_delay_ms(raw_ms: u128) -> u32 {
     }
 }
 
-/// Decodes an animated GIF into bounded premultiplied RGBA frames, or falls
-/// back to a single-frame result for any other supported raster format
-/// (PNG, JPEG, WebP, BMP, TIFF, QOI, PNM, TGA, ICO).
-///
-/// Shares the same size/pixel/format validation and premultiplied resize
-/// pipeline as [`IconAsset::from_encoded_raster`].
 pub fn decode_animated_image(
     bytes: &[u8],
     max_dim: u32,
@@ -508,26 +454,18 @@ pub fn decode_animated_image(
     }])
 }
 
-/// Free-function alias for [`IconAsset::from_encoded_raster`].
 pub fn decode_raster_asset(bytes: &[u8], max_dim: u32) -> Result<IconAsset, String> {
     IconAsset::from_encoded_raster(bytes, max_dim)
 }
 
-/// Maximum encoded payload for [`decode_backdrop_asset`].
 pub const MAX_BACKDROP_INPUT_BYTES: usize = 64 * 1024 * 1024;
-/// Maximum source width or height for [`decode_backdrop_asset`].
+
 pub const MAX_BACKDROP_DIMENSION: u32 = 8192;
-/// Maximum source pixel count for [`decode_backdrop_asset`] (40 MP covers 8K).
+
 pub const MAX_BACKDROP_PIXELS: u64 = 40 * 1024 * 1024;
-/// Maximum output dimension for [`decode_backdrop_asset`].
+
 pub const MAX_BACKDROP_OUTPUT_DIM: u32 = 2048;
 
-/// Decodes a large wallpaper/backdrop image downscaled to fit `max_dim`
-/// (`8..=2048`), using relaxed source limits compared with
-/// [`decode_raster_asset`]: up to 8192 px per side, 40 MP source pixels and
-/// a 64 MiB encoded payload. This lets full-resolution wallpapers (for
-/// example 5932×3337 JPEGs) decode into a bounded blurred backdrop asset
-/// instead of failing the icon-size limits.
 pub fn decode_backdrop_asset(bytes: &[u8], max_dim: u32) -> Result<IconAsset, String> {
     if bytes.is_empty() {
         return Err("empty backdrop input".to_owned());
@@ -587,9 +525,7 @@ pub fn decode_backdrop_asset(bytes: &[u8], max_dim: u32) -> Result<IconAsset, St
 }
 
 fn hash_raster_pixels(width: u32, height: u32, pixels: &[u8]) -> u64 {
-    // Deterministic 64-bit FNV-1a followed by a full avalanche mix, seeded
-    // with the format tag and dimensions so identical pixels at different
-    // sizes still get distinct keys.
+
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut update = |bytes: &[u8]| {
         for byte in bytes {
@@ -682,8 +618,6 @@ pub(crate) fn resize_premul_rgba(
     let max_x = (src_w - 1) as f32;
     let max_y = (src_h - 1) as f32;
 
-    // Use exact area-averaging when downscaling so shrinking photos or album
-    // art past 2x never aliases or stipples from skipped source pixels.
     if scale_x > 1.0 || scale_y > 1.0 {
         for dy in 0..dst_h {
             let sy0 = dy as f32 * scale_y;
@@ -760,12 +694,11 @@ pub(crate) fn resize_premul_rgba(
     Ok(output)
 }
 
-/// Lightweight public description of an icon theme's inheritance metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconTheme {
-    /// Human-readable name.
+
     pub name: String,
-    /// Parent icon themes searched after this theme.
+
     pub inherits: Vec<String>,
 }
 
@@ -811,7 +744,7 @@ impl DirKind {
 
 #[derive(Clone, Debug)]
 struct ThemeDir {
-    /// Absolute-ish path to the directory entry, e.g. `<root>/<theme>/apps/48x48`.
+
     path: PathBuf,
     size: u32,
     scale: u32,
@@ -832,7 +765,6 @@ struct ResolvedIcon {
     format: IconFormat,
 }
 
-/// Bounded, single-owner icon resolver and decoded-asset cache.
 pub struct IconCache {
     preferred: Vec<String>,
     search_paths: Vec<PathBuf>,
@@ -847,14 +779,11 @@ pub struct IconCache {
 }
 
 impl IconCache {
-    /// Creates a new icon cache.
+
     pub fn new(preferred: Vec<String>) -> Self {
         Self::with_search_paths(preferred, default_search_paths())
     }
 
-    /// Testable constructor: `search_paths` are the icon roots (each holding
-    /// `<theme>/index.theme` directories) followed by any unthemed fallback
-    /// directories such as `/usr/share/pixmaps`.
     pub fn with_search_paths(preferred: Vec<String>, search_paths: Vec<PathBuf>) -> Self {
         let preferred = if preferred.is_empty() {
             DEFAULT_PREFERRED_THEMES
@@ -878,8 +807,6 @@ impl IconCache {
         }
     }
 
-    /// Loads a full-colour Places icon, preferring scalable artwork over
-    /// the small toolbar variants that some themes ship under the same name.
     pub fn load_place(&mut self, names: &[&str], size: u32) -> Option<Arc<IconAsset>> {
         for theme in self.theme_chain() {
             for name in names.iter().copied().filter(|name| safe_icon_name(name)) {
@@ -902,10 +829,6 @@ impl IconCache {
         names.iter().find_map(|name| self.load(name, size))
     }
 
-    /// Resolves and rasterizes `name` at `size` (clamped to `8..=512`),
-    /// returning a cached `Arc` when available. Invalid/traversal names,
-    /// unreadable files, oversized files and malformed images return `None`
-    /// and are remembered in the bounded failure cache.
     pub fn load(&mut self, name: &str, size: u32) -> Option<Arc<IconAsset>> {
         let request = IconRequest {
             name: name.to_owned(),
@@ -920,8 +843,7 @@ impl IconCache {
                 self.touch(&resolved.key);
                 return Some(asset);
             }
-            // The asset was evicted; only trust the remembered resolution if
-            // the file still has the exact same identity.
+
             if let Some(fresh) = inspect_icon_file(&resolved.path, request.size, resolved.format) {
                 if fresh.key == resolved.key {
                     if let Some(asset) = self.decode_and_cache(request.clone(), &fresh) {
@@ -948,19 +870,14 @@ impl IconCache {
         }
     }
 
-    /// Number of decoded assets currently held.
     pub fn cached_assets(&self) -> usize {
         self.assets.len()
     }
 
-    /// Approximate decoded pixel memory currently held, in bytes.
     pub fn memory_bytes(&self) -> usize {
         self.bytes
     }
 
-    /// Explicitly removes one asset from the asset cache and forgets any
-    /// remembered resolutions (including the failure cache) so subsequent
-    /// lookups hit the filesystem again.
     pub fn evict(&mut self, key: &IconKey) -> bool {
         let removed = self.assets.remove(key);
         if let Some(asset) = &removed {
@@ -968,18 +885,15 @@ impl IconCache {
             self.lru.retain(|candidate| candidate != key);
             self.resolved.retain(|_, resolved| &resolved.key != key);
         }
-        // Explicit eviction is also the way a caller says "re-check misses".
+
         self.failed.clear();
         removed.is_some()
     }
 
-    /// Clears the failure cache so previously rejected names can be retried.
     pub fn clear_failures(&mut self) {
         self.failed.clear();
     }
 
-    /// Clears all cached assets, resolved lookups, failures and theme indices,
-    /// keeping the configured preferred themes and search paths.
     pub fn clear(&mut self) {
         self.themes.clear();
         self.resolved.clear();
@@ -1143,18 +1057,12 @@ impl IconCache {
             return Some(resolved);
         }
 
-        // Some installed themes ship icon directories their index.theme
-        // never lists (hicolor installs 384x384/1024x1024/apps, which its
-        // Directories= omits — Qt/GTK lookups still find e.g. zeron.png
-        // there). Fall back to a bounded scan of the chain's theme dirs.
         if let Some(resolved) =
             find_unlisted_in_themes(&self.search_paths, &chain, &filenames, size)
         {
             return Some(resolved);
         }
 
-        // Unthemed fallback (typically `/usr/share/pixmaps`), preserving the
-        // configured search path order.
         for root in &self.search_paths {
             for filename in &filenames {
                 let Some(format) = IconFormat::from_filename(filename) else {
@@ -1190,7 +1098,7 @@ fn safe_icon_name(name: &str) -> bool {
     if name == "." {
         return false;
     }
-    // Named lookups with an extension need a non-empty stem before it.
+
     if let Some(format) = IconFormat::from_filename(name) {
         let ext_len = match format {
             IconFormat::Svg => 4,
@@ -1407,7 +1315,7 @@ fn metadata_mtime_ns(meta: &fs::Metadata) -> u128 {
 }
 
 fn make_icon_key(path: &Path, size: u32, mtime_ns: u128) -> IconKey {
-    // FNV-1a 64 over the stable path bytes, requested size and mtime.
+
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     let mut update = |bytes: &[u8]| {
         for byte in bytes {
@@ -1431,8 +1339,7 @@ fn inspect_icon_file(path: &Path, size: u32, format: IconFormat) -> Option<Resol
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_ICON_FILE_BYTES {
         return None;
     }
-    // Confirm readability without reading the file (icon probes may touch many
-    // candidates). The actual decode uses a bounded read.
+
     fs::File::open(path).ok()?;
     let mtime_ns = metadata_mtime_ns(&meta);
     Some(ResolvedIcon {
@@ -1500,8 +1407,6 @@ fn find_in_theme(
     best
 }
 
-/// Effective size from a directory name like `1024x1024`, `48x48@2` or
-/// `scalable` (`None` when the name carries no size).
 fn dir_effective_size(name: &str, wanted: u32) -> Option<u32> {
     let lower = name.to_ascii_lowercase();
     if lower.contains("scalable") {
@@ -1520,9 +1425,6 @@ fn dir_effective_size(name: &str, wanted: u32) -> Option<u32> {
     (w > 0 && w == h).then(|| w.saturating_mul(scale))
 }
 
-/// Bounded scan for icons in theme directories the theme's index.theme
-/// does not list. Theme order dominates (as in [`find_in_theme`]); within
-/// a theme the closest size wins, SVG before PNG.
 fn find_unlisted_in_themes(
     search_paths: &[PathBuf],
     chain: &[String],
@@ -1538,8 +1440,7 @@ fn find_unlisted_in_themes(
             let Ok(top) = fs::read_dir(&theme_dir) else {
                 continue;
             };
-            // Candidate parent dirs: theme root, its children, grandchildren
-            // (hicolor layout is <theme>/<size>/<category>/<icon>).
+
             let mut parents: Vec<(PathBuf, Option<u32>)> = vec![(theme_dir.clone(), None)];
             for entry in top.flatten() {
                 let path = entry.path();
@@ -1632,7 +1533,6 @@ fn decode_asset(bytes: &[u8], format: IconFormat, size: u32) -> Option<Vec<u8>> 
     }
 }
 
-/// Rasterizes an SVG byte slice into a square premultiplied RGBA `IconAsset`.
 pub fn decode_svg_asset(bytes: &[u8], size: u32) -> Option<IconAsset> {
     let pixels = rasterize_icon_svg(bytes, size)?;
     let hash = fnv1a_64(bytes);
@@ -1660,8 +1560,7 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 
 fn rasterize_icon_svg(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
     let mut options = resvg::usvg::Options::default();
-    // MacTahoe embeds PNG artwork in its full Trash SVG. Allow a
-    // small raster budget, with no external or recursively embedded SVGs.
+
     let remaining = std::sync::Mutex::new(u64::from(MAX_PNG_PIXELS));
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     options.image_href_resolver.resolve_data = Box::new(move |mime, data, _| {
@@ -1754,7 +1653,6 @@ fn decode_png_icon(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
     }
     let data = &buffer[..expected];
 
-    // Convert to premultiplied RGBA8 before any filtering.
     let mut rgba = vec![0u8; pixel_count * 4];
     match color {
         png::ColorType::Grayscale => {
@@ -2107,8 +2005,6 @@ Type=Fixed
             .ends_with("Parent/apps/48x48/parent-only.png"));
         assert_eq!(pixel(&parent, 16, 16), [255, 0, 255, 255]);
 
-        // hicolor inherits Preferred, forming a cycle; lookup still terminates
-        // and reaches the hicolor fallback.
         let fallback = cache.load("fallback", 32).unwrap();
         assert!(fallback
             .key
@@ -2127,8 +2023,7 @@ Type=Fixed
 
     #[test]
     fn finds_icon_in_theme_directory_missing_from_index() {
-        // hicolor ships 1024x1024/apps (e.g. zeron.png) without listing it
-        // in Directories=; the lookup must still find the icon there.
+
         let fixture = fixture();
         fixture.tree.write(
             "icons/hicolor/1024x1024/apps/unlisted.png",
@@ -2159,7 +2054,6 @@ Type=Fixed
             .ends_with("Preferred/apps/scalable/both.svg"));
         assert_eq!(pixel(&both, 32, 32), [0, 255, 0, 255]);
 
-        // Explicit extension bypasses the preferred SVG candidate.
         let both_png = cache.load("both.png", 64).unwrap();
         assert!(both_png
             .key
@@ -2167,7 +2061,6 @@ Type=Fixed
             .to_string_lossy()
             .ends_with("Preferred/apps/128x128/both.png"));
 
-        // closest size >= request: 48 is picked for 32, 128 for 80 and 100.
         let small = cache.load("sized", 32).unwrap();
         assert!(small
             .key
@@ -2187,7 +2080,6 @@ Type=Fixed
             .to_string_lossy()
             .ends_with("Preferred/apps/128x128/sized.png"));
 
-        // When every candidate is below the request, pick the largest closest.
         let oversized = cache.load("sized", 200).unwrap();
         assert!(oversized
             .key
@@ -2241,7 +2133,7 @@ Type=Fixed
 
     #[test]
     fn bilinear_resize_preserves_premultiplied_precision_and_fit() {
-        // 2x1: red, blue. Fitted into 4x4 => 4x2 centred at y=1..3.
+
         let source = [255, 0, 0, 255, 0, 0, 255, 255];
         let out = bilinear_resize_premul(&source, 2, 1, 4);
         assert_eq!(out.len(), 4 * 4 * 4);
@@ -2285,7 +2177,6 @@ Type=Scalable
         let a_again = cache.load("a", 16).unwrap();
         assert!(Arc::ptr_eq(&a, &a_again));
 
-        // a was touched, so b is the LRU victim when c arrives.
         let c = cache.load("c", 16).unwrap();
         assert_eq!(cache.cached_assets(), 2);
         assert_eq!(cache.memory_bytes(), 2 * 16 * 16 * 4);
@@ -2321,8 +2212,7 @@ Type=Scalable
         let mut cache = IconCache::with_search_paths(vec!["hicolor".into()], search);
         assert!(cache.load("later", 16).is_none());
         tree.write("icons/hicolor/scalable/later.svg", &solid_svg("#ffffff"));
-        // The miss is cached, so creating the file does not change the answer
-        // until the caller explicitly clears failures/evicts.
+
         assert!(cache.load("later", 16).is_none());
         cache.clear_failures();
         assert!(cache.load("later", 16).is_some());
@@ -2349,7 +2239,6 @@ Type=Scalable
             assert!(cache.load(bad, 32).is_none(), "accepted name {bad:?}");
         }
 
-        // Absolute regular SVG/PNG files are allowed (desktop Icon= paths).
         let abs_png = fixture.tree.root.join("pixmaps/plain.png");
         let abs = cache.load(abs_png.to_str().unwrap(), 16).unwrap();
         assert_eq!(abs.key.path, abs_png);
@@ -2361,7 +2250,6 @@ Type=Scalable
         let abs = cache.load(abs_svg.to_str().unwrap(), 16).unwrap();
         assert_eq!(pixel(&abs, 8, 8), [0, 0, 255, 255]);
 
-        // Bad image payloads, oversized files and absurd dimensions are rejected.
         fixture
             .tree
             .write("icons/hicolor/apps/scalable/bad.png", b"not a png");
@@ -2418,7 +2306,7 @@ Type=Scalable
         assert!(
             IconAsset::from_premultiplied_rgba(MAX_RASTER_DIMENSION + 1, 1, vec![0; 4]).is_err()
         );
-        // Not premultiplied: color channel exceeds alpha.
+
         assert!(IconAsset::from_premultiplied_rgba(1, 1, vec![128, 0, 0, 64]).is_err());
     }
 
@@ -2434,14 +2322,12 @@ Type=Scalable
         let png_again = decode_raster_asset(&png, 8).unwrap();
         assert_eq!(png_asset.key, png_again.key);
 
-        // Larger than max_dim: downscale preserving the 2:1 aspect ratio.
         let wide = solid_png(64, 32, [10, 20, 30, 255]);
         let scaled = IconAsset::from_encoded_raster(&wide, 16).unwrap();
         assert_eq!((scaled.width, scaled.height), (16, 8));
         assert_eq!(scaled.pixels.len(), 16 * 8 * 4);
         assert_eq!(&scaled.pixels[0..4], &[10, 20, 30, 255]);
 
-        // max_dim is clamped to 8..=512: 32x16 with max_dim=1 becomes 8x4.
         let tiny_bound = IconAsset::from_encoded_raster(&wide, 1).unwrap();
         assert_eq!((tiny_bound.width, tiny_bound.height), (8, 4));
 
@@ -2458,8 +2344,7 @@ Type=Scalable
     #[test]
     fn backdrop_decoder_accepts_larger_output_than_icon_limit() {
         let png = solid_png(600, 300, [200, 100, 50, 255]);
-        // Unlike from_encoded_raster (clamped to 512), backdrops can keep
-        // dimensions above the icon cap while still fitting the output.
+
         assert!(IconAsset::from_encoded_raster(&png, 1024).unwrap().width <= 512);
         let big = decode_backdrop_asset(&png, 1024).unwrap();
         assert_eq!((big.width, big.height), (600, 300));
@@ -2506,7 +2391,6 @@ Type=Scalable
         assert!(IconAsset::from_encoded_raster(b"not an image", 64).is_err());
         assert!(IconAsset::from_encoded_raster(&solid_svg("#ff0000"), 64).is_err());
 
-        // PNG header with dimensions above the generic raster limit.
         let absurd = encode_png(
             MAX_RASTER_DIMENSION + 1,
             1,
@@ -2514,7 +2398,6 @@ Type=Scalable
         );
         assert!(IconAsset::from_encoded_raster(&absurd, 64).is_err());
 
-        // Truncated PNG data is rejected.
         let png = solid_png(8, 8, [1, 2, 3, 255]);
         assert!(IconAsset::from_encoded_raster(&png[..png.len() / 2], 64).is_err());
 
@@ -2535,7 +2418,6 @@ mod axis_tests {
         assert_eq!(resolved.opsz, 24.0);
         assert_eq!(resolved.weight, 500);
 
-        // Auto opsz follows rounded-up pixel size and clamps to the font range.
         assert_eq!(IconAxes::default().resolve(8.0, 400).opsz, ICON_OPSZ_MIN);
         assert_eq!(IconAxes::default().resolve(64.0, 400).opsz, ICON_OPSZ_MAX);
         assert_eq!(IconAxes::default().resolve(20.2, 400).opsz, 21.0);
@@ -2624,17 +2506,16 @@ mod axis_tests {
         assert_eq!(frames[0].asset.width, 16);
         assert_eq!(frames[0].asset.height, 12);
         assert_eq!(frames[0].delay_ms, 60);
-        // 10ms (1 centisecond) clamps up to MIN_FRAME_DELAY_MS; 0ms defaults to 100ms.
+
         assert_eq!(frames[1].delay_ms, MIN_FRAME_DELAY_MS);
         assert_eq!(frames[2].delay_ms, DEFAULT_FRAME_DELAY_MS);
-        // Frame cap is honored.
+
         let capped = decode_animated_image(&gif_bytes, 64, 1).expect("capped gif");
         assert_eq!(capped.len(), 1);
-        // max_frames=0 and empty input fail loudly.
+
         assert!(decode_animated_image(&gif_bytes, 64, 0).is_err());
         assert!(decode_animated_image(&[], 64, 4).is_err());
 
-        // Static PNG falls back to one frame reusing IconAsset::from_encoded_raster.
         use image::ImageEncoder;
         let mut png_bytes = Vec::new();
         image::codecs::png::PngEncoder::new(&mut png_bytes)

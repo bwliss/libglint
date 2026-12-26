@@ -1,7 +1,4 @@
 //! Vulkan Device & Context Management for Clarion.
-//!
-//! Handles VkInstance creation, physical device selection matching DRM KMS nodes,
-//! extension verification, and logical VkDevice creation.
 
 use std::ffi::{CStr, CString};
 use std::fmt;
@@ -31,22 +28,13 @@ fn render_device_id(properties: &vk::PhysicalDeviceDrmPropertiesEXT<'_>) -> Opti
     if properties.has_render != vk::TRUE {
         return None;
     }
-    // Vulkan uses signed 64-bit values; libc's Linux makedev accepts unsigned
-    // 32-bit components. Never truncate a malformed driver's device identity.
+
     let render_major = u32::try_from(properties.render_major).ok()?;
     let render_minor = u32::try_from(properties.render_minor).ok()?;
     let device = makedev(render_major, render_minor);
     (major(device) == render_major && minor(device) == render_minor).then_some(device)
 }
 
-/// Whether a physical device is a software renderer rather than real hardware.
-///
-/// `VkPhysicalDeviceType::CPU` is definitive. Drivers such as lavapipe,
-/// llvmpipe, softpipe and SwiftShader often report themselves as `OTHER`, so
-/// their names are checked too. Everything else stays eligible: virtualised
-/// GPUs (virtio, virgl, venus, gfxstream) and unrecognised devices are only
-/// rejected when the type itself says CPU. That keeps the filter conservative
-/// for passthrough and emulated hardware that still renders on a real GPU.
 pub(crate) fn is_software_device(name: &str, device_type: vk::PhysicalDeviceType) -> bool {
     if device_type == vk::PhysicalDeviceType::CPU {
         return true;
@@ -64,14 +52,13 @@ pub(crate) fn is_software_device(name: &str, device_type: vk::PhysicalDeviceType
     .any(|marker| name.contains(marker))
 }
 
-/// Preference order for hardware devices. Lower ranks are tried first.
 fn device_type_rank(device_type: vk::PhysicalDeviceType) -> u8 {
     match device_type {
         vk::PhysicalDeviceType::DISCRETE_GPU => 0,
         vk::PhysicalDeviceType::INTEGRATED_GPU => 1,
         vk::PhysicalDeviceType::VIRTUAL_GPU => 2,
         vk::PhysicalDeviceType::OTHER => 3,
-        // CPU is filtered out before ranking, but keep it last defensively.
+
         _ => 4,
     }
 }
@@ -82,18 +69,10 @@ fn software_physical_device(instance: &Instance, device: vk::PhysicalDevice) -> 
     is_software_device(&name, props.device_type)
 }
 
-/// Test-only escape hatch: allow a software Vulkan device.
-///
-/// The compositor never sets this. It exists so the DRM/scanout path can be
-/// exercised in a VM whose only Vulkan device is lavapipe.
 pub(crate) fn software_vulkan_allowed() -> bool {
     std::env::var_os("KIT_ALLOW_SOFTWARE_VULKAN").is_some()
 }
 
-/// Remove software renderers from an enumerated device list.
-///
-/// Returns `NoHardwareDevice` when every enumerated device is software, while
-/// an empty enumeration keeps the existing `NoMatchingPhysicalDevice` meaning.
 fn hardware_devices(
     instance: &Instance,
     devices: &[vk::PhysicalDevice],
@@ -116,9 +95,6 @@ fn hardware_devices(
     Ok(hardware)
 }
 
-/// Native window handles borrowed from a live host window (SDL3 or legacy
-/// winit). The caller keeps
-/// both the display connection and the window alive for the WSI lifetime.
 #[derive(Clone, Copy, Debug)]
 pub enum VulkanSurfaceHandle {
     Wayland {
@@ -144,8 +120,6 @@ impl VulkanSurfaceHandle {
         }
     }
 
-    /// # Safety
-    /// The borrowed display and window handles must remain valid.
     pub unsafe fn create_surface(
         self,
         entry: &Entry,
@@ -188,7 +162,7 @@ pub enum VulkanInitError {
     LoadError(ash::LoadingError),
     VkError(vk::Result),
     NoMatchingPhysicalDevice,
-    /// Vulkan devices were enumerated, but every one was a software renderer.
+
     NoHardwareDevice,
     MissingExtension(String),
 }
@@ -244,15 +218,12 @@ fn pick_host_memory_type(
     })
 }
 
-/// Host-visible staging buffer with allocated device memory and byte capacity.
 pub struct StagingBuffer {
     pub buffer: vk::Buffer,
     pub memory: vk::DeviceMemory,
     pub size: usize,
 }
 
-// Keep enough upload space for several 4K SHM frames without pinning arbitrary
-// large host-visible allocations after a one-off image or mesh has gone away.
 const MAX_BUFFER_POOL_ENTRIES: usize = 8;
 const MAX_STAGING_POOL_BYTES: usize = 128 * 1024 * 1024;
 const MAX_VERTEX_POOL_BYTES: usize = 8 * 1024 * 1024;
@@ -273,8 +244,7 @@ fn make_room_for_buffer(
     let mut evicted = Vec::new();
     let mut total = pool.iter().map(|buffer| buffer.size as u128).sum::<u128>();
     while pool.len() >= MAX_BUFFER_POOL_ENTRIES || total + size as u128 > max_bytes as u128 {
-        // Preserve small, frequently reused allocations ahead of a stale
-        // oversized allocation when the budget is full.
+
         let index = pool
             .iter()
             .enumerate()
@@ -288,7 +258,6 @@ fn make_room_for_buffer(
     evicted
 }
 
-/// Vulkan rendering context holding instance, physical device, and logical device.
 pub struct VulkanContext {
     pub entry: Entry,
     pub instance: Instance,
@@ -299,19 +268,11 @@ pub struct VulkanContext {
     pub command_pool: vk::CommandPool,
     pub supports_sync_file_import: bool,
     pub supports_sync_file_export: bool,
-    /// Whether the device can import Linux DMA-BUFs as explicit DRM-modifier
-    /// images.  Vulkan itself remains useful without this capability (SHM and
-    /// internally allocated images use ordinary optimal-tiling images), so it
-    /// is intentionally a capability bit rather than an initialization
-    /// requirement.
+
     pub supports_dmabuf_import: bool,
-    /// Whether `VK_EXT_image_drm_format_modifier` is available.  This is kept
-    /// separate from `supports_dmabuf_import` for diagnostics and format
-    /// negotiation: importing a DMA-BUF also needs external-memory and
-    /// foreign-queue support.
+
     pub supports_drm_modifiers: bool,
-    /// Whether the WSI present-fence extension and feature are enabled.
-    /// `VulkanWsi` uses a queue-idle retirement path when this is false.
+
     pub supports_swapchain_maintenance: bool,
     pub supports_ycbcr_conversion: bool,
     pub(super) command_lock: std::sync::Mutex<()>,
@@ -319,13 +280,12 @@ pub struct VulkanContext {
     pub(super) staging_buffers: std::sync::Mutex<Vec<StagingBuffer>>,
     pub(super) vertex_buffers: std::sync::Mutex<Vec<StagingBuffer>>,
     pub info: VulkanBackendInfo,
-    /// Reported type of the selected physical device.
+
     pub device_type: vk::PhysicalDeviceType,
-    /// Always true for a context created by `init`/`init_for_surface`: software
-    /// renderers are rejected during selection.
+
     pub is_hardware: bool,
     pub physical_device_properties: vk::PhysicalDeviceProperties,
-    /// Persistent pipeline cache loaded from disk (see PATCHES.md).
+
     pub pipeline_cache: vk::PipelineCache,
     pipeline_cache_path: Option<std::path::PathBuf>,
     pipeline_cache_dirty: std::sync::atomic::AtomicBool,
@@ -336,14 +296,6 @@ pub struct VulkanContext {
 unsafe impl Send for VulkanContext {}
 unsafe impl Sync for VulkanContext {}
 
-/// Serializes process-wide Vulkan instance creation.
-///
-/// `vkCreateInstance` makes the Vulkan loader scan and `dlopen` every installed ICD.
-/// Some proprietary ICD libraries crash when the loader scans them concurrently from
-/// multiple threads (observed with a broken `libGLX_nvidia.so.0` ICD: parallel
-/// initialization segfaults before any error can be reported, while serialized
-/// initialization fails gracefully). The unit-test suite and device-recovery paths
-/// may both initialize Vulkan more than once, so guard the whole probe.
 static VULKAN_INIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn pipeline_cache_path(
@@ -384,10 +336,7 @@ fn load_pipeline_cache(
 }
 
 impl VulkanContext {
-    /// Record that pipelines were created into the cache and persist them
-    /// on a background thread. Saves are serialized across processes with
-    /// an exclusive flock and merged, so concurrent Kit instances cannot
-    /// corrupt or lose each other's cached pipelines.
+
     pub fn note_pipeline_created(self: &Arc<Self>) {
         self.pipeline_cache_dirty
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -470,10 +419,6 @@ impl VulkanContext {
         }
     }
 
-    /// DRM render-device identity for the GPU actually selected by this context.
-    /// Property-only extension queries do not require enabling a logical-device
-    /// extension. Drivers without this extension or a valid render node retain
-    /// the DMA-BUF v3 fallback rather than advertising a guessed primary device.
     pub(crate) fn drm_render_device_id(&self) -> Result<Option<libc::dev_t>, vk::Result> {
         let extensions = unsafe {
             self.instance
@@ -493,14 +438,10 @@ impl VulkanContext {
         Ok(render_device_id(&drm))
     }
 
-    /// Initialize Vulkan context, optionally matching a DRM node (e.g. /dev/dri/cardX or
-    /// renderD128).
     pub fn init(drm_node: Option<&DrmNode>) -> Result<Arc<Self>, VulkanInitError> {
         Self::init_inner(drm_node, None)
     }
 
-    /// Select a GPU and graphics queue that can present to this live host
-    /// window, and enable the swapchain extension on the same Vulkan device.
     pub fn init_for_surface(surface: VulkanSurfaceHandle) -> Result<Arc<Self>, VulkanInitError> {
         Self::init_inner(None, Some(surface))
     }
@@ -509,12 +450,10 @@ impl VulkanContext {
         drm_node: Option<&DrmNode>,
         surface_handle: Option<VulkanSurfaceHandle>,
     ) -> Result<Arc<Self>, VulkanInitError> {
-        // Count even initialization failures and their driver cleanup. The lease
-        // moves into the last context field on success, covering arbitrary Arc owners.
+
         let lifecycle = super::lifecycle::ContextLease::acquire()
             .map_err(|_| VulkanInitError::VkError(vk::Result::ERROR_INITIALIZATION_FAILED))?;
-        // Poisoning would only mean another initializer panicked while holding the
-        // lock; the loader state is still consistent enough to retry.
+
         let _init_guard = VULKAN_INIT_LOCK
             .lock()
             .unwrap_or_else(|err| err.into_inner());
@@ -534,23 +473,16 @@ impl VulkanContext {
             Vec<&'static CStr>,
             Vec<&'static CStr>,
         ) = if let Some(surface) = surface_handle {
-            // The capabilities2 and surface-maintenance extensions are useful on
-            // some drivers but are not used by the WSI path.  Treating them as
-            // mandatory made Vulkan fail to initialize on otherwise valid
-            // Wayland/X11 implementations that expose only the core surface
-            // extension and their platform extension.
+
             (
                 vec![EXT_SURFACE, surface.extension()],
                 vec![EXT_GET_SURFACE_CAPABILITIES2, EXT_SURFACE_MAINTENANCE1],
             )
         } else {
-            // DRM and headless paths never create a VkSurface.  Keep their
-            // instance requirements limited to Vulkan core so a render-only
-            // driver without window-system extensions can still run them.
+
             (Vec::new(), Vec::new())
         };
 
-        // Probe available instance extensions to avoid requesting unsupported ones
         let available_instance_exts =
             unsafe { entry.enumerate_instance_extension_properties(None) }?;
         for ext in &required_instance_extensions {
@@ -577,9 +509,7 @@ impl VulkanContext {
             .iter()
             .map(|ext| ext.as_ptr())
             .collect();
-        // VK_EXT_swapchain_maintenance1 has an instance-extension dependency
-        // on VK_EXT_surface_maintenance1.  Do not enable its device feature
-        // unless the dependency was actually enabled above.
+
         let instance_surface_maintenance1 =
             filtered_instance_names.contains(&EXT_SURFACE_MAINTENANCE1);
 
@@ -591,15 +521,12 @@ impl VulkanContext {
         super::lifecycle::install_exit_hook_after_driver_initialization();
         let instance = instance_result?;
 
-        // Release the instance on every partial initialization failure.
         let mut instance_guard = InstanceDropGuard(Some(instance));
         let instance = instance_guard.0.as_ref().expect("instance just wrapped");
 
-        // Select physical device
         let physical_devices = unsafe { instance.enumerate_physical_devices() }?;
         let (physical_device, graphics_queue_family) = if let Some(handle) = surface_handle {
-            // Destroy even on selection failure; the window's own surface is
-            // recreated after device initialization for the swapchain.
+
             let surface = unsafe { handle.create_surface(&entry, instance)? };
             let api = ash::khr::surface::Instance::new(&entry, instance);
             let selected = Self::select_present_device(instance, &physical_devices, &api, surface);
@@ -624,8 +551,7 @@ impl VulkanContext {
             .unwrap_or("Unknown Vulkan Device");
         let device_type = props.device_type;
         let is_hardware = !is_software_device(device_name, device_type);
-        // Selection already filters software devices; keep this guard so a
-        // future selector cannot silently hand the compositor a CPU renderer.
+
         if !is_hardware && !software_vulkan_allowed() {
             return Err(VulkanInitError::NoHardwareDevice);
         }
@@ -637,7 +563,7 @@ impl VulkanContext {
         if props.api_version < vk::API_VERSION_1_3 {
             return Err(VulkanInitError::MissingExtension("Vulkan 1.3".into()));
         }
-        // The quad pipeline layout is the largest push-constant user (236 bytes).
+
         if props.limits.max_push_constants_size
             < std::mem::size_of::<super::pipeline::QuadPushConstants>() as u32
         {
@@ -645,13 +571,7 @@ impl VulkanContext {
                 "236-byte push constants".into(),
             ));
         }
-        // DMA-BUF import is an optional part of the renderer.  A Vulkan WSI
-        // session can still render SHM and internally allocated images on a
-        // driver that lacks one of the Linux interop extensions, so do not
-        // reject an otherwise valid Vulkan 1.3 device here.  The importer
-        // checks `supports_dmabuf_import` before ever constructing extension
-        // image pNext chains and the TTY backend falls back to GLES when KMS
-        // scanout cannot negotiate a compatible modifier.
+
         let dmabuf_extensions = [
             EXT_EXTERNAL_MEMORY_FD,
             EXT_EXTERNAL_MEMORY_DMA_BUF,
@@ -674,10 +594,7 @@ impl VulkanContext {
         let supports_drm_modifiers = has_device_extension(EXT_IMAGE_DRM_FORMAT_MODIFIER);
         let supports_dmabuf_import = dmabuf_extensions.iter().copied().all(has_device_extension);
         if surface_handle.is_some() {
-            // Swapchain is the only mandatory device extension for a nested
-            // WSI surface.  Swapchain maintenance is optional; the WSI path
-            // uses present fences when available and a queue-idle fallback
-            // otherwise, just like the surface capability helpers above.
+
             if !has_device_extension(ash::khr::swapchain::NAME) {
                 return Err(VulkanInitError::MissingExtension(
                     ash::khr::swapchain::NAME.to_string_lossy().into_owned(),
@@ -689,13 +606,12 @@ impl VulkanContext {
             if has_swapchain_maintenance {
                 enabled_device_extensions.push(EXT_SWAPCHAIN_MAINTENANCE1.as_ptr());
             }
-            // Keep this value until feature probing below.  A driver may
-            // advertise the extension but not the feature.
+
             if !has_swapchain_maintenance {
                 debug!("Vulkan swapchain maintenance extension unavailable; using core WSI path");
             }
         }
-        // Nourish's sync.import: wait on producer sync_file payloads on the GPU.
+
         let mut supports_sync_file_import = false;
         let mut supports_sync_file_export = false;
         if available_device_exts.iter().any(|ext| unsafe {
@@ -759,7 +675,6 @@ impl VulkanContext {
 
         let queue_create_infos = [queue_create_info];
 
-        // Enable Vulkan 1.3 features if available (dynamic rendering, timeline semaphores)
         let mut dynamic_rendering_feature = vk::PhysicalDeviceDynamicRenderingFeatures::default()
             .dynamic_rendering(supports_dynamic_rendering);
         let mut timeline_semaphore_feature = vk::PhysicalDeviceTimelineSemaphoreFeatures::default()
@@ -786,7 +701,6 @@ impl VulkanContext {
         let device = unsafe { instance.create_device(physical_device, &device_create_info, None) }?;
         let graphics_queue = unsafe { device.get_device_queue(graphics_queue_family, 0) };
 
-        // Create reusable command pool for frame command buffer recording
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(graphics_queue_family)
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
@@ -855,9 +769,7 @@ impl VulkanContext {
         surface_api: &ash::khr::surface::Instance,
         surface: vk::SurfaceKHR,
     ) -> Result<(vk::PhysicalDevice, u32), VulkanInitError> {
-        // Never present from a software renderer. Rank the real devices
-        // discrete > integrated > virtual > other, preserving enumeration order
-        // for ties.
+
         let mut ranked = hardware_devices(instance, devices)?;
         ranked.sort_by_key(|&device| {
             let device_type =
@@ -878,11 +790,7 @@ impl VulkanContext {
                     .iter()
                     .any(|ext| unsafe { CStr::from_ptr(ext.extension_name.as_ptr()) == wanted })
             };
-            // The nested WSI path only needs core surface support and the
-            // swapchain extension.  Linux DMA-BUF interop is optional here:
-            // SHM uploads and optimal-tiling render targets work without it,
-            // while the renderer advertises an empty DMA-BUF format set when
-            // the optional extensions are unavailable.
+
             if !has_extension(ash::khr::swapchain::NAME) {
                 continue;
             }
@@ -910,14 +818,12 @@ impl VulkanContext {
         Err(VulkanInitError::NoMatchingPhysicalDevice)
     }
 
-    /// Select physical device matching DRM node via dev_t / major / minor comparison
     fn select_physical_device(
         instance: &Instance,
         devices: &[vk::PhysicalDevice],
         drm_node: Option<&DrmNode>,
     ) -> Result<vk::PhysicalDevice, VulkanInitError> {
-        // Software renderers never match, even when their reported DRM node
-        // happens to correspond to the requested card.
+
         let devices = hardware_devices(instance, devices)?;
 
         if let Some(node) = drm_node {
@@ -928,7 +834,6 @@ impl VulkanContext {
                     let dev_major = major(rdev);
                     let dev_minor = minor(rdev);
 
-                    // Attempt to match using VK_EXT_physical_device_drm if available
                     for &pdev in &devices {
                         let mut drm_props = vk::PhysicalDeviceDrmPropertiesEXT::default();
                         let mut props2 =
@@ -957,9 +862,7 @@ impl VulkanContext {
         if drm_node.is_some() {
             return Err(VulkanInitError::NoMatchingPhysicalDevice);
         }
-        // Without a requested DRM node, prefer discrete > integrated > virtual
-        // > other. Enumeration order breaks ties so the loader's default device
-        // remains stable within a class.
+
         let mut sorted_devices = devices;
         sorted_devices.sort_by_key(|&d| {
             let props = unsafe { instance.get_physical_device_properties(d) };
@@ -969,8 +872,6 @@ impl VulkanContext {
         Ok(sorted_devices[0])
     }
 
-    /// Acquire a host-visible, host-coherent staging buffer of at least `size` bytes.
-    /// Reuses a pooled buffer if available, avoiding vkAllocateMemory stalls.
     pub fn acquire_staging_buffer(&self, size: usize) -> Result<StagingBuffer, vk::Result> {
         {
             let mut pool = self.staging_buffers.lock().unwrap();
@@ -1026,12 +927,10 @@ impl VulkanContext {
         }
     }
 
-    /// Return a staging buffer to the pool for reuse.
     pub fn release_staging_buffer(&self, staging: StagingBuffer) {
         self.release_pooled_buffer(&self.staging_buffers, staging, MAX_STAGING_POOL_BYTES);
     }
 
-    /// Host-visible vertex buffer for textured triangle meshes.
     pub fn acquire_vertex_buffer(&self, size: usize) -> Result<StagingBuffer, vk::Result> {
         {
             let mut pool = self.vertex_buffers.lock().unwrap();
@@ -1124,8 +1023,7 @@ impl VulkanContext {
         } else {
             evicted.push(staging);
         }
-        // Vulkan destruction is outside the pool lock so concurrent render
-        // threads can still acquire already-idle buffers.
+
         for buffer in evicted {
             unsafe {
                 self.device.destroy_buffer(buffer.buffer, None);
@@ -1134,7 +1032,6 @@ impl VulkanContext {
         }
     }
 
-    /// Acquire an idle primary command buffer and fence, or allocate a new pair.
     pub fn acquire_command_fence(&self) -> Result<(vk::CommandBuffer, vk::Fence), vk::Result> {
         let pooled = self.idle_commands.lock().unwrap().pop();
         if let Some((cmd, fence)) = pooled {
@@ -1173,7 +1070,6 @@ impl VulkanContext {
         }
     }
 
-    /// Return an idle command buffer and fence to the pool for reuse.
     pub fn release_command_fence(&self, cmd: vk::CommandBuffer, fence: vk::Fence) {
         let mut pool = self.idle_commands.lock().unwrap();
         if pool.len() < 16 {
@@ -1219,7 +1115,6 @@ impl Drop for VulkanContext {
     }
 }
 
-/// Release the instance on initialization failure.
 struct InstanceDropGuard(Option<Instance>);
 
 impl Drop for InstanceDropGuard {
@@ -1278,8 +1173,7 @@ mod tests {
 
     #[test]
     fn dmabuf_feedback_device_encoding_preserves_high_component_bits() {
-        // Exercise libc's encoding rather than a hand-written Linux dev_t bit
-        // layout, including values that would expose an accidental u8/u16 cast.
+
         let properties = vk::PhysicalDeviceDrmPropertiesEXT::default()
             .has_render(true)
             .render_major(0x1234)

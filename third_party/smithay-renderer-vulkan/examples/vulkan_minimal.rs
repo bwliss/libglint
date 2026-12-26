@@ -1,7 +1,4 @@
-//! Minimal Wayland Compositor example demonstrating `smithay-renderer-vulkan`.
-//!
-//! This example demonstrates initializing the native Vulkan rendering context,
-//! querying device capabilities, and creating a Vulkan-backed Smithay NativeRenderer.
+//! Minimal Wayland Compositor example demonstrating.
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::drm::DrmNode;
@@ -15,11 +12,9 @@ fn main() -> anyhow::Result<()> {
     println!("  smithay-renderer-vulkan: Minimal Compositor Example");
     println!("============================================================");
 
-    // 1. Instantiate the VulkanRenderer
     let mut renderer = VulkanRenderer::new();
     println!("[1/3] Created uninitialized VulkanRenderer instance.");
 
-    // 2. Discover primary DRM render node if available on Linux
     if let Ok(node) = DrmNode::from_path("/dev/dri/renderD128") {
         println!("[2/3] Found primary DRM render node: {:?}", node);
         match renderer.init_from_drm_node(Some(&node)) {
@@ -49,13 +44,11 @@ fn main() -> anyhow::Result<()> {
                     renderer.info.supports_timeline_semaphores
                 );
 
-                // Create Smithay NativeRenderer adapter
                 match NativeRenderer::new(renderer) {
                     Ok(native) => {
                         println!("\nSuccessfully constructed Smithay NativeRenderer adapter!");
                         println!("Ready to render Wayland frames with native Vulkan 1.3 & HDR!");
 
-                        // Demonstrate Bind<Dmabuf> scanout capability
                         if let Some(formats) = Bind::<Dmabuf>::supported_formats(&native) {
                             println!(
                                 "      Hardware Scanout (Bind<Dmabuf>): {} DRM formats supported",
@@ -63,7 +56,6 @@ fn main() -> anyhow::Result<()> {
                             );
                         }
 
-                        // Demonstrate 3D LUT generation
                         let lut = Lut3D::identity(17);
                         println!("      Hardware 3D LUT (TYPE_3D): Generated {}^3 identity LUT for color pipeline", lut.size);
 

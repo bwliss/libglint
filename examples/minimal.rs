@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Minimal offscreen render: `cargo run --example minimal -- hello.png`.
+//! Minimal offscreen render: `cargo run --example minimal -- hello.
 
 use glint::render::{hex, FontFamily, Rect, Renderer, Scene};
 use glint::theme::ThemePalette;

@@ -2,24 +2,20 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Per-corner radii, in logical pixels.
-///
-/// The order matches CSS and the shader uniform: top-left, top-right,
-/// bottom-right, bottom-left. Negative values are treated as zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CornerRadius {
-    /// Top-left radius.
+
     pub top_left: f32,
-    /// Top-right radius.
+
     pub top_right: f32,
-    /// Bottom-right radius.
+
     pub bottom_right: f32,
-    /// Bottom-left radius.
+
     pub bottom_left: f32,
 }
 
 impl CornerRadius {
-    /// No rounding.
+
     pub const ZERO: Self = Self {
         top_left: 0.0,
         top_right: 0.0,
@@ -27,7 +23,6 @@ impl CornerRadius {
         bottom_left: 0.0,
     };
 
-    /// The same radius on every corner.
     #[must_use]
     pub const fn uniform(radius: f32) -> Self {
         Self {
@@ -38,7 +33,6 @@ impl CornerRadius {
         }
     }
 
-    /// Maximum radius.
     #[must_use]
     pub fn max(self) -> f32 {
         self.top_left
@@ -47,7 +41,6 @@ impl CornerRadius {
             .max(self.bottom_left)
     }
 
-    /// Scales every radius.
     #[must_use]
     pub fn scaled(self, factor: f32) -> Self {
         Self {
@@ -58,8 +51,6 @@ impl CornerRadius {
         }
     }
 
-    /// Clamps negative values and applies the CSS overlap rule:
-    /// adjacent radii may not sum to more than the shared side.
     #[must_use]
     pub fn fitted(self, width: f32, height: f32) -> Self {
         let mut r = Self {
@@ -86,19 +77,9 @@ impl CornerRadius {
         }
         r = r.scaled(scale);
 
-        // No per-corner cap beyond the pairwise CSS rule: a single
-        // radius may exceed half the smaller side (e.g. 22px on a
-        // 35px-tall bar with a 4px junction radius) as long as every
-        // adjacent pair fits its shared side. Capping each corner at
-        // half the smaller side made the titlebar raster (which used
-        // the pairwise rule) disagree with border/shadow consumers,
-        // producing a double outline at the top corners.
         r
     }
 
-    /// Radius for the corner containing `(x, y)` in a `width` by `height`
-    /// rectangle. Points exactly on the centre line choose the right/bottom
-    /// corner, matching the shader's branch order.
     #[must_use]
     pub fn at(self, x: f32, y: f32, width: f32, height: f32) -> f32 {
         let right = x >= width / 2.0;
@@ -112,12 +93,11 @@ impl CornerRadius {
     }
 }
 
-/// A surface's rounded geometry and border.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SurfaceStyle {
-    /// Corner radii before fitting.
+
     pub radius: CornerRadius,
-    /// Border width in pixels. Zero disables the border.
+
     pub border_width: f32,
 }
 
@@ -131,7 +111,7 @@ impl Default for SurfaceStyle {
 }
 
 impl SurfaceStyle {
-    /// Fits the radii to a surface of the given size.
+
     #[must_use]
     pub fn fitted(self, width: f32, height: f32) -> Self {
         Self {
@@ -140,7 +120,6 @@ impl SurfaceStyle {
         }
     }
 
-    /// The inner radii after subtracting the border width.
     #[must_use]
     pub fn inner_radius(self, width: f32, height: f32) -> CornerRadius {
         let fitted = self.fitted(width, height);
@@ -154,16 +133,15 @@ impl SurfaceStyle {
     }
 }
 
-/// Drop-shadow parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShadowStyle {
-    /// Gaussian sigma in logical pixels.
+
     pub sigma: f32,
-    /// Horizontal offset.
+
     pub offset_x: f32,
-    /// Vertical offset.
+
     pub offset_y: f32,
-    /// Straight (non-premultiplied) RGBA, 0..=1.
+
     pub color: [f32; 4],
 }
 
@@ -178,14 +156,6 @@ impl Default for ShadowStyle {
     }
 }
 
-/// Radius of one box pass in the three-box Gaussian approximation
-/// (`mask::gaussian_blur`). Three passes of width `2r+1` approximate a
-/// Gaussian, with total support `3r`.
-///
-/// `r = ceil(sqrt(4*sigma^2 + 1) / 2)`, so `r >= sigma`: the support is
-/// `3r`, which exceeds `3*sigma` (by up to 3, relatively more at small
-/// sigma, e.g. sigma=1 gives r=2 and support 6). Padding must be sized
-/// from the support, not from `3*sigma`.
 pub(crate) fn shadow_box_radius(sigma: f32) -> i32 {
     if !sigma.is_finite() || sigma <= 0.0 {
         return 0;
@@ -201,29 +171,18 @@ pub(crate) fn shadow_box_radius(sigma: f32) -> i32 {
 }
 
 impl ShadowStyle {
-    /// Total support (radius) of the three-pass box blur: non-zero blurred
-    /// alpha can reach this many pixels beyond the source rectangle.
+
     #[must_use]
     pub(crate) fn blur_support(self) -> i32 {
         shadow_box_radius(self.sigma).saturating_mul(3)
     }
 
-    /// Shadow offset rounded to whole pixels, as placed by the CPU mask.
     #[must_use]
     pub(crate) fn rounded_offset(self) -> (i32, i32) {
-        // `as i32` saturates for huge finite values and maps NaN to 0.
+
         (self.offset_x.round() as i32, self.offset_y.round() as i32)
     }
 
-    /// Padding needed around a surface for the full shadow.
-    ///
-    /// This is a single symmetric pad, safe for a canvas inset by this
-    /// amount on every side: blur support plus a 2px anti-aliasing margin
-    /// plus the larger offset magnitude. With a symmetric inset `p`, the
-    /// shadow rectangle (shifted by the offset) is at least
-    /// `blur_support + 2` from every canvas edge, so blurred alpha has
-    /// decayed to exactly zero before the edge. The CPU mask may use
-    /// smaller per-side insets (see `ShadowMask::rounded_rect`).
     #[must_use]
     pub fn padding(self) -> i32 {
         let ceil_abs = |v: f32| -> i64 {
@@ -239,20 +198,19 @@ impl ShadowStyle {
     }
 }
 
-/// Background blur parameters.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BlurStyle {
-    /// Number of down/up passes.
+
     pub passes: u8,
-    /// Blur radius in logical pixels.
+
     pub radius: f32,
-    /// Noise amount, 0..=1.
+
     pub noise: f32,
-    /// Brightness multiplier.
+
     pub brightness: f32,
-    /// Contrast multiplier.
+
     pub contrast: f32,
-    /// Saturation multiplier.
+
     pub saturation: f32,
 }
 
@@ -269,12 +227,11 @@ impl Default for BlurStyle {
     }
 }
 
-/// A border's paint.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BorderStyle {
-    /// Border colour, straight RGBA 0..=1.
+
     pub color: [f32; 4],
-    /// Width in pixels.
+
     pub width: f32,
 }
 
@@ -307,7 +264,7 @@ mod tests {
     #[test]
     fn fitted_applies_css_overlap_rule() {
         let r = CornerRadius::uniform(80.0).fitted(100.0, 100.0);
-        // Opposite corners share each side, so the pair must fit in 100px.
+
         assert!((r.top_left + r.top_right - 100.0).abs() < 0.01);
         assert!((r.top_left - 50.0).abs() < 0.01);
     }
@@ -335,7 +292,7 @@ mod tests {
 
     #[test]
     fn shadow_padding_covers_actual_blur_support() {
-        // sigma=1: box radius is 2 (not 1), so support is 6, not 3.
+
         let style = ShadowStyle {
             sigma: 1.0,
             offset_x: 0.0,
@@ -344,7 +301,7 @@ mod tests {
         };
         assert_eq!(style.blur_support(), 6);
         assert_eq!(style.padding(), 8);
-        // sigma=24: box radius 25, support 75; offset magnitude included.
+
         let style = ShadowStyle {
             sigma: 24.0,
             offset_x: 0.0,

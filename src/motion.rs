@@ -7,18 +7,16 @@ use crate::motion::MotionRole::{
     DefaultEffects, DefaultSpatial, FastEffects, FastSpatial, SlowEffects, SlowSpatial,
 };
 
-/// Damping ratio ζ and stiffness k for a unit-mass spring.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringSpec {
-    /// Spring damping coefficient.
+
     pub damping: f32,
-    /// Spring stiffness coefficient.
+
     pub stiffness: f32,
 }
 
 impl SpringSpec {
-    /// Analytical displacement of a unit-mass spring starting at `1.0` with
-    /// zero velocity and targeting `0.0`, evaluated at `elapsed_secs`.
+
     pub fn displacement(self, elapsed_secs: f32) -> f32 {
         if !elapsed_secs.is_finite() || elapsed_secs <= 0.0 {
             return 1.0;
@@ -50,49 +48,48 @@ impl SpringSpec {
         }
     }
 
-    /// Evaluates a spring moving from `from` to `to` with zero initial velocity.
     pub fn sample(self, from: f32, to: f32, elapsed_secs: f32) -> f32 {
         to + (from - to) * self.displacement(elapsed_secs)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// Motion token set used to build spring parameters.
+
 pub enum MotionScheme {
-    /// Material 3 Expressive motion tokens.
+
     Expressive,
-    /// Material 3 standard motion tokens.
+
     Standard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// Motion speed and damping role for an animation.
+
 pub enum MotionRole {
-    /// Fast spatial movement.
+
     FastSpatial,
-    /// Default spatial movement.
+
     DefaultSpatial,
-    /// Slow spatial movement.
+
     SlowSpatial,
-    /// Fast opacity and color change.
+
     FastEffects,
-    /// Default opacity and color change.
+
     DefaultEffects,
-    /// Slow opacity and color change.
+
     SlowEffects,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// Category that selects spatial or effect motion tokens.
+
 pub enum RoleClass {
-    /// Position and size changes.
+
     Spatial,
-    /// Opacity and color changes.
+
     Effects,
 }
 
 impl MotionRole {
-    /// Returns whether this role controls spatial or effect motion.
+
     pub fn class(self) -> RoleClass {
         match self {
             FastSpatial | DefaultSpatial | SlowSpatial => RoleClass::Spatial,
@@ -101,7 +98,6 @@ impl MotionRole {
     }
 }
 
-/// Returns spring parameters for the selected scheme and role.
 pub fn spec(scheme: MotionScheme, role: MotionRole) -> SpringSpec {
     let (damping, stiffness) = match (scheme, role) {
         (MotionScheme::Expressive, FastSpatial) => (0.6, 800.0),
@@ -120,11 +116,6 @@ pub fn spec(scheme: MotionScheme, role: MotionRole) -> SpringSpec {
     SpringSpec { damping, stiffness }
 }
 
-/// Spring spec for a button press corner morph, scaled by the
-/// button's smaller side: small buttons snap (stiff, lively), large
-/// buttons settle calmly (softer, better damped) so the same morph
-/// reads as intentional at every size. Interpolates between the
-/// Expressive FastSpatial and DefaultSpatial specs.
 #[must_use]
 pub fn press_morph_spec(min_side: f32) -> SpringSpec {
     let t = ((min_side - 24.0) / 32.0).clamp(0.0, 1.0);
@@ -134,16 +125,11 @@ pub fn press_morph_spec(min_side: f32) -> SpringSpec {
     }
 }
 
-/// A press-morph spring at `value` for a button of the given smaller
-/// side (logical px). See [`press_morph_spec`].
 #[must_use]
 pub fn press_morph_spring(value: f32, min_side: f32) -> Spring {
     Spring::new(value, press_morph_spec(min_side))
 }
 
-/// Duration scale for tween-driven press morphs: small buttons run
-/// snappier than `base_ms`, large ones take longer (more mass to
-/// move), clamped to `0.8..=1.35`×.
 #[must_use]
 pub fn press_morph_duration_ms(min_side: f32, base_ms: f32) -> f32 {
     base_ms * (min_side / 40.0).clamp(0.8, 1.35)
@@ -156,12 +142,11 @@ const EFFECTS_SETTLE_V: f32 = 0.01;
 const SUBSTEP: f32 = 0.001;
 const MAX_STEP: f32 = 1.0;
 
-/// A one-dimensional unit-mass spring integrated with semi-implicit Euler.
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
-    /// Current animated value.
+
     pub value: f32,
-    /// Current velocity in value units per second.
+
     pub velocity: f32,
     target: f32,
     spec: SpringSpec,
@@ -170,8 +155,7 @@ pub struct Spring {
 }
 
 impl Spring {
-    /// A spatial spring at rest on `value`; use [`Spring::with_target`] or
-    /// [`Spring::retarget`] to start motion.
+
     pub fn new(value: f32, spec: SpringSpec) -> Self {
         let value = if value.is_finite() { value } else { 0.0 };
         Self {
@@ -184,7 +168,6 @@ impl Spring {
         }
     }
 
-    /// Creates a position or size spring with the selected motion role.
     pub fn spatial(value: f32, scheme: MotionScheme, role: MotionRole) -> Self {
         let role = if role.class() == RoleClass::Spatial {
             role
@@ -196,7 +179,6 @@ impl Spring {
         spring
     }
 
-    /// Creates an opacity or color spring with the selected motion role.
     pub fn effects(value: f32, scheme: MotionScheme, role: MotionRole) -> Self {
         let role = if role.class() == RoleClass::Effects {
             role
@@ -208,13 +190,11 @@ impl Spring {
         spring
     }
 
-    /// Returns this spring with a new target value.
     pub fn with_target(mut self, target: f32) -> Self {
         self.retarget(target);
         self
     }
 
-    /// Changes the target while preserving the current value and velocity.
     pub fn retarget(&mut self, target: f32) {
         if !target.is_finite() {
             return;
@@ -223,30 +203,24 @@ impl Spring {
         self.settled = self.value == target && self.velocity == 0.0;
     }
 
-    /// Returns the spring target.
     pub fn target(&self) -> f32 {
         self.target
     }
 
-    /// Returns the spring parameters.
     pub fn spec(&self) -> SpringSpec {
         self.spec
     }
 
-    /// Moves the spring value to its target and stops the animation.
     pub fn snap(&mut self) {
         self.value = self.target;
         self.velocity = 0.0;
         self.settled = true;
     }
 
-    /// Returns whether the spring reached its target.
     pub fn is_settled(&self) -> bool {
         self.settled
     }
 
-    /// Advances by `dt` seconds and returns the new value. Non-finite and
-    /// non-positive steps are ignored.
     pub fn step(&mut self, dt: f32) -> f32 {
         if !dt.is_finite() || dt <= 0.0 || self.settled {
             return self.value;
@@ -273,7 +247,7 @@ impl Spring {
         self.value += self.velocity * h;
 
         if self.class == RoleClass::Effects {
-            // Critically damped effects must not cross their target.
+
             let before = previous - self.target;
             let after = self.value - self.target;
             if before * after < 0.0 {
@@ -291,12 +265,6 @@ impl Spring {
     }
 }
 
-/// Evaluates a cubic-bezier easing curve (CSS `cubic-bezier(x1, y1,
-/// x2, y2)`, endpoints pinned at (0,0) and (1,1)) at progress `x` ∈
-/// `0..=1` by solving x(t) = x for t (bisection; output clamped 0..=1
-/// so overshooting curves like Lucid's emphasized OutBack do not
-/// leak past the endpoints here — callers wanting overshoot use
-/// their own solver).
 pub fn cubic_bezier_ease(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
     if !x.is_finite() || x <= 0.0 {
         return 0.0;
@@ -324,29 +292,25 @@ pub fn cubic_bezier_ease(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
     cy((lo + hi) * 0.5).clamp(0.0, 1.0)
 }
 
-/// CSS cubic-bezier easing with fixed endpoints `(0, 0)` and `(1, 1)`.
-/// `x1`/`x2` are the time controls (conventionally in `[0, 1]`);
-/// `y1`/`y2` may leave `[0, 1]` for overshoot/anticipation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CubicBezier {
-    /// First control point x.
+
     pub x1: f32,
-    /// First control point y.
+
     pub y1: f32,
-    /// Second control point x.
+
     pub x2: f32,
-    /// Second control point y.
+
     pub y2: f32,
 }
 
 impl CubicBezier {
-    /// Builds from `(x1, y1, x2, y2)`.
+
     #[must_use]
     pub const fn new(x1: f32, y1: f32, x2: f32, y2: f32) -> Self {
         Self { x1, y1, x2, y2 }
     }
 
-    /// Parametric point at `t` (the curve itself, not `y(x)`).
     #[must_use]
     pub fn point(self, t: f32) -> (f32, f32) {
         let (x1, y1, x2, y2) = (self.x1, self.y1, self.x2, self.y2);
@@ -357,11 +321,6 @@ impl CubicBezier {
         (cubic(x1, x2), cubic(y1, y2))
     }
 
-    /// Eased output at input progress `x`, unclamped: overshooting
-    /// curves (`y2 = 1.12`) rise above 1 mid-flight and return to
-    /// exactly 1 at `x = 1`; callers that cannot represent overshoot
-    /// (alpha) clamp themselves. Non-finite curve input falls back
-    /// to linear. Input is clamped to `[0, 1]`.
     #[must_use]
     pub fn ease(self, x: f32) -> f32 {
         if !(self.x1.is_finite()
@@ -410,30 +369,24 @@ impl CubicBezier {
         cubic(t, f64::from(self.y1), f64::from(self.y2)) as f32
     }
 
-    /// Eased output clamped to `[0, 1]` (alpha-safe form of
-    /// [`CubicBezier::ease`]).
     #[must_use]
     pub fn ease_clamped(self, x: f32) -> f32 {
         self.ease(x).clamp(0.0, 1.0)
     }
 }
 
-/// Physical spring parameters (Hyprland `spring:` curve; KitWM's
-/// `anim_tree::SpringParams`): `mass * x'' + damping * x' + stiffness
-/// * (x - goal) = 0`. Unlike [`SpringSpec`] (M3 tokens: damping *ratio*
-/// at unit mass), `damping` here is the coefficient `c`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringParams {
-    /// Spring constant `k`.
+
     pub stiffness: f32,
-    /// Damping coefficient `c`.
+
     pub damping: f32,
-    /// Mass `m`.
+
     pub mass: f32,
 }
 
 impl SpringParams {
-    /// Builds from `(stiffness, damping, mass)`.
+
     #[must_use]
     pub const fn new(stiffness: f32, damping: f32, mass: f32) -> Self {
         Self {
@@ -443,9 +396,6 @@ impl SpringParams {
         }
     }
 
-    /// Converts an M3 token [`SpringSpec`] (damping ratio ζ, stiffness
-    /// k at unit mass) to physical parameters with `mass = 1`,
-    /// `c = 2 * ζ * sqrt(k)`.
     #[must_use]
     pub fn from_m3(spec: SpringSpec) -> Self {
         let k = if spec.stiffness.is_finite() {
@@ -465,7 +415,6 @@ impl SpringParams {
         }
     }
 
-    /// Sanitized `(omega0, zeta)` for the closed-form step response.
     fn omega_zeta(self) -> (f64, f64) {
         let mass = sanitized_positive(f64::from(self.mass), 1.0);
         let stiffness = sanitized_positive(f64::from(self.stiffness), 1.0);
@@ -479,21 +428,16 @@ impl SpringParams {
         (omega, zeta)
     }
 
-    /// Natural frequency `sqrt(k / m)` in rad/s.
     #[must_use]
     pub fn omega0(self) -> f32 {
         self.omega_zeta().0 as f32
     }
 
-    /// Damping ratio `c / (2 * sqrt(k * m))`: below 1 overshoots.
     #[must_use]
     pub fn zeta(self) -> f32 {
         self.omega_zeta().1 as f32
     }
 
-    /// Unit step response at `t_secs`: 0 at rest, 1 settled,
-    /// overshoot above 1 when underdamped. Snaps to exactly 1 once
-    /// displacement and velocity are both tiny.
     #[must_use]
     pub fn unit_step(self, t_secs: f32) -> f32 {
         if t_secs.is_nan() || t_secs <= 0.0 {
@@ -535,15 +479,11 @@ impl SpringParams {
         }
     }
 
-    /// Value of a spring moving `from` → `to` (zero initial velocity)
-    /// at `t_secs`.
     #[must_use]
     pub fn sample(self, from: f32, to: f32, t_secs: f32) -> f32 {
         to + (from - to) * (1.0 - self.unit_step(t_secs))
     }
 
-    /// Analytic settle estimate: time for the decay envelope
-    /// `exp(-zeta*omega*t)` to reach 0.1%, capped at 10s.
     #[must_use]
     pub fn settle_secs(self) -> f32 {
         let (omega, zeta) = self.omega_zeta();
@@ -568,10 +508,6 @@ fn sanitized_positive(value: f64, fallback: f64) -> f64 {
     }
 }
 
-/// Cubic ease-out: fast attack, gentle settle (`1 - (1-t)^3`).
-/// Stateless counterpart to driving a [`Spring`] — for painters that
-/// derive a frame purely from elapsed time (analog-clock hands easing
-/// to the next second, shape turns) instead of integrating state.
 pub fn out_cubic(t: f32) -> f32 {
     let t = if t.is_finite() {
         t.clamp(0.0, 1.0)
@@ -581,12 +517,6 @@ pub fn out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-/// Ease from `prev` to `target` over `duration_secs`, having elapsed
-/// `elapsed_secs` of the step. Snaps straight to `target` when
-/// `reduced_motion` is set, the duration is non-positive/non-finite,
-/// or the step has finished — so reduced-motion still lands exactly
-/// on the rest value. This is the stateless form of Lucid's
-/// `Behavior on rotation` step animations for clock hands/dots.
 pub fn ease_step(
     prev: f32,
     target: f32,
@@ -608,7 +538,6 @@ pub fn ease_step(
     prev + (target - prev) * out_cubic(elapsed_secs / duration_secs)
 }
 
-/// Reads `BWLISS_REDUCED_MOTION`; truthy values are `1`, `true`, `yes`, `on`.
 pub fn reduced_motion_requested() -> bool {
     env::var("BWLISS_REDUCED_MOTION")
         .map(|value| reduced_motion_value(&value))
@@ -833,11 +762,11 @@ mod tests {
 
     #[test]
     fn ease_step_glides_then_rests_and_reduced_snaps() {
-        // Analog-clock timing: a 6-degree second step over 180ms.
+
         assert_eq!(ease_step(60.0, 66.0, 0.0, 0.18, false), 60.0);
         let mid = ease_step(60.0, 66.0, 0.09, 0.18, false);
         assert!(mid > 64.0 && mid < 66.0, "mid-step {mid}");
-        // Monotonic across the step and lands exactly on target.
+
         let mut prev = f32::NEG_INFINITY;
         for ms in [0, 30, 60, 90, 120, 150, 180, 400] {
             let v = ease_step(60.0, 66.0, ms as f32 / 1000.0, 0.18, false);
@@ -846,11 +775,11 @@ mod tests {
         }
         assert_eq!(ease_step(60.0, 66.0, 0.18, 0.18, false), 66.0);
         assert_eq!(ease_step(60.0, 66.0, 1.0, 0.18, false), 66.0);
-        // Reduced motion (and zero duration) snap immediately.
+
         assert_eq!(ease_step(60.0, 66.0, 0.0, 0.18, true), 66.0);
         assert_eq!(ease_step(60.0, 66.0, 0.05, 0.18, true), 66.0);
         assert_eq!(ease_step(60.0, 66.0, 0.0, 0.0, false), 66.0);
-        // Minute wrap: easing across 360 stays continuous.
+
         let wrap = ease_step(354.0, 360.0, 0.09, 0.18, false);
         assert!(wrap > 358.0 && wrap < 360.0, "wrap {wrap}");
         assert_eq!(out_cubic(0.0), 0.0);
@@ -865,7 +794,7 @@ mod tests {
         let large = press_morph_spec(64.0);
         assert!(small.stiffness > mid.stiffness && mid.stiffness > large.stiffness);
         assert!(small.damping < mid.damping && mid.damping < large.damping);
-        // Beyond the endpoints the spec saturates.
+
         assert_eq!(press_morph_spec(8.0), small);
         assert_eq!(press_morph_spec(200.0), large);
         let spring = press_morph_spring(0.0, 36.0);
@@ -917,24 +846,23 @@ mod tests {
         assert!(peak > 1.01 && peak < 1.2, "overshoot peak {peak}");
         assert_eq!(c.ease_clamped(0.5).clamp(0.0, 1.0), c.ease_clamped(0.5));
         assert!(c.ease_clamped(0.5) <= 1.0);
-        // Parametric endpoints.
+
         assert_eq!(c.point(0.0), (0.0, 0.0));
         assert_eq!(c.point(1.0), (1.0, 1.0));
-        // ease() inverts point(): y(x(t)) == y(t).
+
         for i in 1..20 {
             let t = i as f32 / 20.0;
             let (x, y) = c.point(t);
             assert!((c.ease(x) - y).abs() < 0.002, "t={t} x={x} y={y}");
         }
-        // Hostile input falls back to linear.
+
         let bad = CubicBezier::new(f32::NAN, 0.0, 0.0, 1.0);
         assert_eq!(bad.ease(0.3), 0.3);
     }
 
     #[test]
     fn spring_params_step_matches_m3_spec_and_settles() {
-        // M3 Expressive FastSpatial converted to physical params must
-        // reproduce the SpringSpec displacement curve at unit mass.
+
         let m3 = spec(MotionScheme::Expressive, FastSpatial);
         let physical = SpringParams::from_m3(m3);
         assert_eq!(physical.mass, 1.0);
@@ -949,7 +877,7 @@ mod tests {
                 "t={t}: physical {got} vs m3 {expected}"
             );
         }
-        // Hyprland spring_reflow: underdamped, settles in ~0.5s.
+
         let reflow = SpringParams::new(190.0, 21.0, 1.0);
         assert!(reflow.zeta() > 0.7 && reflow.zeta() < 0.85, "{}", reflow.zeta());
         let peak = (0..=200)
@@ -960,7 +888,7 @@ mod tests {
         assert_eq!(reflow.unit_step(5.0), 1.0);
         assert_eq!(reflow.sample(10.0, 40.0, 0.0), 10.0);
         assert_eq!(reflow.sample(10.0, 40.0, 5.0), 40.0);
-        // Critically damped: no overshoot.
+
         let crit = SpringParams::new(100.0, 20.0, 1.0);
         assert!((crit.zeta() - 1.0).abs() < 1e-6);
         let peak = (0..=200)

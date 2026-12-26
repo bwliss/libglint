@@ -1,4 +1,5 @@
-//! Shared scene encoding and GPU parameters for per-item color management.
+//! Shared scene encoding and GPU parameters for per-item color.
+
 use super::pipeline::ColorPushConstants;
 use crate::color::{ColorDescription, RenderingIntent, SurfaceColor, TransferFunction};
 
@@ -41,18 +42,12 @@ pub(super) fn constants(
     output_reference: f32,
 ) -> ColorPushConstants {
     let rows = crate::color::primaries_matrix(source.description.primaries, target.primaries);
-    // The final default-SDR pass is an exact identity in the existing encoded
-    // scene. Preserve FP16 composition, but skip six pow operations per pixel.
-    // A broader encoding-only check is unsafe: content peak/code-one or the
-    // reference adaptation can differ even when the transfer names match.
+
     let output_identity = clamp
         && source.intent == RenderingIntent::Relative
         && source.description == ColorDescription::srgb()
         && target == ColorDescription::srgb();
-    // HDR's non-zero display black changes the scene's luminance numbers, but
-    // perceptual SDR black/white adaptation cancels its encode normalization.
-    // The shader verifies the sampled premultiplied bounds before using this
-    // identity; malformed alpha and extended float samples need the full path.
+
     let scene_identity = !clamp && perceptual_sdr_scene_identity(source, target);
     ColorPushConstants {
         matrix: [
@@ -71,7 +66,7 @@ pub(super) fn constants(
                 } else if i == 1 && scene_identity {
                     2.
                 } else if i == 2 {
-                    1. // Panel luminance gain; changed only for the final HDR pass.
+                    1.
                 } else {
                     0.
                 },
@@ -104,8 +99,7 @@ pub(super) fn perceptual_sdr_scene_identity(
         && target.transfer == TransferFunction::Srgb
         && target.reference_luminance == 80.
         && target.linear_scale == target.reference_luminance - target.min_luminance
-        // Leave room for floating-point error in the output gamut shoulder
-        // metric. This only admits HDR scenes; default SDR already matches.
+
         && target.max_luminance >= target.reference_luminance * 1.001
 }
 
@@ -138,7 +132,6 @@ pub(super) fn encoding_matches(source: SurfaceColor, target: ColorDescription) -
         && source.max_luminance <= target.max_luminance * 1.001
 }
 
-/// Decode binary16 without relying on the host CPU's FP16 instruction set.
 pub(super) fn half_to_f32(bits: u16) -> f32 {
     let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exponent = (bits >> 10) & 31;
@@ -180,18 +173,13 @@ pub(super) fn float_readback_to_packed(
         output,
         vk::Format::R8G8B8A8_UNORM | vk::Format::B8G8R8A8_UNORM
     );
-    // SDR composition stores premultiplied sRGB in the scene's FP16
-    // target. Converting it to a packed SHM capture is a channel
-    // clamp/scale, not a colour-space transform; skip the per-channel
-    // decode/encode powf round trip and use a half->8-bit table.
+
     if packed && source.description == ColorDescription::srgb() {
         let lut = &*HALF_U8;
         let count = pixels.len() / 8;
         let ptr = pixels.as_mut_ptr();
         for i in 0..count {
-            // SAFETY: read the 8-byte source pixel before writing its
-            // 4-byte packed result; dest <= src for every i, and for
-            // i = 0 the write lands after the read.
+
             let bits = unsafe { u64::from_le((ptr.add(i * 8) as *const u64).read_unaligned()) };
             let r = lut[(bits & 0xffff) as usize];
             let g = lut[((bits >> 16) & 0xffff) as usize];
@@ -217,7 +205,7 @@ pub(super) fn float_readback_to_packed(
     let count = pixels.len() / 8;
     let ptr = pixels.as_mut_ptr();
     for i in 0..count {
-        // SAFETY: same in-place packing invariant as above.
+
         let bits = unsafe { u64::from_le((ptr.add(i * 8) as *const u64).read_unaligned()) };
         let rgba = [
             half_to_f32((bits & 0xffff) as u16),

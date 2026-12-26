@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Side-by-side vertical alignment sheet for the three Material Symbols faces.
-//!
-//! Run with `cargo run --example icon_alignment -- icon-alignment.png`.
+//! Side-by-side vertical alignment sheet for the three Material.
 
 use glint::icons::IconVariant;
 use glint::layout::{column, flex_row, Insets};
@@ -103,7 +101,6 @@ fn build_scene(theme: &ThemePalette) -> Scene {
             FontFamily::Sans,
         );
 
-        // Row 1: icon-only tiles on a shared horizontal centre guide.
         let row1 = Rect::new(inner.x, inner.y + 78.0, inner.w, 96.0);
         scene.rect(
             row1.x,
@@ -146,7 +143,6 @@ fn build_scene(theme: &ThemePalette) -> Scene {
             );
         }
 
-        // Row 2: mixed sizes each individually centred on its own guide.
         let row2 = Rect::new(inner.x, row1.bottom() + 26.0, inner.w, 78.0);
         let slots = flex_row(row2, 4, 8.0);
         for (slot, (icon, size)) in slots.iter().zip([
@@ -185,7 +181,6 @@ fn build_scene(theme: &ThemePalette) -> Scene {
             );
         }
 
-        // Row 3: icon + text pills at two scales.
         let pill_rows = column(
             Rect::new(inner.x, row2.bottom() + 36.0, inner.w, 132.0),
             &[48.0, 54.0],
@@ -203,7 +198,6 @@ fn build_scene(theme: &ThemePalette) -> Scene {
             theme,
         );
 
-        // Row 4: fill / weight / grade sample strip, each centred.
         let strip = Rect::new(inner.x, inner.bottom() - 44.0, inner.w, 36.0);
         scene.round_rect(
             strip.x,

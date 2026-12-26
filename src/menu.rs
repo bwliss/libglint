@@ -1,20 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The shared menu core: entries, metrics, painting, hit-testing and
-//! keyboard navigation for every popup menu in Bwliss.
-//!
-//! [`Menu`] knows nothing about windows, anchors or animation. The
-//! popup widgets build on it:
-//! - [`crate::context_menu::ContextMenu`] positions a `Menu` as a
-//!   cursor-anchored popup with an enter tween (Files, shell menus).
-//! - [`crate::context_menu::DesktopContextMenu`] is the desktop
-//!   surface menu (the "access Widgets" right-click menu), same core.
-//! - [`crate::dropdown::DropdownMenu`] pairs a `Menu` popup with the
-//!   animated dropdown chevron of its select field.
-//!
-//! Painting uses a glass card fill (`surface_container_high` at the
-//! caller's `glass_alpha`), so a compositor that frosts translucent
-//! popup surfaces (KitWM layer/window blur) blurs behind the menu —
-//! render menus on their own popup surface, GTK4/Libadwaita style.
+//! The shared menu core: entries, metrics, painting, hit-testing.
 
 use crate::desktop_widgets::{fit_text, text_width};
 use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
@@ -30,51 +15,50 @@ fn rgba(rgb: Rgb, alpha: f32) -> Rgba {
     ]
 }
 
-/// One selectable row, or a structural entry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MenuEntry {
-    /// A clickable item carrying an opaque caller `id`.
+
     Item(Box<MenuItem>),
-    /// Hairline separator.
+
     Separator,
-    /// Small-caps section heading.
+
     Heading(String),
 }
 
 impl MenuEntry {
-    /// Plain item with no icon/hint.
+
     pub fn item(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self::Item(Box::new(MenuItem::new(id, label)))
     }
-    /// Item with a Material icon glyph.
+
     pub fn item_icon(id: impl Into<String>, label: impl Into<String>, icon: &'static str) -> Self {
         Self::Item(Box::new(MenuItem::new(id, label).icon(icon)))
     }
-    /// Creates a separator row.
+
     pub fn separator() -> Self {
         Self::Separator
     }
-    /// Creates a heading row with the supplied text.
+
     pub fn heading(text: impl Into<String>) -> Self {
         Self::Heading(text.into())
     }
-    /// Sets the hint text for the menu entry.
+
     pub fn hint(self, hint: impl Into<String>) -> Self {
         self.mutate(|i| i.hint = hint.into())
     }
-    /// Sets the checked state for the menu entry.
+
     pub fn checked(self, checked: bool) -> Self {
         self.mutate(|i| i.checked = checked)
     }
-    /// Sets whether the menu entry can be activated.
+
     pub fn disabled(self, disabled: bool) -> Self {
         self.mutate(|i| i.disabled = disabled)
     }
-    /// Sets whether the entry uses destructive styling.
+
     pub fn danger(self, danger: bool) -> Self {
         self.mutate(|i| i.danger = danger)
     }
-    /// Sets whether the entry opens a submenu.
+
     pub fn submenu(self, submenu: bool) -> Self {
         self.mutate(|i| i.submenu = submenu)
     }
@@ -84,38 +68,36 @@ impl MenuEntry {
         }
         self
     }
-    /// Whether this entry can be hovered/activated.
+
     pub fn is_selectable(&self) -> bool {
         matches!(self, Self::Item(item) if !item.disabled)
     }
 }
 
-/// A single menu row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
-    /// Opaque id handed back on activation.
+
     pub id: String,
-    /// Human-readable label.
+
     pub label: String,
-    /// Material icon name; empty with `checked` draws a check, empty
-    /// otherwise reserves the icon slot silently.
+
     pub icon: &'static str,
-    /// Whether the row reserves space for an icon.
+
     pub no_icon: bool,
-    /// Right-aligned shortcut/hint text (e.g. `Ctrl+C`).
+
     pub hint: String,
-    /// Whether the item is checked.
+
     pub checked: bool,
-    /// Whether the item is disabled.
+
     pub disabled: bool,
-    /// Whether the action uses destructive styling.
+
     pub danger: bool,
-    /// Trailing chevron (submenu affordance).
+
     pub submenu: bool,
 }
 
 impl MenuItem {
-    /// Creates an enabled menu item with the supplied identifier and label.
+
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -129,65 +111,64 @@ impl MenuItem {
             submenu: false,
         }
     }
-    /// Sets the icon name for the menu item.
+
     pub fn icon(mut self, icon: &'static str) -> Self {
         self.icon = icon;
         self
     }
-    /// Sets whether the item reserves an empty icon slot.
+
     pub fn no_icon(mut self, no_icon: bool) -> Self {
         self.no_icon = no_icon;
         self
     }
-    /// Sets the secondary hint text.
+
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = hint.into();
         self
     }
-    /// Sets the checked state.
+
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
     }
-    /// Sets whether the item can be activated.
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
-    /// Sets whether the item uses destructive styling.
+
     pub fn danger(mut self, danger: bool) -> Self {
         self.danger = danger;
         self
     }
-    /// Sets whether the item opens a submenu.
+
     pub fn submenu(mut self, submenu: bool) -> Self {
         self.submenu = submenu;
         self
     }
 }
 
-/// Logical metrics for a scale (all values in dp before `scale`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MenuMetrics {
-    /// Horizontal padding in logical pixels.
+
     pub pad: f32,
-    /// Menu item height in logical pixels.
+
     pub row_h: f32,
-    /// Separator height in logical pixels.
+
     pub sep_h: f32,
-    /// Heading height in logical pixels.
+
     pub heading_h: f32,
-    /// Corner radius in logical pixels.
+
     pub radius: f32,
-    /// Icon size in logical pixels.
+
     pub icon_size: f32,
-    /// Font size in logical pixels.
+
     pub font_size: f32,
-    /// Hint text size in logical pixels.
+
     pub hint_size: f32,
-    /// Minimum menu width in logical pixels.
+
     pub min_w: f32,
-    /// Maximum menu width in logical pixels.
+
     pub max_w: f32,
 }
 
@@ -209,7 +190,7 @@ impl Default for MenuMetrics {
 }
 
 impl MenuMetrics {
-    /// Returns these dimensions multiplied by `scale`.
+
     pub fn scaled(&self, scale: f32) -> Self {
         let s = scale.max(0.01);
         Self {
@@ -227,39 +208,36 @@ impl MenuMetrics {
     }
 }
 
-/// Keyboard input for [`Menu::handle_key`], layout-independent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKey {
-    /// Move focus to the previous menu item.
+
     Up,
-    /// Move focus to the next menu item.
+
     Down,
-    /// Move focus to the first menu item.
+
     Home,
-    /// Move focus to the last menu item.
+
     End,
-    /// Activate the focused menu item.
+
     Enter,
-    /// Close the menu.
+
     Escape,
-    /// Type-ahead character.
+
     Char(char),
 }
 
-/// Outcome of a key press.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuKeyOutcome {
-    /// The menu did not handle the key.
+
     Unhandled,
-    /// Focus/hover moved; repaint.
+
     Moved,
-    /// Activate the focused entry (its id).
+
     Activate(String),
-    /// Dismiss.
+
     Dismiss,
 }
 
-/// The shared menu core (entries + interaction + painting).
 #[derive(Clone, Debug, Default)]
 pub struct Menu {
     entries: Vec<MenuEntry>,
@@ -268,7 +246,7 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// Creates a menu from its entries.
+
     pub fn new(entries: Vec<MenuEntry>) -> Self {
         let mut menu = Self {
             entries,
@@ -279,34 +257,28 @@ impl Menu {
         menu
     }
 
-    /// Returns the current menu entries.
     pub fn entries(&self) -> &[MenuEntry] {
         &self.entries
     }
 
-    /// Replaces the menu entries.
     pub fn set_entries(&mut self, entries: Vec<MenuEntry>) {
         self.entries = entries;
         self.hover = None;
         self.focus = self.first_selectable();
     }
 
-    /// Returns whether the menu has no entries.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Returns the index of the hovered entry, if any.
     pub fn hover(&self) -> Option<usize> {
         self.hover
     }
 
-    /// Returns the index of the focused entry, if any.
     pub fn focus(&self) -> Option<usize> {
         self.focus
     }
 
-    /// Focuses entry `index` when it is selectable.
     pub fn set_focus(&mut self, index: usize) {
         if self.entries.get(index).is_some_and(|e| e.is_selectable()) {
             self.focus = Some(index);
@@ -314,12 +286,10 @@ impl Menu {
         }
     }
 
-    /// Clears pointer hover state.
     pub fn clear_hover(&mut self) {
         self.hover = None;
     }
 
-    /// Clears keyboard focus.
     pub fn clear_focus(&mut self) {
         self.focus = None;
     }
@@ -337,7 +307,6 @@ impl Menu {
             .collect()
     }
 
-    /// Returns the identifier at `index`, if the entry has one.
     pub fn id_at(&self, index: usize) -> Option<&String> {
         match self.entries.get(index) {
             Some(MenuEntry::Item(item)) => Some(&item.id),
@@ -345,7 +314,6 @@ impl Menu {
         }
     }
 
-    /// Entry height at `scale` under `metrics`.
     fn entry_h(entry: &MenuEntry, m: &MenuMetrics) -> f32 {
         match entry {
             MenuEntry::Separator => m.sep_h,
@@ -354,7 +322,6 @@ impl Menu {
         }
     }
 
-    /// (width, height) the card needs at `scale`, clamped to `max_w`.
     pub fn measure(&self, scale: f32, metrics: &MenuMetrics) -> (f32, f32) {
         let m = metrics.scaled(scale);
         let mut w = m.min_w;
@@ -385,7 +352,6 @@ impl Menu {
         (w, h)
     }
 
-    /// Row rect for entry `index` inside card `rect`, if it is an item.
     pub fn row_rect(
         &self,
         rect: Rect,
@@ -413,7 +379,6 @@ impl Menu {
         None
     }
 
-    /// Entry index under `(x, y)` within card `rect` (selectable only).
     pub fn hit_at(
         &self,
         rect: Rect,
@@ -437,7 +402,6 @@ impl Menu {
         None
     }
 
-    /// Updates hover/focus from a pointer position; returns the id.
     pub fn pointer_motion(
         &mut self,
         rect: Rect,
@@ -454,7 +418,6 @@ impl Menu {
         hit.and_then(|i| self.id_at(i).cloned())
     }
 
-    /// The id entry `index` would activate (does not mutate focus).
     pub fn activatable_id(&self, index: usize) -> Option<String> {
         if self.entries.get(index).is_some_and(|e| e.is_selectable()) {
             self.id_at(index).cloned()
@@ -463,7 +426,6 @@ impl Menu {
         }
     }
 
-    /// Handles a menu key and reports the resulting action.
     pub fn handle_key(&mut self, key: MenuKey, dismiss_on_escape: bool) -> MenuKeyOutcome {
         let selectable = self.selectable_indices();
         if selectable.is_empty() {
@@ -534,9 +496,6 @@ impl Menu {
         }
     }
 
-    /// Paints the menu card and rows into `card` (the unscaled rect;
-    /// `enter_scale` about `anchor` and `alpha` come from the popup
-    /// wrapper's tween — pass 1.0/1.0 for a plain inline menu).
     #[allow(clippy::too_many_arguments)]
     pub fn paint_at(
         &self,
@@ -570,9 +529,6 @@ impl Menu {
         self.paint_entries_in(scene, card, scale, metrics, theme, glass, alpha);
     }
 
-    /// Paints only the menu rows into `card` (no background/shadow).
-    /// Used by composite popups (combo boxes with a search field) that draw
-    /// their own card chrome around a `Menu` core.
     #[allow(clippy::too_many_arguments)]
     pub fn paint_entries_in(
         &self,
@@ -743,56 +699,49 @@ impl Menu {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Nested submenu pages (tray menus, DBusMenu trees)
-// ---------------------------------------------------------------------------
-
-/// One entry in a nested submenu page.
 #[derive(Clone, Debug)]
 pub struct SubmenuEntry<'a> {
-    /// Caller identifier passed through in [`SubmenuLayout::rows`].
+
     pub id: u64,
-    /// Display label.
+
     pub label: &'a str,
-    /// Whether the entry can be activated.
+
     pub enabled: bool,
-    /// Checked state (draws a check mark in the leading slot).
+
     pub checked: bool,
-    /// Whether the entry opens a child submenu.
+
     pub submenu: bool,
-    /// Whether this row is a separator.
+
     pub separator: bool,
-    /// Optional raster icon for the leading slot.
+
     pub image: Option<std::sync::Arc<crate::icons::IconAsset>>,
 }
 
-/// A resolved nested submenu page.
 #[derive(Clone, Debug)]
 pub struct SubmenuPage<'a> {
-    /// Label for the back row, when this page is a child.
+
     pub back_label: Option<&'a str>,
-    /// Entries in display order.
+
     pub entries: &'a [SubmenuEntry<'a>],
-    /// Whether any entry has a leading icon (reserves the leading column).
+
     pub leads: bool,
 }
 
-/// Metrics for nested submenu pages.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SubmenuMetrics {
-    /// Row height in logical pixels.
+
     pub row_h: f32,
-    /// Separator height in logical pixels.
+
     pub divider_h: f32,
-    /// Page padding in logical pixels.
+
     pub pad: f32,
-    /// Label font size.
+
     pub label_size: f32,
-    /// Leading icon size.
+
     pub lead_size: f32,
-    /// Selected/checked pill radius.
+
     pub pill_radius: f32,
-    /// Disabled content opacity (e.g. `0.38`).
+
     pub disabled_alpha: f32,
 }
 
@@ -810,19 +759,16 @@ impl Default for SubmenuMetrics {
     }
 }
 
-/// Painted geometry for a nested submenu page.
 #[derive(Clone, Debug, Default)]
 pub struct SubmenuLayout {
-    /// Full page height (including padding).
+
     pub height: f32,
-    /// Back-row hit rect, when a back row was painted.
+
     pub back: Option<Rect>,
-    /// Interactive row rects `(entry_id, rect)` in entry order.
+
     pub rows: Vec<(u64, Rect)>,
 }
 
-/// Paints one nested submenu page. Hover/press are entry ids; the back row is
-/// highlighted when `back_hot` is true. Returns geometry for hit testing.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_submenu_page(
     scene: &mut Scene,

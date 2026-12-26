@@ -1,8 +1,4 @@
-//! Renderer-independent RGB colour descriptions. All luminance is cd/m².
-//!
-//! Relative transfer functions use `linear_scale` for the luminance represented
-//! by code value one, independently of reference white and mastering metadata.
-//! PQ is always absolute ST 2084; its black point is not offset by display EDID.
+//! Renderer-independent RGB colour descriptions.
 
 pub mod lut3d;
 pub use lut3d::{Lut3D, LutError, VulkanLut3D, VulkanLutError};
@@ -44,7 +40,7 @@ pub struct ColorDescription {
     pub reference_luminance: f32,
     pub max_luminance: f32,
     pub max_fall: f32,
-    /// Relative-transfer luminance span (code value 1 minus code value 0).
+
     pub linear_scale: f32,
 }
 
@@ -264,19 +260,14 @@ impl Primaries {
     }
 }
 
-/// Row-major D65 RGB-to-RGB matrix. These named spaces share a white point.
 pub fn primaries_matrix(source: Primaries, target: Primaries) -> [[f32; 3]; 3] {
     pipeline::matrix(source, target)
 }
 
-/// Hue-preserving maxRGB modified Reinhard shoulder, mirrored by the GPU.
 pub fn tone_map_luminance(value: f32, reference: f32, source_peak: f32, target_peak: f32) -> f32 {
     pipeline::Shoulder::new(reference, source_peak, target_peak).map(value)
 }
 
-/// Convert straight (unassociated) RGB. Alpha is handled by the caller.
-/// Extended signed RGB survives in floating-point working spaces; final
-/// bounded output clipping is the responsibility of the output pass.
 pub fn convert_color(rgb: [f32; 3], source: SurfaceColor, target: ColorDescription) -> [f32; 3] {
     pipeline::Conversion::new(source, target).apply(rgb)
 }
@@ -417,8 +408,7 @@ mod tests {
         };
         let target = ColorDescription::bt2020_pq();
         for nits in [80.0, 203.0, 1_000.0] {
-            // scRGB code value one is 80 nits, independent of the 203-nit
-            // reference white. Absolute intent must preserve the nits.
+
             let output = convert_color([nits / 80.0; 3], source, target);
             for channel in output {
                 assert!((pq_decode(channel) - nits).abs() <= nits * 2e-4);
@@ -439,7 +429,7 @@ mod tests {
             assert!(nits >= previous - 1e-3);
             previous = nits;
         }
-        // SDR white maps to the configured HDR reference white, not PQ peak.
+
         let white = pq_decode(convert_color([1.0; 3], SurfaceColor::default(), target)[0]);
         assert!((white - target.reference_luminance).abs() < 0.1);
         assert!((previous - target.max_luminance).abs() < 1.0);

@@ -1,4 +1,5 @@
-//! Native CPU-memory texture import. No EGL context or GLES upload is involved.
+//! Native CPU-memory texture import.
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 
@@ -10,8 +11,6 @@ use super::device::VulkanContext;
 use super::frame::color_range;
 use super::{allocate_texture, VulkanRenderer, VulkanTexture};
 
-// Includes cancelled or timed-out jobs whose GPU allocations are still live.
-// The screenshot UI applies a smaller admission quota before submitting work.
 const MAX_READBACK_JOBS: usize = 8;
 const MAX_READBACK_BYTES: usize = 256 * 1024 * 1024;
 static READBACK_JOBS: AtomicUsize = AtomicUsize::new(0);
@@ -23,7 +22,7 @@ struct ReadbackPermit {
 }
 
 impl ReadbackPermit {
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
+
     #[allow(deprecated)]
     fn acquire(bytes: usize) -> Result<Self, vk::Result> {
         if bytes > MAX_READBACK_BYTES {
@@ -31,8 +30,7 @@ impl ReadbackPermit {
         }
         let lifecycle = super::lifecycle::TaskLease::acquire()
             .map_err(|_| vk::Result::ERROR_INITIALIZATION_FAILED)?;
-        // Admit a readback only after its fixed retirement queue exists. A
-        // cancelled job can then retire even after process admission closes.
+
         if retirement_sender().is_none() {
             return Err(vk::Result::ERROR_INITIALIZATION_FAILED);
         }
@@ -48,7 +46,7 @@ impl ReadbackPermit {
         permit.grow_to(bytes)?;
         Ok(permit)
     }
-    // `try_update` postdates this crate's MSRV; keep the compatible method.
+
     #[allow(deprecated)]
     fn grow_to(&mut self, bytes: usize) -> Result<(), vk::Result> {
         let additional = bytes.saturating_sub(self.bytes);
@@ -126,8 +124,6 @@ fn retirement_sender() -> Option<&'static Arc<mpsc::Sender<RetirementMessage>>> 
         .ok()
 }
 
-/// Owned transfer resources; no renderer, Wayland client or mapped pointer is
-/// sent to a worker. Vulkan's existing context/texture owners provide Send.
 pub(super) struct PendingReadback {
     copy: Option<Upload>,
     permit: Option<ReadbackPermit>,
@@ -153,7 +149,7 @@ impl PendingReadback {
         let mut pixels = Vec::new();
         Self::prepare_buffer(&mut pixels, self.size)?;
         self.copy_into_ptr(pixels.as_mut_ptr())?;
-        // SAFETY: copy_into_ptr initialized `self.size` bytes.
+
         unsafe {
             pixels.set_len(self.size);
         }
@@ -166,8 +162,6 @@ impl PendingReadback {
         self.copy_into_ptr(dst.as_mut_ptr())
     }
 
-    /// Polls completion without waiting: `None` while the transfer
-    /// fence is still pending, `Some` once the pixels are resident.
     pub(super) fn poll(&mut self) -> Option<Result<Vec<u8>, vk::Result>> {
         let copy = self.copy.as_ref()?;
         let ready = unsafe { copy.ctx.device.get_fence_status(copy.fence) } == Ok(true);
@@ -181,7 +175,7 @@ impl PendingReadback {
         if let Err(err) = self.copy_into_ptr(pixels.as_mut_ptr()) {
             return Some(Err(err));
         }
-        // SAFETY: copy_into_ptr initialized `self.size` bytes.
+
         unsafe {
             pixels.set_len(self.size);
         }
@@ -200,7 +194,7 @@ impl PendingReadback {
         if let Err(err) = self.copy_into_ptr(pixels.as_mut_ptr()) {
             return Some(Err(err));
         }
-        // SAFETY: copy_into_ptr initialized `self.size` bytes.
+
         unsafe {
             pixels.set_len(self.size);
         }
@@ -211,8 +205,7 @@ impl PendingReadback {
         let copy = self.copy.as_mut().unwrap();
         super::wait_for_fences(&copy.ctx.device, &[copy.fence])?;
         copy.submitted = false;
-        // Staging allocations are HOST_VISIBLE | HOST_COHERENT. The transfer
-        // submission includes a HOST_READ barrier; its fence orders CPU access.
+
         unsafe {
             let pointer = copy.ctx.device.map_memory(
                 copy.memory(),
@@ -246,7 +239,7 @@ impl Drop for PendingReadback {
         let permit = self.permit.take().unwrap();
         if !copy.submitted || unsafe { copy.ctx.device.get_fence_status(copy.fence) } == Ok(true) {
             copy.submitted = false;
-            // No fence wait: completed resources return to command/staging pools.
+
             drop(copy);
             drop(permit);
         } else {
@@ -297,9 +290,7 @@ fn source_layout_bpp(
 }
 
 impl VulkanRenderer {
-    /// Import premultiplied RGBA/BGRA pixels, respecting source and GPU row pitch.
-    /// The texture owns a copy; the caller may immediately reuse its source buffer.
-    /// A staging buffer copies pixels into an optimal-tiling device-local image.
+
     pub fn import_memory_texture(
         &self,
         data: &[u8],
@@ -318,8 +309,6 @@ impl VulkanRenderer {
         Ok(texture)
     }
 
-    /// CPU-memory imports can be consumed by later submissions on this renderer's
-    /// graphics queue without waiting for the upload on the CPU.
     pub(super) fn import_memory_texture_deferred(
         &self,
         data: &[u8],
@@ -409,8 +398,7 @@ impl VulkanRenderer {
         )?;
         Ok(texture)
     }
-    /// Copy raw packed RGB image pixels into owned, tightly packed CPU memory.
-    /// The caller must complete external producer synchronization before reading.
+
     pub fn read_memory_texture(
         &self,
         texture: &VulkanTexture,
@@ -419,7 +407,6 @@ impl VulkanRenderer {
         self.enqueue_memory_readback(texture, region)?.finish()
     }
 
-    /// Synchronous compatibility path for callers with preallocated memory.
     pub fn read_memory_texture_into(
         &self,
         texture: &VulkanTexture,
@@ -481,9 +468,6 @@ impl VulkanRenderer {
         Ok(size)
     }
 
-    /// Record and submit the image transfer on this renderer's ordered queue.
-    /// Completion, memory mapping and CPU copying belong to the returned Send
-    /// job. External producers must already have been synchronized by the caller.
     pub(super) fn enqueue_memory_readback(
         &self,
         texture: &VulkanTexture,
@@ -609,8 +593,7 @@ impl VulkanRenderer {
             size,
         })
     }
-    /// Update a region using full-image source coordinates. Shared texture handles
-    /// retain their identity and immediately observe the completed GPU copy.
+
     pub fn update_memory_texture(
         &self,
         texture: &VulkanTexture,
@@ -621,9 +604,6 @@ impl VulkanRenderer {
         self.update_memory_texture_regions(texture, data, stride, &[region])
     }
 
-    /// Snapshot a full-source-coordinate update and submit its copy without a
-    /// CPU fence wait. Later draws and updates on this graphics queue observe it
-    /// in submission order; the returned owner retains the staging allocation.
     pub(super) fn update_memory_texture_deferred(
         &self,
         texture: &VulkanTexture,
@@ -634,8 +614,6 @@ impl VulkanRenderer {
         self.update_memory_texture_regions_impl(texture, data, Some(stride), &[region], false)
     }
 
-    /// Upload disjoint regions in one submission and wait once for the whole batch.
-    /// Validate the complete batch before modifying the texture.
     pub(super) fn update_memory_texture_regions(
         &self,
         texture: &VulkanTexture,
@@ -647,8 +625,6 @@ impl VulkanRenderer {
         Ok(())
     }
 
-    /// Synchronous packed upload for callers that need completed pixels before
-    /// returning, including direct texture update tests.
     #[cfg(test)]
     pub(super) fn update_memory_texture_packed_regions(
         &self,
@@ -660,8 +636,6 @@ impl VulkanRenderer {
         Ok(())
     }
 
-    /// Upload a snapshot containing only the damaged rectangles, tightly packed
-    /// in region order. This avoids a full-image CPU copy for small SHM damage.
     pub(super) fn update_memory_texture_packed_regions_deferred(
         &self,
         texture: &VulkanTexture,
@@ -940,10 +914,6 @@ pub(super) enum PackedUploadError<E> {
     Fill(E),
 }
 
-/// Own partially initialized upload/download resources with pooled buffer/fences.
-/// Command-pool allocation and cleanup take their own short command_lock;
-/// callers hold it only while recording/submitting, never while dropping this
-/// guard or waiting for its submitted fence.
 struct Upload {
     ctx: Arc<VulkanContext>,
     texture: Option<VulkanTexture>,
@@ -1006,8 +976,7 @@ impl Drop for Upload {
         if self.submitted {
             if let Err(err) = super::wait_for_fences(device, &[self.fence]) {
                 warn!(?err, "Vulkan transfer fence wait failed; retaining in-flight GPU resources until process exit");
-                // The texture owns the context as well as the image. Leaking
-                // only raw staging handles would still free both on unwinding.
+
                 super::lifecycle::record_quarantine();
                 std::mem::forget(self.texture.take());
                 self.command = vk::CommandBuffer::null();
@@ -1026,8 +995,6 @@ impl Drop for Upload {
     }
 }
 
-/// Keeps an SHM upload's source image, staging memory and command alive until
-/// the queue reaches its fence. Later scene draws use the same ordered queue.
 pub(super) struct PendingUpload {
     ctx: Arc<VulkanContext>,
     texture: Option<VulkanTexture>,

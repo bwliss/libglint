@@ -1,57 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Native horizontal and vertical slide views (pagers).
-//!
-//! A [`SlideView`] owns the page target, the continuous painted page
-//! position, the transition tween and pointer drag state for a paged view.
-//! It works for both horizontal pages (media dialog pages, gallery pages)
-//! and vertical pages or sheets (an open/closed sheet, vertical paging).
-//!
-//! Callers drive it in three small steps:
-//!
-//! 1. Navigate with [`SlideView::set_page`], [`SlideView::next`],
-//!    [`SlideView::previous`] or drag with [`SlideView::begin_drag`] /
-//!    [`SlideView::update_drag`] / [`SlideView::end_drag`].
-//! 2. Call [`SlideView::advance`] once per frame with `dt` seconds and keep
-//!    repainting while it returns `true` (or while
-//!    [`SlideView::is_animating`] is true).
-//! 3. Paint with [`SlideView::paint_into`] / [`SlideView::paint`], which
-//!    clips to the viewport and hands each visible page its offset rect, or
-//!    use [`SlideView::offset`] / [`SlideView::page_rect`] directly when a
-//!    caller needs custom layered rendering.
-//!
-//! ```ignore
-//! let mut slides = SlideView::horizontal(3);
-//! slides.set_page(1);
-//! // each frame:
-//! if slides.advance(dt) { repaint = true; }
-//! // painting:
-//! let content = slides.paint(viewport, |page, page_rect, scene| {
-//!     paint_page(page, page_rect, scene);
-//! });
-//! ```
 
 use std::ops::RangeInclusive;
 
 use crate::motion::cubic_bezier_ease;
 use crate::render::{Rect, Scene};
 
-/// Default page transition duration in seconds.
 pub const SLIDE_DURATION_SECS: f32 = 0.32;
 
-/// Direction in which a [`SlideView`] pages and drags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SlideAxis {
-    /// Pages are laid out left-to-right; dragging left advances.
+
     #[default]
     Horizontal,
-    /// Pages are laid out top-to-bottom; dragging up advances.
+
     Vertical,
 }
 
-/// Material 3 emphasized-deceleration curve used by [`SlideView`].
-///
-/// This is the same `cubic-bezier(0.05, 0.7, 0.1, 1.0)` curve Lucid uses
-/// for page slides and sheet slides.
 #[must_use]
 pub fn slide_ease(t: f32) -> f32 {
     cubic_bezier_ease(t, 0.05, 0.7, 0.1, 1.0)
@@ -65,25 +30,13 @@ struct SlideDrag {
     offset: f32,
 }
 
-/// A stateful paged slide view with programmatic navigation, pointer drag
-/// follow, animated settle and clipped page painting.
-///
-/// `position` is a continuous page coordinate: `0.0` is page 0, `1.0` is
-/// page 1, and fractional values paint adjacent pages sliding together.
-/// The transition is interruptible — changing page or grabbing mid-flight
-/// continues from the currently painted position without a jump.
-///
-/// Set [`SlideView::duration`] from the app's motion scale (seconds) and
-/// [`SlideView::reduced_motion`] from the user's preference. Reduced motion
-/// snaps navigation and releases immediately and disables live drag follow.
 #[derive(Clone, Debug)]
 pub struct SlideView {
-    /// Paging and painting axis.
+
     pub axis: SlideAxis,
-    /// Transition duration in seconds. Values at or below zero (or
-    /// non-finite) snap immediately.
+
     pub duration: f32,
-    /// Snap navigation/releases and suppress live drag follow.
+
     pub reduced_motion: bool,
     page_count: usize,
     page: usize,
@@ -101,22 +54,19 @@ impl Default for SlideView {
 }
 
 impl SlideView {
-    /// Creates a horizontal slide view with `page_count` pages on page 0.
+
     pub fn new(page_count: usize) -> Self {
         Self::with_axis(page_count, SlideAxis::Horizontal)
     }
 
-    /// Creates a horizontal slide view with `page_count` pages.
     pub fn horizontal(page_count: usize) -> Self {
         Self::with_axis(page_count, SlideAxis::Horizontal)
     }
 
-    /// Creates a vertical slide view with `page_count` pages.
     pub fn vertical(page_count: usize) -> Self {
         Self::with_axis(page_count, SlideAxis::Vertical)
     }
 
-    /// Creates a slide view on `axis` with `page_count` pages.
     pub fn with_axis(page_count: usize, axis: SlideAxis) -> Self {
         Self {
             axis,
@@ -132,87 +82,69 @@ impl SlideView {
         }
     }
 
-    /// Builder: starts settled on `page` (clamped to the page count).
     #[must_use]
     pub fn with_page(mut self, page: usize) -> Self {
         self.snap_to(page);
         self
     }
 
-    /// Builder: sets the transition duration in seconds.
     #[must_use]
     pub fn with_duration(mut self, seconds: f32) -> Self {
         self.duration = seconds;
         self
     }
 
-    /// Builder: sets the reduced-motion preference.
     #[must_use]
     pub fn with_reduced_motion(mut self, reduced: bool) -> Self {
         self.reduced_motion = reduced;
         self
     }
 
-    /// Number of pages in the view.
     #[must_use]
     pub fn page_count(&self) -> usize {
         self.page_count
     }
 
-    /// Current target page (always clamped to the page count).
     #[must_use]
     pub fn page(&self) -> usize {
         self.page
     }
 
-    /// Continuous painted page position, including live drag follow.
     #[must_use]
     pub fn position(&self) -> f32 {
         self.position
     }
 
-    /// Whether a transition or drag is active. Keep repainting while true.
     #[must_use]
     pub fn is_animating(&self) -> bool {
         self.animating || self.drag.is_some()
     }
 
-    /// Whether the pointer is currently dragging the pages.
     #[must_use]
     pub fn is_dragging(&self) -> bool {
         self.drag.is_some()
     }
 
-    /// Live drag follow in logical pixels along the slide axis, signed so
-    /// negative values mean the next page is being pulled in. Zero when not
-    /// dragging.
     #[must_use]
     pub fn drag_offset(&self) -> f32 {
         self.drag.map_or(0.0, |drag| drag.offset)
     }
 
-    /// Whether a next page exists past the current target.
     #[must_use]
     pub fn can_next(&self) -> bool {
         self.page + 1 < self.page_count
     }
 
-    /// Whether a previous page exists before the current target.
     #[must_use]
     pub fn can_previous(&self) -> bool {
         self.page > 0
     }
 
-    /// Pixel offset of `page` relative to the viewport origin, given the
-    /// page extent along the slide axis (`viewport.w` horizontally,
-    /// `viewport.h` vertically).
     #[must_use]
     pub fn offset(&self, page: usize, extent: f32) -> f32 {
         (page as f32 - self.position) * extent
     }
 
-    /// Offset rectangle of `page` for a viewport of `viewport`'s size and
-    /// origin, shifted along the slide axis.
     #[must_use]
     pub fn page_rect(&self, page: usize, viewport: Rect) -> Rect {
         let offset = self.offset(page, self.extent(viewport));
@@ -235,9 +167,6 @@ impl SlideView {
         }
     }
 
-    /// Pages currently intersecting the viewport. At rest this is just the
-    /// current page; while sliding it is the floor and ceil pages. An empty
-    /// view returns an empty range (`1..=0`).
     #[must_use]
     pub fn visible_range(&self) -> RangeInclusive<usize> {
         if self.page_count == 0 {
@@ -254,18 +183,13 @@ impl SlideView {
         first..=last
     }
 
-    /// Navigates to `page` (clamped to the page count), animating from the
-    /// current painted position. Returns `true` when the target page changed.
-    /// Reduced motion or a non-positive duration snaps immediately.
     pub fn set_page(&mut self, page: usize) -> bool {
         if self.page_count == 0 {
             return false;
         }
         let target = page.min(self.page_count - 1);
         if target == self.page && self.drag.is_none() {
-            // Already targeting this page: leave a running transition alone,
-            // but settle a seeked/offset position back onto it (reduced
-            // motion snaps immediately).
+
             if !self.animating && (self.position - target as f32).abs() > 0.001 {
                 self.animate_to(target as f32);
             }
@@ -278,18 +202,14 @@ impl SlideView {
         changed
     }
 
-    /// Advances one page if possible. Returns `true` when the target changed.
     pub fn next(&mut self) -> bool {
         self.set_page(self.page.saturating_add(1))
     }
 
-    /// Goes back one page if possible. Returns `true` when the target changed.
     pub fn previous(&mut self) -> bool {
         self.set_page(self.page.saturating_sub(1))
     }
 
-    /// Jumps to `page` immediately, cancelling any transition or drag.
-    /// Returns `true` if the target page or painted position changed.
     pub fn snap_to(&mut self, page: usize) -> bool {
         let target = if self.page_count == 0 {
             0
@@ -310,7 +230,6 @@ impl SlideView {
         changed
     }
 
-    /// Snaps the current transition to its target page and cancels any drag.
     pub fn snap(&mut self) {
         self.drag = None;
         self.position = self.page as f32;
@@ -319,9 +238,6 @@ impl SlideView {
         self.animating = false;
     }
 
-    /// Sets a continuous page position immediately without animation. Useful
-    /// for restoring external scroll state and deterministic rendering
-    /// checks; the target page snaps to the nearest page.
     pub fn seek(&mut self, position: f32) {
         if !position.is_finite() {
             return;
@@ -336,9 +252,6 @@ impl SlideView {
         self.page = pos.round().clamp(0.0, max) as usize;
     }
 
-    /// Changes the page count, clamping the current page if it fell out of
-    /// range (snapping to the new last page, or page 0 when emptied).
-    /// Returns `true` when the clamped page or painted state changed.
     pub fn set_page_count(&mut self, count: usize) -> bool {
         if count == self.page_count {
             return false;
@@ -394,10 +307,6 @@ impl SlideView {
         self.animating = true;
     }
 
-    /// Advances the transition by `dt` seconds. Returns `true` while the
-    /// view is animating, including the frame it settles (or snaps under
-    /// reduced motion), so callers repaint the final position. Invalid or
-    /// non-positive steps leave the position unchanged.
     pub fn advance(&mut self, dt: f32) -> bool {
         if self.reduced_motion {
             let target = self.page as f32;
@@ -434,10 +343,6 @@ impl SlideView {
         true
     }
 
-    /// Starts a pointer drag at `pointer` (x for horizontal, y for vertical)
-    /// for a page extent of `page_extent` logical pixels. Any in-flight
-    /// transition snaps to its target so the grab starts from rest. Invalid
-    /// extents or an empty view are ignored.
     pub fn begin_drag(&mut self, pointer: f32, page_extent: f32) {
         if self.page_count == 0
             || !pointer.is_finite()
@@ -456,8 +361,6 @@ impl SlideView {
         });
     }
 
-    /// 2D convenience for [`SlideView::begin_drag`]: picks x/width or
-    /// y/height from `viewport` according to [`SlideView::axis`].
     pub fn begin_drag_at(&mut self, x: f32, y: f32, viewport: Rect) {
         let (pointer, extent) = match self.axis {
             SlideAxis::Horizontal => (x, viewport.w),
@@ -466,10 +369,6 @@ impl SlideView {
         self.begin_drag(pointer, extent);
     }
 
-    /// Updates the live drag to `pointer` along the slide axis. Follow is
-    /// clamped to the neighbouring page and to the first/last page bounds;
-    /// reduced motion holds the page still. Returns `true` when the painted
-    /// position changed.
     pub fn update_drag(&mut self, pointer: f32) -> bool {
         let Some(mut drag) = self.drag else {
             return false;
@@ -498,8 +397,6 @@ impl SlideView {
         (effective - old_offset).abs() > 0.01 || (pos - old_pos).abs() > 1e-5
     }
 
-    /// 2D convenience for [`SlideView::update_drag`]: picks x or y from the
-    /// axis.
     pub fn update_drag_at(&mut self, x: f32, y: f32) -> bool {
         let pointer = match self.axis {
             SlideAxis::Horizontal => x,
@@ -508,11 +405,6 @@ impl SlideView {
         self.update_drag(pointer)
     }
 
-    /// Releases the drag, settling onto the neighbouring page when the
-    /// followed distance is at least `threshold` logical pixels (otherwise
-    /// settling back to the current page). The painted position continues
-    /// from where the pointer left it. Returns `true` when the target page
-    /// changed.
     pub fn end_drag(&mut self, threshold: f32) -> bool {
         let Some(drag) = self.drag.take() else {
             return false;
@@ -538,16 +430,12 @@ impl SlideView {
         before != target
     }
 
-    /// Abandons an active drag, settling smoothly back to the current page
-    /// from the live position.
     pub fn cancel_drag(&mut self) {
         if self.drag.take().is_some() {
             self.animate_to(self.page as f32);
         }
     }
 
-    /// Paints every visible page into a fresh scene clipped to `viewport`.
-    /// The callback receives the page index, its offset rect and the scene.
     pub fn paint<F>(&self, viewport: Rect, build: F) -> Scene
     where
         F: FnMut(usize, Rect, &mut Scene),
@@ -557,10 +445,6 @@ impl SlideView {
         scene
     }
 
-    /// Paints every visible page into `scene`, setting its clip to
-    /// `viewport` and invoking `build` with each page index, offset rect and
-    /// the scene. Pages are ordered by index; only the floor and ceil pages
-    /// around the continuous position are visited.
     pub fn paint_into<F>(&self, scene: &mut Scene, viewport: Rect, mut build: F)
     where
         F: FnMut(usize, Rect, &mut Scene),
@@ -647,7 +531,7 @@ mod tests {
         assert!(slides.advance(0.15));
         let mid = slides.position();
         assert!(mid > 0.0 && mid < 1.0, "mid {mid}");
-        // Retarget mid-flight continues from the painted position.
+
         assert!(slides.set_page(2));
         assert!(slides.is_animating());
         assert!((slides.position() - mid).abs() < 1e-6);
@@ -694,7 +578,6 @@ mod tests {
         assert!((slides.position() - 0.2).abs() < 1e-5);
         assert_eq!(slides.visible_range(), 0..=1);
 
-        // Release past threshold flips target and settles from the finger.
         assert!(slides.end_drag(48.0));
         assert!(!slides.is_dragging());
         assert_eq!(slides.page(), 1);
@@ -706,7 +589,6 @@ mod tests {
         assert_eq!(slides.position(), 1.0);
         assert!(!slides.is_animating());
 
-        // Short drag settles back to the same page without changing target.
         slides.begin_drag(500.0, 600.0);
         slides.update_drag(530.0);
         assert!(!slides.end_drag(48.0));
@@ -715,7 +597,6 @@ mod tests {
         assert!(slides.advance(0.2));
         assert_eq!(slides.position(), 1.0);
 
-        // Edges do not follow past the first/last page.
         slides.snap_to(0);
         slides.begin_drag(100.0, 600.0);
         assert!(!slides.update_drag(300.0));
@@ -725,7 +606,6 @@ mod tests {
         assert_eq!(slides.position(), 0.0);
         slides.snap_to(1);
 
-        // Cancel mid-drag settles back from the live position.
         slides.begin_drag(500.0, 600.0);
         slides.update_drag(380.0);
         assert!(slides.position() > 1.1);
@@ -755,7 +635,6 @@ mod tests {
         let second = slides.page_rect(1, viewport);
         assert_eq!((second.x, second.y), (20.0, 40.0));
 
-        // Reduced motion suppresses live follow but still snaps on release.
         slides.reduced_motion = true;
         slides.begin_drag_at(0.0, 100.0, viewport);
         assert!(!slides.update_drag_at(0.0, 20.0));
@@ -796,7 +675,6 @@ mod tests {
         assert_eq!(seen[1].1.x, viewport.x);
         assert!(seen[0].1.y < viewport.y && seen[1].1.y > viewport.y);
 
-        // paint_into appends to an existing scene and replaces its clip.
         let mut target = Scene::new([0.0; 4]);
         horizontal.snap();
         horizontal.paint_into(&mut target, viewport, |page, rect, scene| {

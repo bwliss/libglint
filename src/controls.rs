@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Segmented controls, radio buttons and shape-morphing toggle tiles.
-//!
-//! These are interactive-convention widgets that build on [`Scene`]: callers
-//! keep selection/hover state and pass in interpolated progress values so the
-//! library never owns timers or application state.
+//! Segmented controls, radio buttons and shape-morphing toggle.
 
 use crate::design::{lerp, lerp_rgb, SHAPE_L, STATE_DISABLED, STATE_HOVER, STATE_PRESSED};
 use crate::render::{icon_vcenter, text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
@@ -11,22 +7,21 @@ use crate::shapes::MaterialShape;
 use crate::theme::{Rgb, ThemePalette};
 use crate::widgets::rgba;
 
-/// Geometry and type style for a segmented single-choice control.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmentedStyle {
-    /// Gap between adjacent segments.
+
     pub gap: f32,
-    /// Corner radius of the outer segment edges.
+
     pub radius: f32,
-    /// Corner radius where a segment meets the gap.
+
     pub inner_radius: f32,
-    /// Label font size.
+
     pub font_size: f32,
-    /// Label font weight.
+
     pub weight: u16,
-    /// Checkmark icon size.
+
     pub check_size: f32,
-    /// Whether the control accepts input.
+
     pub enabled: bool,
 }
 
@@ -44,23 +39,22 @@ impl Default for SegmentedStyle {
     }
 }
 
-/// Colours for a segmented control.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SegmentedColors {
-    /// Unselected container fill.
+
     pub idle_bg: Rgba,
-    /// Selected container fill.
+
     pub selected_bg: Rgba,
-    /// Unselected label ink.
+
     pub idle_ink: Rgba,
-    /// Selected label ink.
+
     pub selected_ink: Rgba,
-    /// State-layer tint over an idle segment.
+
     pub state_tint: Rgba,
 }
 
 impl SegmentedColors {
-    /// Derives the standard Material palette for a segmented control.
+
     pub fn from_theme(theme: &ThemePalette) -> Self {
         Self {
             idle_bg: rgba(theme.surface_container_highest, 1.0),
@@ -72,7 +66,6 @@ impl SegmentedColors {
     }
 }
 
-/// Equal-width segment rects for `count` options inside `area`.
 pub fn segmented_rects(area: Rect, count: usize, style: &SegmentedStyle) -> Vec<Rect> {
     if count == 0 {
         return Vec::new();
@@ -89,12 +82,10 @@ pub fn segmented_rects(area: Rect, count: usize, style: &SegmentedStyle) -> Vec<
         .collect()
 }
 
-/// Segment index under `(x, y)`.
 pub fn segmented_hit(rects: &[Rect], x: f32, y: f32) -> Option<usize> {
     rects.iter().position(|rect| rect.contains(x, y))
 }
 
-/// Paints one segment with animated selection and optional state layer.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_segment(
     scene: &mut Scene,
@@ -193,9 +184,6 @@ pub fn paint_segment(
     );
 }
 
-/// Paints an animated segmented button group with a single selection pill
-/// that slides between positioned rects (used by toolbar-style segmented
-/// groups in the widget panel and colour/appearance switchers).
 #[allow(clippy::too_many_arguments)]
 pub fn paint_sliding_segment_group(
     scene: &mut Scene,
@@ -301,7 +289,6 @@ pub fn paint_sliding_segment_group(
     }
 }
 
-/// Paints a complete segmented control in one call.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_segmented_control(
     scene: &mut Scene,
@@ -343,7 +330,6 @@ pub fn paint_segmented_control(
     }
 }
 
-/// Interpolates straight-alpha RGBA values.
 pub fn lerp_rgba(a: Rgba, b: Rgba, t: f32) -> Rgba {
     let t = t.clamp(0.0, 1.0);
     [
@@ -354,18 +340,17 @@ pub fn lerp_rgba(a: Rgba, b: Rgba, t: f32) -> Rgba {
     ]
 }
 
-/// Style for a radio button.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RadioStyle {
-    /// Outer ring diameter in logical pixels.
+
     pub size: f32,
-    /// Label font size.
+
     pub font_size: f32,
-    /// Label font weight.
+
     pub weight: u16,
-    /// Gap between radio and label.
+
     pub gap: f32,
-    /// Whether the control is enabled.
+
     pub enabled: bool,
 }
 
@@ -381,7 +366,6 @@ impl Default for RadioStyle {
     }
 }
 
-/// Paints a radio button and label anchored at `rect.x` / `rect.cy`.
 pub fn paint_radio(
     scene: &mut Scene,
     rect: Rect,
@@ -441,24 +425,23 @@ pub fn paint_radio(
     }
 }
 
-/// Geometry/type style for a Material shape-morphing icon tile.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TileStyle {
-    /// Icon glyph size in logical pixels.
+
     pub icon_size: f32,
-    /// Label font size.
+
     pub label_size: f32,
-    /// Label font weight.
+
     pub label_weight: u16,
-    /// Tile corner rounding.
+
     pub radius: f32,
-    /// Off-state icon container shape.
+
     pub off_shape: MaterialShape,
-    /// On-state icon container shape.
+
     pub on_shape: MaterialShape,
-    /// Icon container diameter.
+
     pub icon_box: f32,
-    /// Whether the tile accepts input.
+
     pub enabled: bool,
 }
 
@@ -477,8 +460,6 @@ impl Default for TileStyle {
     }
 }
 
-/// Paints a shape-morphing toggle surface (circle when off, target shape
-/// when on) with optional shape-morph animation progress.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_shape_toggle(
     scene: &mut Scene,
@@ -520,7 +501,6 @@ pub fn paint_shape_toggle(
     }
 }
 
-/// Paints a tile with an icon that morphs between shapes as it toggles on.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_toggle_tile(
     scene: &mut Scene,
@@ -621,7 +601,6 @@ pub fn paint_toggle_tile(
     }
 }
 
-/// Helper to convert 8-bit RGB to straight-alpha scene colour.
 pub fn rgb_with_alpha(color: Rgb, alpha: f32) -> Rgba {
     rgba(color, alpha)
 }

@@ -1,9 +1,4 @@
 //! 3D Lookup Table (LUT) management and hardware sampling interface.
-//!
-//! Provides support for parsing Adobe/DaVinci `.cube` 3D LUT files and
-//! uploading them as true Vulkan `VkImageType::TYPE_3D` textures with
-//! hardware trilinear interpolation for color grading, display calibration,
-//! and cinematic color transformations.
 
 use std::io::{self, BufRead};
 use std::sync::Arc;
@@ -12,7 +7,6 @@ use ash::vk;
 
 use crate::device::VulkanContext;
 
-/// Errors that can occur during 3D LUT parsing or validation.
 #[derive(Debug)]
 pub enum LutError {
     InvalidSize(u32),
@@ -47,7 +41,6 @@ impl From<io::Error> for LutError {
     }
 }
 
-/// Errors that can occur when creating Vulkan 3D LUT GPU resources.
 #[derive(Debug)]
 pub enum VulkanLutError {
     Vk(vk::Result),
@@ -79,24 +72,22 @@ impl From<LutError> for VulkanLutError {
     }
 }
 
-/// A CPU-side representation of a 3D color lookup table.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lut3D {
-    /// Dimension size $N$ along each edge (e.g. 17, 33, 65).
+
     pub size: u32,
-    /// Optional title or description from the `.cube` header.
+
     pub title: Option<String>,
-    /// Minimum input domain bound (typically `[0.0, 0.0, 0.0]`).
+
     pub domain_min: [f32; 3],
-    /// Maximum input domain bound (typically `[1.0, 1.0, 1.0]`).
+
     pub domain_max: [f32; 3],
-    /// Contiguous array of RGBA color points of length $N \times N \times N$.
-    /// Point ordering: Red varies fastest, then Green, then Blue.
+
     pub data: Vec<[f32; 4]>,
 }
 
 impl Lut3D {
-    /// Create a new 3D LUT from raw data points.
+
     pub fn new(size: u32, data: Vec<[f32; 4]>) -> Result<Self, LutError> {
         if !(2..=256).contains(&size) {
             return Err(LutError::InvalidSize(size));
@@ -117,9 +108,6 @@ impl Lut3D {
         })
     }
 
-    /// Generate an identity 3D LUT of dimension `size`.
-    ///
-    /// For an identity LUT, $f(r, g, b) = (r, g, b)$ for all input values.
     pub fn identity(size: u32) -> Self {
         assert!((2..=256).contains(&size), "size must be in 2..=256");
         let mut data = Vec::with_capacity((size * size * size) as usize);
@@ -140,12 +128,10 @@ impl Lut3D {
         }
     }
 
-    /// Parse an Adobe `.cube` 3D LUT file from a string.
     pub fn from_cube_str(content: &str) -> Result<Self, LutError> {
         Self::from_cube(io::Cursor::new(content.as_bytes()))
     }
 
-    /// Parse an Adobe `.cube` 3D LUT file from a buffered reader.
     pub fn from_cube<R: BufRead>(reader: R) -> Result<Self, LutError> {
         let mut size = None;
         let mut title = None;
@@ -213,7 +199,7 @@ impl Lut3D {
                     "1D LUTs are not supported by the 3D LUT module".into(),
                 ));
             } else {
-                // Must be a data row: R G B
+
                 let r: f32 = first
                     .parse()
                     .map_err(|e| LutError::ParseError(format!("invalid float '{first}': {e}")))?;
@@ -257,13 +243,9 @@ impl Lut3D {
         })
     }
 
-    /// Sample the 3D LUT CPU-side using trilinear interpolation.
-    ///
-    /// This matches Vulkan's hardware trilinear texture filtering behavior
-    /// with `VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE`.
     pub fn sample_trilinear(&self, r: f32, g: f32, b: f32) -> [f32; 3] {
         let n = self.size as f32;
-        // Normalize input within domain bounds
+
         let nr =
             ((r - self.domain_min[0]) / (self.domain_max[0] - self.domain_min[0])).clamp(0.0, 1.0);
         let ng =
@@ -315,16 +297,11 @@ impl Lut3D {
         result
     }
 
-    /// Raw byte representation of the RGBA float32 points.
     pub fn to_fp32_bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.data)
     }
 }
 
-/// GPU-side hardware 3D texture handle backed by `VkImageType::TYPE_3D`.
-///
-/// Enables zero-ALU trilinear color grading and ICC 3D LUT sampling directly
-/// within Vulkan fragment pipelines.
 pub struct VulkanLut3D {
     ctx: Arc<VulkanContext>,
     image: vk::Image,
@@ -337,7 +314,7 @@ pub struct VulkanLut3D {
 }
 
 impl VulkanLut3D {
-    /// Create and upload a 3D LUT texture to the GPU.
+
     pub fn new(ctx: Arc<VulkanContext>, lut: &Lut3D) -> Result<Self, VulkanLutError> {
         let device = &ctx.device;
         let size = lut.size;
@@ -348,7 +325,6 @@ impl VulkanLut3D {
         };
         let format = vk::Format::R32G32B32A32_SFLOAT;
 
-        // 1. Create true 3D Vulkan Image
         let image_info = vk::ImageCreateInfo::default()
             .image_type(vk::ImageType::TYPE_3D)
             .format(format)
@@ -364,7 +340,6 @@ impl VulkanLut3D {
         let image =
             unsafe { device.create_image(&image_info, None) }.map_err(VulkanLutError::Vk)?;
 
-        // 2. Allocate and bind Device Memory
         let req = unsafe { device.get_image_memory_requirements(image) };
         let props = unsafe {
             ctx.instance
@@ -399,7 +374,6 @@ impl VulkanLut3D {
             return Err(VulkanLutError::Vk(err));
         }
 
-        // 3. Create 3D Image View
         let view_info = vk::ImageViewCreateInfo::default()
             .image(image)
             .view_type(vk::ImageViewType::TYPE_3D)
@@ -423,7 +397,6 @@ impl VulkanLut3D {
             }
         };
 
-        // 4. Create 3D Linear Sampler with ClampToEdge
         let sampler_info = vk::SamplerCreateInfo::default()
             .mag_filter(vk::Filter::LINEAR)
             .min_filter(vk::Filter::LINEAR)
@@ -445,7 +418,6 @@ impl VulkanLut3D {
             }
         };
 
-        // 5. Upload data using a staging buffer
         let raw_bytes = lut.to_fp32_bytes();
         let staging = match ctx.acquire_staging_buffer(raw_bytes.len()) {
             Ok(s) => s,
@@ -460,7 +432,6 @@ impl VulkanLut3D {
             }
         };
 
-        // Map and copy data to staging
         unsafe {
             match device.map_memory(
                 staging.memory,
@@ -487,7 +458,6 @@ impl VulkanLut3D {
             }
         }
 
-        // Record commands to transition layout and copy staging to 3D image
         let upload_result = (|| -> Result<(), vk::Result> {
             let _lock = ctx.command_lock.lock().unwrap();
             let pool_info = vk::CommandPoolCreateInfo::default()
@@ -508,7 +478,6 @@ impl VulkanLut3D {
                         .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
                 )?;
 
-                // Barrier 1: UNDEFINED -> TRANSFER_DST_OPTIMAL
                 let before = vk::ImageMemoryBarrier::default()
                     .image(image)
                     .subresource_range(vk::ImageSubresourceRange {
@@ -533,7 +502,6 @@ impl VulkanLut3D {
                     &[before],
                 );
 
-                // Copy buffer to 3D image
                 let copy = vk::BufferImageCopy::default()
                     .buffer_offset(0)
                     .image_subresource(
@@ -552,7 +520,6 @@ impl VulkanLut3D {
                     &[copy],
                 );
 
-                // Barrier 2: TRANSFER_DST_OPTIMAL -> SHADER_READ_ONLY_OPTIMAL
                 let after = before
                     .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
                     .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
@@ -607,13 +574,11 @@ impl VulkanLut3D {
         })
     }
 
-    /// Convenience helper to parse a `.cube` string and upload it directly as a 3D texture.
     pub fn from_cube_str(ctx: Arc<VulkanContext>, cube_str: &str) -> Result<Self, VulkanLutError> {
         let lut = Lut3D::from_cube_str(cube_str)?;
         Self::new(ctx, &lut)
     }
 
-    /// Get descriptor image info for binding this 3D LUT to a Vulkan descriptor set.
     pub fn descriptor_image_info(&self) -> vk::DescriptorImageInfo {
         vk::DescriptorImageInfo::default()
             .sampler(self.sampler)
@@ -621,32 +586,26 @@ impl VulkanLut3D {
             .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
     }
 
-    /// The underlying raw `VkImage`.
     pub fn image(&self) -> vk::Image {
         self.image
     }
 
-    /// The underlying raw `VkImageView` (with `VkImageViewType::TYPE_3D`).
     pub fn image_view(&self) -> vk::ImageView {
         self.image_view
     }
 
-    /// The underlying linear trilinear `VkSampler`.
     pub fn sampler(&self) -> vk::Sampler {
         self.sampler
     }
 
-    /// The dimension $N$ along each edge of the 3D LUT.
     pub fn size(&self) -> u32 {
         self.size
     }
 
-    /// Optional title or description associated with this 3D LUT.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }
 
-    /// Memory footprint allocated on the GPU in bytes.
     pub fn allocation_size(&self) -> vk::DeviceSize {
         self.allocation_size
     }
@@ -673,25 +632,21 @@ mod tests {
         assert_eq!(lut.size, 17);
         assert_eq!(lut.data.len(), 17 * 17 * 17);
 
-        // Black corner
         let black = lut.sample_trilinear(0.0, 0.0, 0.0);
         assert!((black[0] - 0.0).abs() < 1e-4);
         assert!((black[1] - 0.0).abs() < 1e-4);
         assert!((black[2] - 0.0).abs() < 1e-4);
 
-        // White corner
         let white = lut.sample_trilinear(1.0, 1.0, 1.0);
         assert!((white[0] - 1.0).abs() < 1e-4);
         assert!((white[1] - 1.0).abs() < 1e-4);
         assert!((white[2] - 1.0).abs() < 1e-4);
 
-        // Mid gray
         let mid = lut.sample_trilinear(0.5, 0.5, 0.5);
         assert!((mid[0] - 0.5).abs() < 1e-4);
         assert!((mid[1] - 0.5).abs() < 1e-4);
         assert!((mid[2] - 0.5).abs() < 1e-4);
 
-        // Arbitrary point
         let sample = lut.sample_trilinear(0.25, 0.75, 0.33);
         assert!((sample[0] - 0.25).abs() < 1e-3);
         assert!((sample[1] - 0.75).abs() < 1e-3);
@@ -721,28 +676,25 @@ DOMAIN_MAX 1.0 1.0 1.0
         assert_eq!(lut.title.as_deref(), Some("Warm Cinematic Tone"));
         assert_eq!(lut.data.len(), 8);
 
-        // Test sample
         let red = lut.sample_trilinear(1.0, 0.0, 0.0);
         assert_eq!(red, [1.0, 0.0, 0.0]);
     }
 
     #[test]
     fn test_invalid_cube_error_handling() {
-        // Missing size
+
         let missing_size = "0.0 0.0 0.0\n";
         assert!(matches!(
             Lut3D::from_cube_str(missing_size),
             Err(LutError::ParseError(_))
         ));
 
-        // Data count mismatch
         let mismatch = "LUT_3D_SIZE 2\n0.0 0.0 0.0\n";
         assert!(matches!(
             Lut3D::from_cube_str(mismatch),
             Err(LutError::DataMismatch { .. })
         ));
 
-        // Invalid size
         let invalid_size = "LUT_3D_SIZE 1\n";
         assert!(matches!(
             Lut3D::from_cube_str(invalid_size),

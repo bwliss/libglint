@@ -1,4 +1,5 @@
 //! Wayland SHM snapshots and surface-local native texture reuse.
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak as RcWeak};
@@ -16,13 +17,9 @@ use super::native::{NativeError, NativeRenderer};
 use super::VulkanTexture;
 
 const MAX_DAMAGE_REGIONS: usize = 64;
-// One lazily allocated scratch vector per renderer, enough for 4K packed RGB.
-// Larger client buffers remain supported but must not pin unbounded CPU RAM.
+
 const MAX_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 
-/// Vulkan uploads require disjoint destinations. Keep the subtraction work
-/// bounded even when a client supplies many overlapping or fragmented regions;
-/// copying their bounding rectangle from SHM preserves the same final pixels.
 fn upload_regions(
     damage: &[Rectangle<i32, Buffer>],
     width: u32,
@@ -75,9 +72,6 @@ fn upload_regions(
     regions
 }
 
-// Surface-local cache; each renderer mutates it only on its owning thread.
-// A surface may rotate between several buffers: cache its last rendered texture,
-// not a texture per buffer whose pixels can be several commits out of date.
 #[derive(Default)]
 struct ShmCache(Rc<RefCell<ShmCacheMap>>);
 
@@ -88,8 +82,6 @@ struct ShmCacheEntry {
     texture: VulkanTexture,
 }
 
-/// A weak surface-cache registration owned by one renderer. Dropping the
-/// renderer removes its texture even if this surface is hidden indefinitely.
 pub(super) struct ShmCacheRegistration {
     cache: RcWeak<RefCell<ShmCacheMap>>,
     id: ContextId<VulkanTexture>,
@@ -167,34 +159,6 @@ impl ShmCache {
     }
 }
 
-// Explicit dispatch keeps the native scene independent of ImportEgl, which
-// Smithay's blanket ImportAll implementation requires in this build.
-// Smithay's blanket ImportAll implementation covers NativeRenderer automatically
-// since it implements Renderer, ImportMemWl, and ImportDmaWl.
-/*
-impl ImportAll for NativeRenderer {
-    fn import_buffer(
-        &mut self,
-        buffer: &WlBuffer,
-        surface: Option<&SurfaceData>,
-        damage: &[Rectangle<i32, Buffer>],
-    ) -> Option<Result<VulkanTexture, NativeError>> {
-        let kind = buffer_type(buffer);
-        if !matches!(kind, Some(BufferType::Shm)) {
-            // Damage on a later SHM commit is relative to the intervening content,
-            // not our older SHM texture. Force a full import when returning to SHM.
-            if let Some(cache) = surface.and_then(|s| s.data_map.get::<ShmCache>()) {
-                cache.remove(&self.context_id());
-            }
-        }
-        match kind {
-            Some(BufferType::Shm) => Some(self.import_shm_buffer(buffer, surface, damage)),
-            Some(BufferType::Dma) => Some(self.import_dma_buffer(buffer, surface, damage)),
-            _ => None,
-        }
-    }
-}
-*/
 impl ImportMemWl for NativeRenderer {
     fn import_shm_buffer(
         &mut self,
@@ -206,9 +170,7 @@ impl ImportMemWl for NativeRenderer {
             crate::utils::latency::Span::new(crate::utils::latency::Operation::VulkanShmImport);
         let mut pixels = std::mem::take(&mut self.shm_snapshot);
         let result = self.import_shm_snapshot(buffer, surface, damage, &mut pixels);
-        // The upload routines copy into independently owned Vulkan staging
-        // storage synchronously, including when the GPU queue is blocked.
-        // Recycle after errors too; never expose a previous surface's bytes.
+
         pixels.clear();
         if pixels.capacity() <= MAX_SNAPSHOT_BYTES {
             self.shm_snapshot = pixels;
@@ -458,7 +420,7 @@ mod tests {
         for y in 0..16 {
             for x in 0..16 {
                 let point: smithay::utils::Point<i32, Buffer> = (x, y).into();
-                // The final deliberately overflowing rectangle is out of bounds.
+
                 assert_eq!(
                     regions.iter().any(|r| r.contains(point)),
                     damage[..2].iter().any(|r| r.contains(point)),
@@ -477,7 +439,6 @@ mod tests {
             vec![Rectangle::new((0, 0).into(), (10_000, 1).into())]
         );
 
-        // Fewer input rectangles can still exceed the fragment budget.
         let mut fragmented: Vec<_> = (0..32)
             .map(|x| Rectangle::new((x * 2, 0).into(), (1, 64).into()))
             .collect();

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Lucid-compatible 144-sample polar radii tables and radial morph helpers.
+//! Lucid-compatible 144-sample polar radii tables and radial morph.
 
 use super::*;
 
-/// Convenience: radial Lucid outline for a morph.
 pub fn morph_radial_outline(
     from: MaterialShape,
     to: MaterialShape,
@@ -13,7 +12,6 @@ pub fn morph_radial_outline(
     radial_outline(&morph_radii(from, to, progress), rotation_radians)
 }
 
-// Placeholder for the generated exact 144-sample radii tables.
 static R_CIRCLE: [f32; RADIAL_SAMPLES] = [
     1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000,
     1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000,
@@ -447,8 +445,6 @@ pub(super) fn radii_table(shape: MaterialShape) -> &'static [f32; RADIAL_SAMPLES
     }
 }
 
-/// Shapes absent from the frozen Lucid table are sampled from their
-/// ported AndroidX cubic outlines using the same 144-ray polar formula.
 fn missing_radii(shape: MaterialShape) -> &'static [f32; RADIAL_SAMPLES] {
     static BOOM: OnceLock<[f32; RADIAL_SAMPLES]> = OnceLock::new();
     static SOFT_BOOM: OnceLock<[f32; RADIAL_SAMPLES]> = OnceLock::new();

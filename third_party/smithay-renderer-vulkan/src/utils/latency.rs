@@ -1,4 +1,5 @@
-//! Low-overhead timing of work that can delay input dispatch. Idle poll time is excluded.
+//! Low-overhead timing of work that can delay input dispatch.
+
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -131,7 +132,7 @@ impl Samples {
 thread_local! {
     static SAMPLES: RefCell<[Samples;Operation::COUNT]> = RefCell::new([Samples::default();Operation::COUNT]);
 }
-/// Measures wall time, including scheduler preemption; a slow sample is not proof of GPU fault.
+
 pub struct Span {
     operation: Operation,
     started: Instant,
@@ -148,7 +149,7 @@ impl Drop for Span {
     fn drop(&mut self) {
         let now = Instant::now();
         let elapsed = now.duration_since(self.started);
-        // Fast path performs no allocation, locking, TLS access or logging.
+
         let threshold = self.operation.threshold();
         if elapsed < threshold {
             return;

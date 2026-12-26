@@ -1,27 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Interactive easing editors: a cubic-bezier curve editor and a
-//! physical spring editor, both with a live motion preview and
-//! Material 3 preset chips.
-//!
-//! The widgets are stateless paint + hit-test helpers in the usual
-//! Glint style: the caller owns drag state and the preview clock
-//! (`preview_t` is a `0..=1` loop phase). Plot geometry is shared
-//! between paint and hit-testing through the `*_plot_rect` helpers
-//! so handles always sit exactly under the pointer.
+//! Interactive easing editors: a cubic-bezier curve editor and a.
 
 use crate::motion::{CubicBezier, SpringParams};
 use crate::render::{text_vcenter, FontFamily, Rect, Rgba, Scene, TextAnchor};
 
-/// Y range shown in the curve plot (allows overshoot/anticipation).
 const CURVE_Y_MIN: f32 = -0.35;
-/// See [`CURVE_Y_MIN`].
+
 const CURVE_Y_MAX: f32 = 1.35;
-/// Y range shown in the spring plot (unit step response).
+
 const SPRING_Y_MIN: f32 = -0.15;
-/// See [`SPRING_Y_MIN`].
+
 const SPRING_Y_MAX: f32 = 1.25;
 
-/// Named cubic-bezier presets (M3 motion tokens + CSS staples).
 pub const CURVE_PRESETS: [(&str, CubicBezier); 6] = [
     ("Emph", CubicBezier::new(0.05, 0.9, 0.1, 1.12)),
     ("Decel", CubicBezier::new(0.05, 0.7, 0.1, 1.0)),
@@ -31,8 +21,6 @@ pub const CURVE_PRESETS: [(&str, CubicBezier); 6] = [
     ("Linear", CubicBezier::new(0.0, 0.0, 1.0, 1.0)),
 ];
 
-/// Named spring presets: Hyprland's reflow plus M3-token conversions
-/// (mass 1, `c = 2 * ζ * sqrt(k)`).
 pub const SPRING_PRESETS: [(&str, SpringParams); 5] = [
     ("Reflow", SpringParams::new(190.0, 21.0, 1.0)),
     ("Snappy", SpringParams::new(800.0, 33.9, 1.0)),
@@ -107,11 +95,8 @@ fn dot_line(
     }
 }
 
-/// Readout label with a backing chip so the curve can never strike
-/// through the numbers.
 fn paint_readout(scene: &mut Scene, plot: Rect, text: &str, chip: Rgba, ink: Rgba) {
-    // The field-metrics estimate can undershoot wide faces; take the
-    // larger of it and a per-character mono estimate.
+
     let w = (crate::field::advance_width(text, 10.5) * 1.5)
         .max(text.chars().count() as f32 * 7.6)
         + 12.0;
@@ -151,8 +136,7 @@ fn paint_preview_track(
             with_alpha(preview, alpha),
         );
     }
-    // Thumb rides the unclamped eased value so overshoot visibly
-    // travels past the track end (and anticipation backs before it).
+
     let thumb_t = eased.clamp(-0.08, 1.08);
     let cx = tr.x + tr.h * 0.5 + thumb_t * (tr.w - tr.h);
     let cy = tr.cy();
@@ -218,50 +202,48 @@ fn paint_preset_chips(
     }
 }
 
-/// Paint-time colours/geometry for the curve editor.
 #[derive(Clone, Debug)]
 pub struct CurveEditorSpec<'a> {
-    /// Full editor rect (plot + preview + presets inside).
+
     pub rect: Rect,
-    /// Current curve value.
+
     pub value: CubicBezier,
-    /// Plot panel fill.
+
     pub panel: Rgba,
-    /// Curve stroke colour.
+
     pub curve: Rgba,
-    /// Handle fill colour.
+
     pub handle: Rgba,
-    /// Grid line colour.
+
     pub grid: Rgba,
-    /// Preview track idle colour.
+
     pub track: Rgba,
-    /// Preview accent (fill, thumb, active chip).
+
     pub preview: Rgba,
-    /// Ink on the preview accent.
+
     pub on_preview: Rgba,
-    /// Idle preset chip fill.
+
     pub chip_idle: Rgba,
-    /// Label ink.
+
     pub ink: Rgba,
-    /// Loop phase `0..=1` for the motion preview.
+
     pub preview_t: f32,
-    /// Handle currently being dragged (`0` or `1`), if any.
+
     pub active_handle: Option<usize>,
-    /// Whether the editor is interactive/bright.
+
     pub enabled: bool,
-    /// Optional hovered-handle highlight (`0` or `1`).
+
     pub hover_handle: Option<usize>,
-    /// Unused lifetime anchor for symmetry with other specs.
+
     pub _marker: std::marker::PhantomData<&'a ()>,
 }
 
-/// Paints the cubic-bezier editor (plot, handles, preview, presets).
 pub fn paint_curve_editor(scene: &mut Scene, spec: &CurveEditorSpec<'_>) {
     let rect = spec.rect;
     let alpha = if spec.enabled { 1.0 } else { 0.4 };
     let plot = plot_rect(rect);
     scene.round_rect(plot.x, plot.y, plot.w, plot.h, 12.0, with_alpha(spec.panel, alpha));
-    // Grid: horizontal 0 / 0.5 / 1 and vertical middle.
+
     for gy in [0.0f32, 0.5, 1.0] {
         let (_, y) = curve_value_to_xy(plot, 0.0, gy);
         for x in (0..28).map(|i| plot.x + 6.0 + i as f32 * (plot.w - 12.0) / 27.0) {
@@ -273,7 +255,7 @@ pub fn paint_curve_editor(scene: &mut Scene, spec: &CurveEditorSpec<'_>) {
         let y = plot.y + 6.0 + i as f32 * (plot.h - 12.0) / 15.0;
         scene.circle(mid_x, y, 1.0, with_alpha(spec.grid, alpha));
     }
-    // Handle guides.
+
     let start = curve_value_to_xy(plot, 0.0, 0.0);
     let end = curve_value_to_xy(plot, 1.0, 1.0);
     let h1 = curve_value_to_xy(plot, spec.value.x1, spec.value.y1);
@@ -281,14 +263,14 @@ pub fn paint_curve_editor(scene: &mut Scene, spec: &CurveEditorSpec<'_>) {
     let guide = with_alpha(spec.handle, alpha * 0.55);
     dot_line(scene, start, h1, 5.0, 1.2, guide);
     dot_line(scene, end, h2, 5.0, 1.2, guide);
-    // Curve itself as a dense dot trail.
+
     let steps = 80;
     for i in 0..=steps {
         let x = i as f32 / steps as f32;
         let (px, py) = curve_value_to_xy(plot, x, spec.value.ease(x));
         scene.circle(px, py, 2.1, with_alpha(spec.curve, alpha));
     }
-    // Value readout (top-right inside the plot).
+
     let label = format!(
         "{:.2} {:.2} · {:.2} {:.2}",
         spec.value.x1, spec.value.y1, spec.value.x2, spec.value.y2
@@ -300,7 +282,7 @@ pub fn paint_curve_editor(scene: &mut Scene, spec: &CurveEditorSpec<'_>) {
         with_alpha(spec.track, alpha),
         with_alpha(spec.ink, alpha * 0.85),
     );
-    // Handles.
+
     for (idx, (hx, hy)) in [h1, h2].iter().enumerate() {
         let hot = spec.active_handle == Some(idx) || spec.hover_handle == Some(idx);
         if hot {
@@ -309,10 +291,10 @@ pub fn paint_curve_editor(scene: &mut Scene, spec: &CurveEditorSpec<'_>) {
         scene.circle(*hx, *hy, 7.0, with_alpha(spec.handle, alpha));
         scene.circle(*hx, *hy, 2.6, with_alpha(spec.on_preview, alpha));
     }
-    // Endpoint caps.
+
     scene.circle(start.0, start.1, 3.0, with_alpha(spec.curve, alpha));
     scene.circle(end.0, end.1, 3.0, with_alpha(spec.curve, alpha));
-    // Preview dot riding the curve.
+
     let t = spec.preview_t.clamp(0.0, 1.0);
     let (dx, dy) = curve_value_to_xy(plot, t, spec.value.ease(t));
     scene.circle(dx, dy, 7.5, with_alpha(spec.preview, alpha));
@@ -336,13 +318,11 @@ pub fn paint_curve_editor(scene: &mut Scene, spec: &CurveEditorSpec<'_>) {
     );
 }
 
-/// Plot rect used by [`paint_curve_editor`] (hit-mapping source of truth).
 #[must_use]
 pub fn curve_editor_plot_rect(rect: Rect) -> Rect {
     plot_rect(rect)
 }
 
-/// Handle (`0`/`1`) under `(x, y)`, if within grab radius.
 #[must_use]
 pub fn curve_editor_handle_at(rect: Rect, value: CubicBezier, x: f32, y: f32) -> Option<usize> {
     let plot = plot_rect(rect);
@@ -360,9 +340,6 @@ pub fn curve_editor_handle_at(rect: Rect, value: CubicBezier, x: f32, y: f32) ->
     best.map(|(i, _)| i)
 }
 
-/// Drags handle `handle` to `(x, y)`, returning the new curve value.
-/// `x1`/`x2` clamp to `[0, 1]`; `y1`/`y2` to `[-0.5, 1.5]`; results
-/// snap to 0.01 so stored values stay tidy.
 #[must_use]
 pub fn curve_editor_drag(rect: Rect, handle: usize, x: f32, y: f32, current: CubicBezier) -> CubicBezier {
     let plot = plot_rect(rect);
@@ -384,7 +361,6 @@ pub fn curve_editor_drag(rect: Rect, handle: usize, x: f32, y: f32, current: Cub
     next
 }
 
-/// Curve preset chip index under `(x, y)`, if any.
 #[must_use]
 pub fn curve_preset_at(rect: Rect, x: f32, y: f32) -> Option<usize> {
     preset_chip_rects(CURVE_PRESETS.len(), rect)
@@ -392,60 +368,53 @@ pub fn curve_preset_at(rect: Rect, x: f32, y: f32) -> Option<usize> {
         .position(|chip| chip.contains(x, y))
 }
 
-/// Time window (seconds) the spring editor plots: about 1.25x the
-/// settle estimate, clamped to `[0.5, 3]`.
 #[must_use]
 pub fn spring_editor_window(params: SpringParams) -> f32 {
     (params.settle_secs() * 1.25).clamp(0.5, 3.0)
 }
 
-/// Whether the spring plot at `rect` contains `(x, y)` (for scrubbing
-/// the preview by dragging in the plot).
 #[must_use]
 pub fn spring_editor_plot_rect(rect: Rect) -> Rect {
     plot_rect(rect)
 }
 
-/// Paint-time colours/geometry for the spring editor.
 #[derive(Clone, Debug)]
 pub struct SpringEditorSpec<'a> {
-    /// Full editor rect (plot + preview + presets inside).
+
     pub rect: Rect,
-    /// Current spring parameters.
+
     pub params: SpringParams,
-    /// Plot panel fill.
+
     pub panel: Rgba,
-    /// Curve stroke colour.
+
     pub curve: Rgba,
-    /// Grid/goal-line colour.
+
     pub grid: Rgba,
-    /// Preview track idle colour.
+
     pub track: Rgba,
-    /// Preview accent (fill, thumb, active chip).
+
     pub preview: Rgba,
-    /// Ink on the preview accent.
+
     pub on_preview: Rgba,
-    /// Idle preset chip fill.
+
     pub chip_idle: Rgba,
-    /// Label ink.
+
     pub ink: Rgba,
-    /// Loop phase `0..=1` for the motion preview (maps onto the
-    /// plotted time window).
+
     pub preview_t: f32,
-    /// Whether the editor is interactive/bright.
+
     pub enabled: bool,
-    /// Unused lifetime anchor for symmetry with other specs.
+
     pub _marker: std::marker::PhantomData<&'a ()>,
 }
 
-/// Paints the spring editor (step-response plot, preview, presets).
 pub fn paint_spring_editor(scene: &mut Scene, spec: &SpringEditorSpec<'_>) {
     let rect = spec.rect;
     let alpha = if spec.enabled { 1.0 } else { 0.4 };
     let plot = plot_rect(rect);
     let window = spring_editor_window(spec.params);
     scene.round_rect(plot.x, plot.y, plot.w, plot.h, 12.0, with_alpha(spec.panel, alpha));
-    // Zero and goal lines as dot rows.
+
     for value in [0.0f32, 1.0] {
         let (_, y) = spring_value_to_xy(plot, 0.0, value);
         for i in 0..28 {
@@ -453,7 +422,7 @@ pub fn paint_spring_editor(scene: &mut Scene, spec: &SpringEditorSpec<'_>) {
             scene.circle(x, y, if value == 1.0 { 1.4 } else { 1.0 }, with_alpha(spec.grid, alpha));
         }
     }
-    // Step response.
+
     let steps = 56;
     for i in 0..=steps {
         let frac = i as f32 / steps as f32;
@@ -461,7 +430,7 @@ pub fn paint_spring_editor(scene: &mut Scene, spec: &SpringEditorSpec<'_>) {
         let (px, py) = spring_value_to_xy(plot, frac, value);
         scene.circle(px, py, 2.1, with_alpha(spec.curve, alpha));
     }
-    // Readout: parameters + damping ratio + settle time.
+
     let label = format!(
         "k{:.0} c{:.1} m{:.2} · ζ{:.2} · {:.2}s",
         spec.params.stiffness,
@@ -477,7 +446,7 @@ pub fn paint_spring_editor(scene: &mut Scene, spec: &SpringEditorSpec<'_>) {
         with_alpha(spec.track, alpha),
         with_alpha(spec.ink, alpha * 0.85),
     );
-    // Preview dot at the loop phase.
+
     let t = spec.preview_t.clamp(0.0, 1.0);
     let (dx, dy) = spring_value_to_xy(plot, t, spec.params.unit_step(t * window));
     scene.circle(dx, dy, 7.5, with_alpha(spec.preview, alpha));
@@ -508,7 +477,6 @@ pub fn paint_spring_editor(scene: &mut Scene, spec: &SpringEditorSpec<'_>) {
     );
 }
 
-/// Spring preset chip index under `(x, y)`, if any.
 #[must_use]
 pub fn spring_preset_at(rect: Rect, x: f32, y: f32) -> Option<usize> {
     preset_chip_rects(SPRING_PRESETS.len(), rect)
@@ -567,11 +535,11 @@ mod tests {
         assert_eq!(curve_editor_handle_at(rect, value, plot.cx(), plot.cy()), None);
         let dragged = curve_editor_drag(rect, 0, plot.x + plot.w * 0.3, hy, value);
         assert!((dragged.x1 - 0.3).abs() < 0.011, "{dragged:?}");
-        // Dragging past the plot clamps.
+
         let clamped = curve_editor_drag(rect, 1, plot.right() + 500.0, plot.y - 500.0, value);
         assert_eq!(clamped.x2, 1.0);
         assert_eq!(clamped.y2, CURVE_Y_MAX);
-        // Presets hit-test inside their chips.
+
         let chip0 = preset_chip_rects(CURVE_PRESETS.len(), rect)[0];
         assert_eq!(curve_preset_at(rect, chip0.cx(), chip0.cy()), Some(0));
         assert_eq!(curve_preset_at(rect, plot.cx(), plot.cy()), None);

@@ -1,32 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Spring-animated Bento grid layout, hit-testing, collision reflow, and
-//! drag/resize interaction primitives for interactive layout editors.
+//! Spring-animated Bento grid layout, hit-testing, collision.
 
 use std::collections::HashMap;
 
 use crate::motion::{MotionRole, MotionScheme, Spring};
 
-/// Logical cell slot in a Bento grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BentoSlot {
-    /// Stable caller-chosen identifier for the block.
+
     pub id: u64,
-    /// Zero-based starting column.
+
     pub col: u16,
-    /// Zero-based starting row.
+
     pub row: u16,
-    /// Width in grid columns.
+
     pub w: u16,
-    /// Height in grid rows.
+
     pub h: u16,
-    /// Minimum allowed column span.
+
     pub min_w: u16,
-    /// Minimum allowed row span.
+
     pub min_h: u16,
 }
 
 impl BentoSlot {
-    /// Returns `true` if two slots overlap in grid space.
+
     #[must_use]
     pub const fn overlaps(&self, other: &Self) -> bool {
         self.col < other.col.saturating_add(other.w)
@@ -35,7 +33,6 @@ impl BentoSlot {
             && other.row < self.row.saturating_add(self.h)
     }
 
-    /// Clamps column, width, and height into `[0..cols]` and minimum spans.
     #[must_use]
     pub fn clamped(self, cols: u16, max_rows: u16) -> Self {
         let min_w = self.min_w.max(1).min(cols.max(1));
@@ -56,99 +53,93 @@ impl BentoSlot {
     }
 }
 
-/// Which handle of a Bento card is being dragged to resize.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BentoResizeEdge {
-    /// Right edge (changes width only).
+
     Right,
-    /// Bottom edge (changes height only).
+
     Bottom,
-    /// Bottom-right corner (changes width and height together).
+
     BottomRight,
 }
 
-/// Active pointer gesture on a Bento grid card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BentoDragMode {
-    /// Dragging the card body to a new `(col, row)` with grab offset inside the card.
+
     Move {
-        /// Pointer X offset relative to the card's left edge at drag start.
+
         grab_dx: f32,
-        /// Pointer Y offset relative to the card's top edge at drag start.
+
         grab_dy: f32,
     },
-    /// Dragging a resize edge or corner.
+
     Resize(BentoResizeEdge),
 }
 
-/// Live drag/resize interaction state for a single Bento card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BentoDragState {
-    /// Identifier of the block currently grabbed.
+
     pub id: u64,
-    /// Move or resize mode.
+
     pub mode: BentoDragMode,
-    /// Latest pointer X in canvas coordinates.
+
     pub pointer_x: f32,
-    /// Latest pointer Y in canvas coordinates.
+
     pub pointer_y: f32,
-    /// Starting grid geometry before the drag began.
+
     pub start_col: u16,
-    /// Starting row before the drag began.
+
     pub start_row: u16,
-    /// Starting width before the drag began.
+
     pub start_w: u16,
-    /// Starting height before the drag began.
+
     pub start_h: u16,
-    /// Live snapped target column.
+
     pub preview_col: u16,
-    /// Live snapped target row.
+
     pub preview_row: u16,
-    /// Live snapped target width.
+
     pub preview_w: u16,
-    /// Live snapped target height.
+
     pub preview_h: u16,
-    /// Whether pointer movement crossed the drag activation threshold.
+
     pub activated: bool,
-    /// Pointer X when the press began.
+
     pub origin_x: f32,
-    /// Pointer Y when the press began.
+
     pub origin_y: f32,
 }
 
-/// Pixel geometry of a Bento grid canvas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BentoGridMetrics {
-    /// Canvas left edge in logical pixels.
+
     pub x: f32,
-    /// Canvas top edge in logical pixels.
+
     pub y: f32,
-    /// Canvas width in logical pixels.
+
     pub w: f32,
-    /// Canvas height in logical pixels.
+
     pub h: f32,
-    /// Number of columns across the canvas.
+
     pub cols: u16,
-    /// Number of visible rows in the canvas.
+
     pub rows: u16,
-    /// Gutter spacing between adjacent cards.
+
     pub gap: f32,
 }
 
 impl BentoGridMetrics {
-    /// Width of one column cell including its trailing gap share.
+
     #[must_use]
     pub fn cell_w(&self) -> f32 {
         self.w / f32::from(self.cols.max(1))
     }
 
-    /// Height of one row cell including its trailing gap share.
     #[must_use]
     pub fn cell_h(&self) -> f32 {
         self.h / f32::from(self.rows.max(1))
     }
 
-    /// Pixel rectangle `[x, y, w, h]` for a grid span, inset by half-gap on each side.
     #[must_use]
     pub fn slot_rect(&self, col: u16, row: u16, w: u16, h: u16) -> [f32; 4] {
         let cw = self.cell_w();
@@ -161,7 +152,6 @@ impl BentoGridMetrics {
         [rx, ry, rw, rh]
     }
 
-    /// Maps a canvas-space pointer point to a clamped `(col, row)` cell coordinate.
     #[must_use]
     pub fn point_to_cell(&self, px: f32, py: f32) -> (u16, u16) {
         let cw = self.cell_w().max(1.0);
@@ -171,7 +161,6 @@ impl BentoGridMetrics {
         (col, row)
     }
 
-    /// Computes live target `(col, row, w, h)` for a drag gesture given minimum spans.
     #[must_use]
     pub fn compute_drag_target(
         &self,
@@ -212,7 +201,6 @@ impl BentoGridMetrics {
         }
     }
 
-    /// Tests whether `(px, py)` hits a resize handle on a rendered card `[x, y, w, h]`.
     #[must_use]
     pub fn hit_resize_edge(rect: [f32; 4], px: f32, py: f32, handle: f32) -> Option<BentoResizeEdge> {
         let [x, y, w, h] = rect;
@@ -231,8 +219,6 @@ impl BentoGridMetrics {
     }
 }
 
-/// Resolves grid overlaps by pushing colliding blocks downward, keeping an
-/// optional `anchor_id` fixed at its requested coordinates.
 pub fn resolve_overlaps(slots: &mut [BentoSlot], cols: u16, anchor_id: Option<u64>) {
     for slot in slots.iter_mut() {
         *slot = slot.clamped(cols, 64);
@@ -264,8 +250,7 @@ pub fn resolve_overlaps(slots: &mut [BentoSlot], cols: u16, anchor_id: Option<u6
                 match push_to {
                     Some(next_row) if next_row <= 63 => slot.row = next_row,
                     Some(_) => {
-                        // The bottom row is occupied. Find the nearest free
-                        // span above it instead of retrying row 63 forever.
+
                         for row in (0..=63).rev() {
                             slot.row = row;
                             if !placed.iter().any(|other| slot.overlaps(other)) {
@@ -283,7 +268,6 @@ pub fn resolve_overlaps(slots: &mut [BentoSlot], cols: u16, anchor_id: Option<u6
     }
 }
 
-/// Animated geometry and elevation springs for one card on a [`BentoSpringBoard`].
 #[derive(Clone, Copy, Debug)]
 struct BentoCardSpring {
     x: Spring,
@@ -364,22 +348,18 @@ impl BentoCardSpring {
     }
 }
 
-/// Manages per-block spatial and elevation springs across a Bento grid.
 #[derive(Clone, Debug, Default)]
 pub struct BentoSpringBoard {
     cards: HashMap<u64, BentoCardSpring>,
 }
 
 impl BentoSpringBoard {
-    /// Creates an empty spring board.
+
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Synchronizes spring targets with the latest laid-out card rectangles.
-    /// Newly added cards appear at their target rect immediately; existing cards
-    /// spring smoothly to their new bounds (or snap when `reduced_motion` is set).
     pub fn sync_targets(
         &mut self,
         targets: &[(u64, [f32; 4])],
@@ -402,7 +382,6 @@ impl BentoSpringBoard {
         }
     }
 
-    /// Advances all card springs by `dt` seconds. Returns `true` if any card is still moving.
     pub fn step(&mut self, dt: f32) -> bool {
         let mut active = false;
         for card in self.cards.values_mut() {
@@ -413,19 +392,16 @@ impl BentoSpringBoard {
         active
     }
 
-    /// Returns whether any spring on the board is still unsettled.
     #[must_use]
     pub fn is_animating(&self) -> bool {
         self.cards.values().any(BentoCardSpring::is_animating)
     }
 
-    /// Returns the current animated rectangle `[x, y, w, h]` for `id`.
     #[must_use]
     pub fn rect_for(&self, id: u64) -> Option<[f32; 4]> {
         self.cards.get(&id).map(BentoCardSpring::rect)
     }
 
-    /// Returns the current drag-lift elevation factor (`0.0..=1.0`) for `id`.
     #[must_use]
     pub fn lift_for(&self, id: u64) -> f32 {
         self.cards
@@ -433,7 +409,6 @@ impl BentoSpringBoard {
             .map_or(0.0, |card| card.lift.value.clamp(0.0, 1.0))
     }
 
-    /// Returns the current selection highlight factor (`0.0..=1.0`) for `id`.
     #[must_use]
     pub fn select_for(&self, id: u64) -> f32 {
         self.cards
@@ -454,7 +429,7 @@ mod tests {
             BentoSlot { id: 3, col: 6, row: 0, w: 6, h: 1, min_w: 3, min_h: 1 },
         ];
         resolve_overlaps(&mut slots, 16, Some(2));
-        // Anchor 2 stays at row 0; colliding block 1 pushes below row 1; non-colliding block 3 stays at row 0.
+
         assert_eq!(slots[1].row, 0);
         assert_eq!(slots[0].row, 1);
         assert_eq!(slots[2].row, 0);

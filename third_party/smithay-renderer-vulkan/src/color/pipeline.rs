@@ -1,6 +1,5 @@
-//! A conversion separates description-only work from the pixel operation.
-//! Gamut coefficients are built at compile time from the public D65 matrices;
-//! relative intent and the shoulder are selected once per conversion plan.
+//! A conversion separates description-only work from the pixel.
+
 use super::{ColorDescription, Primaries, RenderingIntent, SurfaceColor};
 
 type Matrix = [[f32; 3]; 3];
@@ -27,8 +26,7 @@ const fn gamut_table() -> [[Matrix; 3]; 3] {
                             0.
                         }
                     } else {
-                        // Preserve the public f32 matrix product's operation
-                        // order, including its initial zero accumulator.
+
                         let mut sum = 0.;
                         let mut inner = 0;
                         while inner < 3 {
