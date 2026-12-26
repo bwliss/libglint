@@ -378,6 +378,8 @@ pub struct ComboBoxStyle {
     pub font_size: f32,
     /// Filter text size.
     pub search_size: f32,
+    /// Show the filter field (`None` auto-shows when entries exceed 8).
+    pub show_search: Option<bool>,
 }
 
 impl Default for ComboBoxStyle {
@@ -394,6 +396,7 @@ impl Default for ComboBoxStyle {
             popup_pad: 6.0,
             font_size: 14.0,
             search_size: 13.0,
+            show_search: None,
         }
     }
 }
@@ -617,6 +620,14 @@ impl ComboBox {
     }
 
     /// Builds the popup layout below (or above) `trigger` within `bounds`.
+    /// Returns whether the popup shows the filter field.
+    pub fn shows_search(&self, style: &ComboBoxStyle) -> bool {
+        style
+            .show_search
+            .unwrap_or(self.entries.len() > 8 || !self.filter.is_empty())
+    }
+
+    /// Computes popup geometry for the open combo box.
     pub fn popup_layout(
         &self,
         trigger: Rect,
@@ -625,13 +636,19 @@ impl ComboBox {
         style: &ComboBoxStyle,
     ) -> ComboBoxPopupLayout {
         let pad = style.popup_pad * scale;
-        let search_h = style.search_h * scale;
+        let has_search = self.shows_search(style);
+        let search_h = if has_search {
+            style.search_h * scale
+        } else {
+            0.0
+        };
+        let search_gap = if has_search { 4.0 } else { 0.0 };
         let row_h = style.row_h * scale;
         let filtered = self.filtered_indices();
         let total = filtered.len();
         let visible = total.min(style.visible_rows).max(1);
         let width = style.width.min((bounds.w - 16.0).max(120.0));
-        let card_h = pad * 2.0 + search_h + 4.0 + visible as f32 * row_h;
+        let card_h = pad * 2.0 + search_h + search_gap + visible as f32 * row_h;
         let below = trigger.bottom() + 4.0;
         let card_y = if below + card_h <= bounds.bottom() - 8.0 {
             below
@@ -646,10 +663,14 @@ impl ComboBox {
         let search = Rect::new(
             card.x + pad,
             card.y + pad,
-            (card.w - pad * 2.0).max(1.0),
+            if has_search {
+                (card.w - pad * 2.0).max(1.0)
+            } else {
+                0.0
+            },
             search_h,
         );
-        let list_top = search.bottom() + 4.0;
+        let list_top = search.bottom() + search_gap;
         let list_h = (visible as f32 * row_h).max(row_h);
         let list = Rect::new(card.x, list_top - pad, card.w, list_h + pad * 2.0);
         let mut rows = Vec::with_capacity(visible);
@@ -898,41 +919,43 @@ impl ComboBox {
         let dx = card.x - layout.card.x;
         let dy = card.y - layout.card.y;
         let translated = |r: Rect| Rect::new(r.x + dx, r.y + dy, r.w, r.h);
-        let search = translated(layout.search);
-        let colors = crate::field::TextFieldColors::from_theme(theme, true);
-        let field_style = crate::field::TextFieldStyle {
-            background: [
-                f32::from(theme.surface_container_low[0]) / 255.0,
-                f32::from(theme.surface_container_low[1]) / 255.0,
-                f32::from(theme.surface_container_low[2]) / 255.0,
-                glass.max(0.97) * alpha,
-            ],
-            border: [
-                f32::from(theme.primary[0]) / 255.0,
-                f32::from(theme.primary[1]) / 255.0,
-                f32::from(theme.primary[2]) / 255.0,
-                alpha,
-            ],
-            border_width: 2.0,
-            radius: search.h * 0.5,
-            font_size: style.search_size * scale,
-            weight: 420,
-            pad_x: 14.0 * scale,
-            leading_icon: None,
-            trailing_icon: None,
-            icon_size: style.search_size * 1.2 * scale,
-            icon_gap: 8.0 * scale,
-            enabled: true,
-        };
-        let placeholder = format!("Search {} options", self.entries.len());
-        let field_spec = crate::field::TextFieldSpec {
-            text: &self.filter,
-            cursor: self.cursor,
-            anchor: self.anchor,
-            placeholder: &placeholder,
-            caret_visible,
-        };
-        crate::field::paint_text_field(scene, search, &field_spec, &field_style, &colors);
+        if layout.search.h > 0.0 {
+            let search = translated(layout.search);
+            let colors = crate::field::TextFieldColors::from_theme(theme, true);
+            let field_style = crate::field::TextFieldStyle {
+                background: [
+                    f32::from(theme.surface_container_low[0]) / 255.0,
+                    f32::from(theme.surface_container_low[1]) / 255.0,
+                    f32::from(theme.surface_container_low[2]) / 255.0,
+                    glass.max(0.97) * alpha,
+                ],
+                border: [
+                    f32::from(theme.primary[0]) / 255.0,
+                    f32::from(theme.primary[1]) / 255.0,
+                    f32::from(theme.primary[2]) / 255.0,
+                    alpha,
+                ],
+                border_width: 2.0,
+                radius: search.h * 0.5,
+                font_size: style.search_size * scale,
+                weight: 420,
+                pad_x: 14.0 * scale,
+                leading_icon: None,
+                trailing_icon: None,
+                icon_size: style.search_size * 1.2 * scale,
+                icon_gap: 8.0 * scale,
+                enabled: true,
+            };
+            let placeholder = format!("Search {} options", self.entries.len());
+            let field_spec = crate::field::TextFieldSpec {
+                text: &self.filter,
+                cursor: self.cursor,
+                anchor: self.anchor,
+                placeholder: &placeholder,
+                caret_visible,
+            };
+            crate::field::paint_text_field(scene, search, &field_spec, &field_style, &colors);
+        }
         // Menu core rows.
         let entries: Vec<crate::menu::MenuEntry> = layout
             .rows
@@ -972,19 +995,21 @@ impl ComboBox {
             menu.paint_entries_in(rows_scene, rows_card, 1.0, &metrics, theme, glass, alpha);
         }
         if layout.thumb.h > 0.0 {
-            scene.round_rect(
-                card.x + style.popup_pad * scale,
-                card.y + style.popup_pad * scale + style.search_h * scale + 4.0 * scale,
-                (card.w - style.popup_pad * 2.0 * scale).max(1.0),
-                1.0,
-                0.5,
-                [
-                    f32::from(theme.outline_variant[0]) / 255.0,
-                    f32::from(theme.outline_variant[1]) / 255.0,
-                    f32::from(theme.outline_variant[2]) / 255.0,
-                    0.45 * alpha,
-                ],
-            );
+            if layout.search.h > 0.0 {
+                scene.round_rect(
+                    card.x + style.popup_pad * scale,
+                    card.y + style.popup_pad * scale + style.search_h * scale + 4.0 * scale,
+                    (card.w - style.popup_pad * 2.0 * scale).max(1.0),
+                    1.0,
+                    0.5,
+                    [
+                        f32::from(theme.outline_variant[0]) / 255.0,
+                        f32::from(theme.outline_variant[1]) / 255.0,
+                        f32::from(theme.outline_variant[2]) / 255.0,
+                        0.45 * alpha,
+                    ],
+                );
+            }
             let thumb = Rect::new(
                 card.x + (layout.thumb.x - layout.card.x),
                 card.y + (layout.thumb.y - layout.card.y),
@@ -1260,6 +1285,14 @@ mod tests {
         let trigger = Rect::new(40.0, 20.0, 260.0, 40.0);
         let bounds = Rect::new(0.0, 0.0, 800.0, 600.0);
         let style = ComboBoxStyle::default();
+        let unfiltered = ComboBox::new(
+            (0..6).map(|i| format!("Option {i}")).collect(),
+            Some(0),
+        );
+        assert_eq!(
+            unfiltered.popup_layout(trigger, bounds, 1.0, &style).search.h,
+            0.0
+        );
         let layout = combo.popup_layout(trigger, bounds, 1.0, &style);
         assert_eq!(layout.total, 2);
         assert_eq!(layout.rows.len(), 2);
