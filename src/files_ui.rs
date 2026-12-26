@@ -885,6 +885,14 @@ pub struct FileItem<'a> {
     pub join_down: bool,
     /// Optional active rename edit.
     pub rename: Option<FileItemEdit<'a>>,
+    /// Per-item spatial glide offset in pixels (for sort/reflow/delete animations).
+    pub offset_x: f32,
+    /// Per-item spatial glide offset in pixels.
+    pub offset_y: f32,
+    /// Per-item arrival/exit opacity multiplier 0..=1.
+    pub enter: f32,
+    /// Per-item arrival/exit scale multiplier.
+    pub pop: f32,
 }
 
 /// Sortable column keys for list headers.
@@ -929,6 +937,8 @@ pub struct FileViewInput<'a> {
     pub push_x: f32,
     /// Vertical settle offset (e.g. rows gliding up after a deletion).
     pub push_y: f32,
+    /// View-mode switch vertical lift (14dp -> 0dp).
+    pub shift_y: f32,
     /// Content fade 0..=1.
     pub view_fade: f32,
     /// Grid mode with icon-size preference.
@@ -989,6 +999,241 @@ fn scroll_edge_fade(
     top_fade.min(bot_fade)
 }
 
+fn paint_sort_headers(
+    scene: &mut Scene,
+    layout: &mut FileViewLayout,
+    view: Rect,
+    input: &FileViewInput<'_>,
+    style: &FilesStyle,
+    grid_mode: bool,
+) {
+    let dp = |v: f32| style.dp(v);
+    let inner_x = view.x;
+    let inner_right = view.right();
+    let inner_w = view.w;
+    let header_y = view.y - dp(38.0);
+    let header_h = dp(36.0);
+    let header_cy = header_y + header_h * 0.5;
+    let cols: Vec<(usize, &str, f32, f32, bool)> = if grid_mode {
+        let mut x = inner_x + dp(2.0);
+        let gap = dp(6.0);
+        let defs = [
+            (0, "Name"),
+            (1, "Size"),
+            (2, "Modified"),
+            (3, "Type"),
+        ];
+        let mut pills = Vec::with_capacity(defs.len());
+        let font = style.label_medium;
+        for (index, title) in defs {
+            let active = input.sort.key
+                == match index {
+                    0 => FileSortKey::Name,
+                    1 => FileSortKey::Size,
+                    2 => FileSortKey::Modified,
+                    _ => FileSortKey::Kind,
+                };
+            let tw = text_width(title, font.0, font.1);
+            let pill_w = tw + dp(20.0) + if active { dp(16.0) } else { 0.0 };
+            if x + pill_w > inner_right && index > 1 {
+                break;
+            }
+            pills.push((index, title, x + dp(10.0), pill_w - dp(20.0), false));
+            x += pill_w + gap;
+        }
+        pills
+    } else {
+        let show_modified = inner_w >= dp(540.0);
+        let show_type = inner_w >= dp(320.0);
+        let col_gap = dp(12.0);
+        let col_size = dp(82.0).min(inner_w * 0.22);
+        let col_mod = if show_modified {
+            dp(136.0).min(inner_w * 0.26)
+        } else {
+            0.0
+        };
+        let col_type = if show_type {
+            dp(104.0).min(inner_w * 0.22)
+        } else {
+            0.0
+        };
+        let type_x = inner_right - col_type - dp(6.0);
+        let mod_x = type_x
+            - if show_modified {
+                col_mod + col_gap
+            } else {
+                0.0
+            };
+        let size_right = (if show_modified {
+            mod_x
+        } else if show_type {
+            type_x
+        } else {
+            inner_right - dp(6.0)
+        }) - col_gap;
+        let size_x = size_right - col_size;
+        let text_x = inner_x + dp(42.0);
+        let name_right = (size_x - col_gap).max(text_x + dp(40.0));
+        let name_width = (name_right - text_x).max(dp(30.0));
+        let mut c = vec![
+            (0, "Name", text_x, name_width, false),
+            (1, "Size", size_x, col_size, true),
+        ];
+        if show_modified {
+            c.push((2, "Modified", mod_x, col_mod, false));
+        }
+        if show_type {
+            c.push((3, "Type", type_x, col_type, false));
+        }
+        c
+    };
+
+    for (index, title, col_x, col_w, right_align) in cols {
+        let key = match index {
+            0 => FileSortKey::Name,
+            1 => FileSortKey::Size,
+            2 => FileSortKey::Modified,
+            _ => FileSortKey::Kind,
+        };
+        let active = input.sort.key == key;
+        let hovered = input.sort_hover == Some(index);
+        let rect = if grid_mode {
+            Rect::new(
+                col_x - dp(10.0),
+                header_y + dp(4.0),
+                col_w + dp(20.0) + if active { dp(16.0) } else { 0.0 },
+                header_h - dp(8.0),
+            )
+        } else {
+            Rect::new(
+                col_x - dp(4.0),
+                header_y,
+                (col_w + dp(8.0)).max(dp(24.0)),
+                header_h,
+            )
+        };
+        layout.headers.push((index, rect));
+        if grid_mode {
+            let pill_r = rect.h * 0.5;
+            if active {
+                scene.round_rect(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    pill_r,
+                    with_a(style.accent_container(), if hovered { 1.0 } else { 0.88 }),
+                );
+            } else if hovered {
+                scene.round_rect(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    pill_r,
+                    with_a(style.ink(), 0.08),
+                );
+            } else {
+                scene.round_rect(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    pill_r,
+                    with_a(style.ink(), 0.035),
+                );
+            }
+        } else if hovered {
+            scene.round_rect(
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                style.rad(10.0),
+                with_a(style.ink(), 0.07),
+            );
+        }
+        let color = if active {
+            if grid_mode {
+                style.on_accent_container()
+            } else {
+                style.accent()
+            }
+        } else {
+            style.dim()
+        };
+        let font = style.label_medium;
+        if right_align {
+            let arrow_pad = if active { dp(16.0) } else { 0.0 };
+            let shown = fit_text(title, font.0, font.1, (col_w - arrow_pad).max(1.0));
+            scene.text_anchored(
+                col_x + col_w - arrow_pad,
+                text_vcenter(header_cy, font.0),
+                shown,
+                font.0,
+                font.1,
+                color,
+                FontFamily::Sans,
+                TextAnchor::End,
+            );
+            if active {
+                icon(
+                    scene,
+                    col_x + col_w - dp(7.0),
+                    header_cy,
+                    if input.sort.desc {
+                        "arrow_downward"
+                    } else {
+                        "arrow_upward"
+                    },
+                    dp(14.0),
+                    color,
+                );
+            }
+        } else {
+            let shown = if grid_mode {
+                title.to_owned()
+            } else {
+                fit_text(
+                    title,
+                    font.0,
+                    font.1,
+                    (col_w - if active { dp(18.0) } else { 0.0 }).max(1.0),
+                )
+            };
+            scene.text(
+                col_x,
+                text_vcenter(header_cy, font.0),
+                shown,
+                font.0,
+                font.1,
+                color,
+                FontFamily::Sans,
+            );
+            if active {
+                let tw = text_width(title, font.0, font.1);
+                let ax = if grid_mode {
+                    rect.right() - dp(12.0)
+                } else {
+                    (col_x + tw + dp(14.0)).min(col_x + col_w - dp(6.0))
+                };
+                icon(
+                    scene,
+                    ax,
+                    header_cy,
+                    if input.sort.desc {
+                        "arrow_downward"
+                    } else {
+                        "arrow_upward"
+                    },
+                    dp(14.0),
+                    color,
+                );
+            }
+        }
+    }
+}
+
 /// Paints the file list (column headers + rows) and returns its layout.
 pub fn paint_file_list(
     scene: &mut Scene,
@@ -1040,107 +1285,7 @@ pub fn paint_file_list(
     let name_right = (size_x - col_gap).max(text_x + dp(40.0));
     let name_width = (name_right - text_x).max(dp(30.0));
 
-    // Column headers.
-    let header_y = view_top - dp(38.0);
-    let header_h = dp(36.0);
-    let header_cy = header_y + header_h * 0.5;
-    let mut cols: Vec<(usize, &str, f32, f32, bool)> = vec![
-        (0, "Name", text_x, name_width, false),
-        (1, "Size", size_x, col_size, true),
-    ];
-    if show_modified {
-        cols.push((2, "Modified", mod_x, col_mod, false));
-    }
-    if show_type {
-        cols.push((3, "Type", type_x, col_type, false));
-    }
-    for (index, title, col_x, col_w, right_align) in cols {
-        let rect = Rect::new(
-            col_x - dp(4.0),
-            header_y,
-            (col_w + dp(8.0)).max(dp(24.0)),
-            header_h,
-        );
-        layout.headers.push((index, rect));
-        if input.sort_hover == Some(index) {
-            scene.round_rect(
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h,
-                style.rad(10.0),
-                with_a(style.ink(), 0.07),
-            );
-        }
-        let key = match index {
-            0 => FileSortKey::Name,
-            1 => FileSortKey::Size,
-            2 => FileSortKey::Modified,
-            _ => FileSortKey::Kind,
-        };
-        let active = input.sort.key == key;
-        let color = if active { style.accent() } else { style.dim() };
-        let font = style.label_medium;
-        if right_align {
-            let arrow_pad = if active { dp(16.0) } else { 0.0 };
-            let shown = fit_text(title, font.0, font.1, (col_w - arrow_pad).max(1.0));
-            scene.text_anchored(
-                col_x + col_w - arrow_pad,
-                text_vcenter(header_cy, font.0),
-                shown,
-                font.0,
-                font.1,
-                color,
-                FontFamily::Sans,
-                TextAnchor::End,
-            );
-            if active {
-                icon(
-                    scene,
-                    col_x + col_w - dp(7.0),
-                    header_cy,
-                    if input.sort.desc {
-                        "arrow_downward"
-                    } else {
-                        "arrow_upward"
-                    },
-                    dp(14.0),
-                    style.accent(),
-                );
-            }
-        } else {
-            let shown = fit_text(
-                title,
-                font.0,
-                font.1,
-                (col_w - if active { dp(18.0) } else { 0.0 }).max(1.0),
-            );
-            scene.text(
-                col_x,
-                text_vcenter(header_cy, font.0),
-                shown,
-                font.0,
-                font.1,
-                color,
-                FontFamily::Sans,
-            );
-            if active {
-                let tw = text_width(title, font.0, font.1);
-                icon(
-                    scene,
-                    (col_x + tw + dp(14.0)).min(col_x + col_w - dp(6.0)),
-                    header_cy,
-                    if input.sort.desc {
-                        "arrow_downward"
-                    } else {
-                        "arrow_upward"
-                    },
-                    dp(14.0),
-                    style.accent(),
-                );
-            }
-        }
-    }
+    paint_sort_headers(scene, &mut layout, view, input, style, false);
 
     let content_h = input.items.len() as f32 * row_h;
     let max_scroll = (content_h - view_h).max(0.0);
@@ -1152,9 +1297,14 @@ pub fn paint_file_list(
         scroll_edge_fade(y, view_top, view_bottom, scroll_y, max_scroll, fade_span)
     };
     for (slot, item) in input.items.iter().enumerate() {
+        let item_enter = item.enter.clamp(0.0, 1.0);
+        if item_enter <= 0.005 {
+            continue;
+        }
+        let item_pop = item.pop.clamp(0.5, 1.25);
         let row = Rect::new(
-            pane.x + dp(10.0) + input.push_x,
-            view_top + slot as f32 * row_h - scroll_y + input.push_y,
+            pane.x + dp(10.0) + input.push_x + item.offset_x,
+            view_top + slot as f32 * row_h - scroll_y + input.push_y + input.shift_y + item.offset_y,
             (pane.w - dp(20.0)).max(0.0),
             row_h,
         );
@@ -1182,7 +1332,9 @@ pub fn paint_file_list(
             if item.join_down { join_r } else { full_r },
             if item.join_down { join_r } else { full_r },
         ];
-        let plate_h = plate.h * (0.97 + 0.03 * item.sel_t);
+        let plate_h = plate.h * (0.97 + 0.03 * item.sel_t.clamp(0.0, 1.12)) * item_pop;
+        let plate_w = plate.w * (0.985 + 0.015 * item.sel_t.clamp(0.0, 1.12)) * item_pop;
+        let plate_x = plate.cx() - plate_w * 0.5;
         let plate_y = plate.cy() - plate_h * 0.5;
         let vis_y = plate_y.max(view_top);
         let vis_b = (plate_y + plate_h).min(view_bottom);
@@ -1194,14 +1346,14 @@ pub fn paint_file_list(
         if item.sel_t > 0.01 && vis_h > 0.5 {
             let sel_col = with_a(
                 style.accent_container(),
-                0.96 * item.sel_t * input.view_fade,
+                0.96 * item.sel_t.clamp(0.0, 1.0) * input.view_fade * item_enter,
             );
             if use_grad {
                 let vis_radii = radii.map(|r| r.min(vis_h * 0.5));
                 scene.vertical_fade_rect(
-                    plate.x,
+                    plate_x,
                     vis_y,
-                    plate.w,
+                    plate_w,
                     vis_h,
                     vis_radii,
                     sel_col,
@@ -1210,7 +1362,7 @@ pub fn paint_file_list(
                     bot_a,
                 );
             } else {
-                scene.round_rect_radii(plate.x, plate_y, plate.w, plate_h, radii, sel_col);
+                scene.round_rect_radii(plate_x, plate_y, plate_w, plate_h, radii, sel_col);
             }
         }
         if item.drop_target && vis_h > 1.0 {
@@ -1254,6 +1406,7 @@ pub fn paint_file_list(
             }
         }
         let content_alpha = input.view_fade
+            * item_enter
             * edge_fade
             * if item.cut { 0.5 } else { 1.0 }
             * if item.hidden { 0.64 } else { 1.0 };
@@ -1263,16 +1416,16 @@ pub fn paint_file_list(
             mix(style.dim(), style.on_accent_container(), item.sel_t),
             content_alpha,
         );
-        let glyph_x = inner_x + dp(18.0) + input.push_x;
+        let glyph_x = inner_x + dp(18.0) + input.push_x + item.offset_x;
         let list_icon_size =
-            crate::navigation::hover_grown_icon_size(dp(21.0), item.hover, item.press);
+            crate::navigation::hover_grown_icon_size(dp(21.0), item.hover, item.press) * item_pop;
         if let Some(asset) = item.preview_path.and_then(|path| thumbnails.request_small(path)) {
             crate::thumbnails::paint_preview(
                 scene,
                 asset,
                 glyph_x,
                 row.cy(),
-                dp(26.0),
+                dp(26.0) * item_pop,
                 content_alpha,
             );
         } else {
@@ -1303,7 +1456,7 @@ pub fn paint_file_list(
         }
         if let Some(edit) = &item.rename {
             let edit_rect = Rect::new(
-                text_x - dp(4.0) + input.push_x,
+                text_x - dp(4.0) + input.push_x + item.offset_x,
                 row.cy() - dp(14.0),
                 (name_width + dp(8.0)).max(dp(70.0)),
                 dp(28.0),
@@ -1423,6 +1576,7 @@ pub fn paint_file_grid(
     let mut layout = FileViewLayout::default();
     let spec = input.grid.unwrap_or(GridSpec { icon_px: 64.0 });
     let view = input.viewport;
+    paint_sort_headers(scene, &mut layout, view, input, style, true);
     let icon_px = dp(spec.icon_px);
     let min_w = (icon_px + dp(44.0)).max(icon_px * 1.55);
     let cols = ((view.w / min_w).floor() as usize).max(1);
@@ -1442,11 +1596,16 @@ pub fn paint_file_grid(
         scroll_edge_fade(y, view.y, view_bottom, scroll_y, max_scroll, fade_span)
     };
     for (slot, item) in input.items.iter().enumerate() {
+        let item_enter = item.enter.clamp(0.0, 1.0);
+        if item_enter <= 0.005 {
+            continue;
+        }
+        let item_pop = item.pop.clamp(0.5, 1.25);
         let col = slot % cols;
         let row = slot / cols;
         let cell = Rect::new(
-            view.x + col as f32 * cell_w + input.push_x,
-            view.y + row as f32 * cell_h - scroll_y + input.push_y,
+            view.x + col as f32 * cell_w + input.push_x + item.offset_x,
+            view.y + row as f32 * cell_h - scroll_y + input.push_y + input.shift_y + item.offset_y,
             cell_w,
             cell_h,
         );
@@ -1466,8 +1625,14 @@ pub fn paint_file_grid(
             (cell.w - dp(8.0)).max(0.0),
             (cell.h - dp(6.0)).max(0.0),
         );
-        let vis_y = card.y.max(view.y);
-        let vis_b = card.bottom().min(view_bottom);
+        // lumen GridCell: plate springs 0.92 -> 1.0 on selection, cell scales with pop
+        let plate_scale = (0.92 + 0.08 * item.sel_t.clamp(0.0, 1.15)) * item_pop;
+        let sc_w = card.w * plate_scale;
+        let sc_h = card.h * plate_scale;
+        let sc_x = card.cx() - sc_w * 0.5;
+        let sc_y = card.cy() - sc_h * 0.5;
+        let vis_y = sc_y.max(view.y);
+        let vis_b = (sc_y + sc_h).min(view_bottom);
         let vis_h = (vis_b - vis_y).max(0.0);
         let top_a = fade_at(vis_y);
         let mid_a = fade_at(vis_y + vis_h * 0.5);
@@ -1477,14 +1642,14 @@ pub fn paint_file_grid(
         if item.sel_t > 0.005 && vis_h > 0.5 {
             let sel_col = with_a(
                 style.accent_container(),
-                0.95 * item.sel_t * input.view_fade,
+                0.95 * item.sel_t.clamp(0.0, 1.0) * input.view_fade * item_enter,
             );
             if use_grad {
                 scene.vertical_fade_rect(
-                    card.x, vis_y, card.w, vis_h, [card_r; 4], sel_col, top_a, mid_a, bot_a,
+                    sc_x, vis_y, sc_w, vis_h, [card_r; 4], sel_col, top_a, mid_a, bot_a,
                 );
             } else {
-                scene.round_rect(card.x, card.y, card.w, card.h, style.rad(18.0), sel_col);
+                scene.round_rect(sc_x, sc_y, sc_w, sc_h, style.rad(18.0), sel_col);
             }
         }
         if item.drop_target && vis_h > 1.0 {
@@ -1534,11 +1699,15 @@ pub fn paint_file_grid(
             }
         }
         let content_alpha = input.view_fade
+            * item_enter
             * edge_fade
             * if item.cut { 0.5 } else { 1.0 }
             * if item.hidden { 0.64 } else { 1.0 };
         let glyph_box = crate::navigation::quantize_icon_size(
-            icon_px * (1.0 - 0.07 * item.press) * (1.0 + 0.12 * item.hover.clamp(0.0, 1.0)),
+            icon_px
+                * item_pop
+                * (1.0 - 0.10 * item.press)
+                * (1.0 + 0.12 * item.hover.clamp(0.0, 1.0)),
         );
         let glyph_cy = cell.y + dp(12.0) + icon_px * 0.5;
         let tint = if item.sel_t > 0.4 {
