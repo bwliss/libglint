@@ -262,7 +262,18 @@ pub fn resolve_overlaps(slots: &mut [BentoSlot], cols: u16, anchor_id: Option<u6
                     }
                 }
                 match push_to {
-                    Some(next_row) => slot.row = next_row.min(63),
+                    Some(next_row) if next_row <= 63 => slot.row = next_row,
+                    Some(_) => {
+                        // The bottom row is occupied. Find the nearest free
+                        // span above it instead of retrying row 63 forever.
+                        for row in (0..=63).rev() {
+                            slot.row = row;
+                            if !placed.iter().any(|other| slot.overlaps(other)) {
+                                break;
+                            }
+                        }
+                        break;
+                    }
                     None => break,
                 }
             }
@@ -447,6 +458,16 @@ mod tests {
         assert_eq!(slots[1].row, 0);
         assert_eq!(slots[0].row, 1);
         assert_eq!(slots[2].row, 0);
+    }
+
+    #[test]
+    fn reflow_at_the_row_limit_uses_space_above() {
+        let slot = BentoSlot { id: 1, col: 0, row: 63, w: 6, h: 2, min_w: 1, min_h: 1 };
+        let mut slots = [slot, BentoSlot { id: 2, ..slot }];
+        resolve_overlaps(&mut slots, 16, Some(1));
+        assert_eq!(slots[0].row, 63);
+        assert_eq!(slots[1].row, 61);
+        assert!(!slots[0].overlaps(&slots[1]));
     }
 
     #[test]

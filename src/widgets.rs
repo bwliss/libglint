@@ -566,7 +566,7 @@ pub fn label_button(
     scene.round_rect(rect.x, rect.y, rect.w, rect.h, rect.h * 0.5, fill);
     let size = font_size;
     let text_w = crate::desktop_widgets::text_width(label, size, font_weight);
-    let icon_gap = 6.0;
+    let icon_gap = if label.is_empty() { 0.0 } else { 6.0 };
     let icon_w = if glyph.is_some() {
         icon_size + icon_gap
     } else {
@@ -2062,6 +2062,15 @@ mod tests {
 
     fn theme() -> ThemePalette {
         ThemePalette::default()
+    }
+
+    #[test]
+    fn icon_only_label_button_centres_the_glyph() {
+        let mut scene = Scene::new([0.0; 4]);
+        let rect = Rect { x: 11.0, y: 7.0, w: 30.0, h: 30.0 };
+        label_button(&mut scene, rect, Some("delete"), "", [0.0; 4], [1.0; 4], 10.0, 600, 16.0, 1.0);
+        assert_eq!(scene.texts[0].x, rect.cx());
+        assert_eq!(scene.texts[0].anchor, TextAnchor::Center);
     }
 
     #[test]

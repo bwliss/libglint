@@ -210,7 +210,7 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
                 spec.active,
             );
         }
-        let inactive_y = handle_y + handle_thick * 0.5 + spec.gap;
+        let inactive_y = top;
         if inactive_h > 0.5 {
             scene.round_rect_radii(
                 track_x,
@@ -248,6 +248,33 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
             handle_thick * 0.5,
             spec.active,
         );
+        if let Some(glyph) = spec.glyph {
+            if !glyph.is_empty() && track_thick >= spec.glyph_size.max(12.0) {
+                let icon_size = spec.glyph_size.max(12.0);
+                let fits_active = active_h >= track_thick + 8.0;
+                let icon_cy = if fits_active {
+                    bottom - track_thick * 0.5
+                } else {
+                    (handle_y - handle_thick * 0.5 - spec.gap - track_thick * 0.5)
+                        .max(top + icon_size * 0.5 + 2.0)
+                };
+                let ink = if fits_active {
+                    spec.glyph_active_ink
+                } else {
+                    spec.glyph_idle_ink
+                };
+                scene.text_anchored(
+                    cx,
+                    icon_vcenter(icon_cy, icon_size),
+                    glyph,
+                    icon_size,
+                    400,
+                    ink,
+                    FontFamily::Icons,
+                    TextAnchor::Center,
+                );
+            }
+        }
         if let Some(bubble) = spec.bubble {
             if bubble.opacity > 0.001 {
                 let text_w = crate::field::advance_width(bubble.label, bubble.font_size);
@@ -341,7 +368,7 @@ fn paint_lyin_track(scene: &mut Scene, spec: &LucidSliderSpec<'_>, vertical: boo
         spec.active,
     );
     if let Some(glyph) = spec.glyph {
-        if !glyph.is_empty() && track_thick >= 28.0 {
+        if !glyph.is_empty() && track_thick >= spec.glyph_size.max(12.0) {
             let icon_size = spec.glyph_size.max(12.0);
             let fits_active = active_w >= track_thick + 8.0;
             let base_x = if fits_active { track_x } else { inactive_x };
@@ -492,5 +519,46 @@ mod tests {
         );
         assert!(scene.texts.iter().any(|t| t.text == "volume_up"));
         assert!(scene.texts.iter().any(|t| t.text == "50%"));
+    }
+
+    #[test]
+    fn vertical_lucid_slider_keeps_inactive_track_above_handle_and_draws_glyph() {
+        let theme = ThemePalette::default();
+        let mut scene = Scene::new([0.0; 4]);
+        let (active, inactive, on_active) = lucid_slider_colors(&theme, false, 0.5);
+        let track = Rect::new(40.0, 20.0, 38.0, 200.0);
+        paint_lucid_vertical_slider(
+            &mut scene,
+            &LucidSliderSpec {
+                row: Rect::new(20.0, 10.0, 78.0, 260.0),
+                track,
+                fraction: 0.3,
+                grow: 0.0,
+                handle_thickness: 4.0,
+                active,
+                inactive,
+                state_alpha: 0.0,
+                glyph: Some("volume_down"),
+                glyph_size: 20.0,
+                glyph_active_ink: on_active,
+                glyph_idle_ink: rgba(theme.on_surface_variant, 1.0),
+                bubble: None,
+                outer_radius: 12.0,
+                inner_radius: 2.0,
+                gap: 5.0,
+                track_rest: 38.0,
+                handle_rest: 50.0,
+                track_grow: 2.0,
+                handle_grow: 4.0,
+                stop_dot: false,
+            },
+        );
+        for r in &scene.rects {
+            assert!(
+                r.y >= track.y - 0.5 && r.y + r.h <= track.bottom() + 0.5,
+                "vertical slider rect {r:?} escaped track {track:?}"
+            );
+        }
+        assert!(scene.texts.iter().any(|t| t.text == "volume_down"));
     }
 }
