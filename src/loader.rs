@@ -186,19 +186,22 @@ mod tests {
 
     fn built_library_path() -> PathBuf {
         let exe = std::env::current_exe().expect("test executable path");
-        let mut dir = exe
-            .parent()
-            .expect("test executable directory")
-            .to_path_buf();
-        for _ in 0..6 {
-            let candidate = dir.join("libglint.so");
-            if candidate.is_file() {
-                return candidate;
+        for dir in exe.ancestors().skip(1).take(7) {
+            for relative in ["libglint.so", "deps/libglint.so"] {
+                let candidate = dir.join(relative);
+                if candidate.is_file() {
+                    return candidate;
+                }
             }
-            let Some(parent) = dir.parent() else {
-                break;
-            };
-            dir = parent.to_path_buf();
+            if dir.file_name().is_some_and(|name| name == "build") {
+                let sibling_outputs = dir.join("glint").read_dir().into_iter().flatten()
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path().join("out/libglint.so"))
+                    .filter_map(|file| Some((file.metadata().ok()?.modified().ok()?, file)));
+                if let Some((_, path)) = sibling_outputs.max() {
+                    return path;
+                }
+            }
         }
         panic!(
             "built cdylib libglint.so not found relative to {}",
