@@ -324,6 +324,69 @@ pub struct VulkanRenderer {
     target_cache: HashMap<TargetKey, CachedTarget>,
 
     scratch_textures: Arc<std::sync::Mutex<frame::ScratchPool>>,
+    direct_copy: Option<DirectCopyState>,
+}
+
+struct DirectCopyState {
+    ctx: Arc<VulkanContext>,
+    pool: vk::CommandPool,
+    command: vk::CommandBuffer,
+    fence: vk::Fence,
+    fence_in_flight: bool,
+}
+
+impl DirectCopyState {
+    fn new(ctx: &Arc<VulkanContext>) -> Result<Self, vk::Result> {
+        let pool_info = vk::CommandPoolCreateInfo::default()
+            .queue_family_index(ctx.graphics_queue_family)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
+        let pool = unsafe { ctx.device.create_command_pool(&pool_info, None)? };
+        let alloc_info = vk::CommandBufferAllocateInfo::default()
+            .command_pool(pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        let command = match unsafe { ctx.device.allocate_command_buffers(&alloc_info) } {
+            Ok(cmds) => cmds[0],
+            Err(err) => {
+                unsafe { ctx.device.destroy_command_pool(pool, None) };
+                return Err(err);
+            }
+        };
+        let fence = match unsafe { ctx.device.create_fence(&vk::FenceCreateInfo::default(), None) }
+        {
+            Ok(fence) => fence,
+            Err(err) => {
+                unsafe { ctx.device.destroy_command_pool(pool, None) };
+                return Err(err);
+            }
+        };
+        Ok(Self {
+            ctx: ctx.clone(),
+            pool,
+            command,
+            fence,
+            fence_in_flight: false,
+        })
+    }
+}
+
+impl Drop for DirectCopyState {
+    fn drop(&mut self) {
+        if self.fence_in_flight {
+            let waited = unsafe {
+                self.ctx
+                    .device
+                    .wait_for_fences(&[self.fence], true, 250_000_000)
+            };
+            if waited.is_err() {
+                return;
+            }
+        }
+        unsafe {
+            self.ctx.device.destroy_fence(self.fence, None);
+            self.ctx.device.destroy_command_pool(self.pool, None);
+        }
+    }
 }
 
 impl VulkanRenderer {
@@ -336,6 +399,7 @@ impl VulkanRenderer {
             texture_cache: Rc::new(RefCell::new(HashMap::new())),
             target_cache: HashMap::new(),
             scratch_textures: Arc::default(),
+            direct_copy: None,
         }
     }
 
@@ -354,6 +418,7 @@ impl VulkanRenderer {
 
     pub(crate) fn init_prepared_device(&mut self, device: PreparedVulkanDevice) {
         let PreparedVulkanDevice { ctx, pipeline_mgr } = device;
+        self.direct_copy = None;
         self.target_cache.clear();
         self.scratch_textures = Arc::default();
         self.texture_cache = Rc::new(RefCell::new(HashMap::new()));
@@ -454,13 +519,221 @@ impl VulkanRenderer {
         dmabuf: &Dmabuf,
     ) -> Result<VulkanTexture, VulkanImportError> {
         if let Some(importer) = &self.importer {
-            importer.import_dmabuf_with_usage(
-                dmabuf,
-                vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
-            )
+            importer
+                .import_dmabuf_with_usage(
+                    dmabuf,
+                    vk::ImageUsageFlags::COLOR_ATTACHMENT
+                        | vk::ImageUsageFlags::TRANSFER_SRC
+                        | vk::ImageUsageFlags::TRANSFER_DST,
+                )
+                .or_else(|_| {
+                    importer.import_dmabuf_with_usage(
+                        dmabuf,
+                        vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
+                    )
+                })
         } else {
             Err(VulkanImportError::UnsupportedExtension)
         }
+    }
+
+    pub fn supports_direct_copy(&self, src: &VulkanTexture, dst: &VulkanTexture) -> bool {
+        let Some(ctx) = self.ctx.as_ref() else {
+            return false;
+        };
+        Arc::ptr_eq(ctx, &src.inner.ctx)
+            && Arc::ptr_eq(ctx, &dst.inner.ctx)
+            && !Arc::ptr_eq(&src.inner, &dst.inner)
+            && src.width == dst.width
+            && src.height == dst.height
+            && src.width > 0
+            && src.height > 0
+            && src.format == dst.format
+            && src.y_inverted == dst.y_inverted
+            && src.inner.usage.contains(vk::ImageUsageFlags::TRANSFER_SRC)
+            && dst.inner.usage.contains(vk::ImageUsageFlags::TRANSFER_DST)
+    }
+
+    pub fn copy_image_full(
+        &mut self,
+        src: &VulkanTexture,
+        dst: &mut VulkanTexture,
+        timeout_ns: u64,
+    ) -> Result<(), vk::Result> {
+        if !self.supports_direct_copy(src, dst) {
+            return Err(vk::Result::ERROR_FORMAT_NOT_SUPPORTED);
+        }
+        let ctx = self.ctx.as_ref().ok_or(vk::Result::ERROR_INITIALIZATION_FAILED)?.clone();
+        if self.direct_copy.is_none() {
+            self.direct_copy = Some(DirectCopyState::new(&ctx)?);
+        }
+        let state = self.direct_copy.as_mut().unwrap();
+        let device = &ctx.device;
+        if state.fence_in_flight {
+            unsafe { device.wait_for_fences(&[state.fence], true, timeout_ns)? };
+            state.fence_in_flight = false;
+        }
+        let old_src = src.current_layout().get();
+        let restore_src = if matches!(
+            old_src,
+            vk::ImageLayout::UNDEFINED | vk::ImageLayout::PREINITIALIZED
+        ) {
+            vk::ImageLayout::GENERAL
+        } else {
+            old_src
+        };
+        let src_ext = src.inner.external;
+        let dst_ext = dst.inner.external;
+        let range = frame::color_range();
+        let layers = vk::ImageSubresourceLayers::default()
+            .aspect_mask(vk::ImageAspectFlags::COLOR)
+            .layer_count(1);
+        let region = vk::ImageCopy::default()
+            .src_subresource(layers)
+            .dst_subresource(layers)
+            .extent(vk::Extent3D {
+                width: src.width,
+                height: src.height,
+                depth: 1,
+            });
+        {
+            let _command_lock = ctx.command_lock.lock().unwrap();
+            unsafe {
+                device.reset_fences(&[state.fence])?;
+                device.reset_command_buffer(state.command, vk::CommandBufferResetFlags::empty())?;
+                device.begin_command_buffer(
+                    state.command,
+                    &vk::CommandBufferBeginInfo::default()
+                        .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+                )?;
+                let acquire_src = vk::ImageMemoryBarrier::default()
+                    .image(src.image())
+                    .subresource_range(range)
+                    .old_layout(old_src)
+                    .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                    .src_access_mask(if src_ext {
+                        vk::AccessFlags::empty()
+                    } else {
+                        vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE
+                    })
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+                    .src_queue_family_index(if src_ext {
+                        vk::QUEUE_FAMILY_FOREIGN_EXT
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    })
+                    .dst_queue_family_index(if src_ext {
+                        ctx.graphics_queue_family
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    });
+                // UNDEFINED discards stale linear scanout memory so cross-GPU copies never read it back
+                let acquire_dst = vk::ImageMemoryBarrier::default()
+                    .image(dst.image())
+                    .subresource_range(range)
+                    .old_layout(vk::ImageLayout::UNDEFINED)
+                    .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .src_access_mask(vk::AccessFlags::empty())
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .src_queue_family_index(if dst_ext {
+                        vk::QUEUE_FAMILY_FOREIGN_EXT
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    })
+                    .dst_queue_family_index(if dst_ext {
+                        ctx.graphics_queue_family
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    });
+                device.cmd_pipeline_barrier(
+                    state.command,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::DependencyFlags::empty(),
+                    &[],
+                    &[],
+                    &[acquire_src, acquire_dst],
+                );
+                device.cmd_copy_image(
+                    state.command,
+                    src.image(),
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    dst.image(),
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &[region],
+                );
+                let release_src = vk::ImageMemoryBarrier::default()
+                    .image(src.image())
+                    .subresource_range(range)
+                    .old_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                    .new_layout(restore_src)
+                    .src_access_mask(vk::AccessFlags::TRANSFER_READ)
+                    .dst_access_mask(if src_ext {
+                        vk::AccessFlags::empty()
+                    } else {
+                        vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE
+                    })
+                    .src_queue_family_index(if src_ext {
+                        ctx.graphics_queue_family
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    })
+                    .dst_queue_family_index(if src_ext {
+                        vk::QUEUE_FAMILY_FOREIGN_EXT
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    });
+                let release_dst = vk::ImageMemoryBarrier::default()
+                    .image(dst.image())
+                    .subresource_range(range)
+                    .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .new_layout(vk::ImageLayout::GENERAL)
+                    .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                    .dst_access_mask(if dst_ext {
+                        vk::AccessFlags::empty()
+                    } else {
+                        vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE
+                    })
+                    .src_queue_family_index(if dst_ext {
+                        ctx.graphics_queue_family
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    })
+                    .dst_queue_family_index(if dst_ext {
+                        vk::QUEUE_FAMILY_FOREIGN_EXT
+                    } else {
+                        vk::QUEUE_FAMILY_IGNORED
+                    });
+                device.cmd_pipeline_barrier(
+                    state.command,
+                    vk::PipelineStageFlags::TRANSFER,
+                    if dst_ext && !src_ext {
+                        vk::PipelineStageFlags::ALL_COMMANDS
+                    } else if dst_ext {
+                        vk::PipelineStageFlags::BOTTOM_OF_PIPE
+                    } else {
+                        vk::PipelineStageFlags::ALL_COMMANDS
+                    },
+                    vk::DependencyFlags::empty(),
+                    &[],
+                    &[],
+                    &[release_src, release_dst],
+                );
+                device.end_command_buffer(state.command)?;
+                let _dev_lock = ctx.device_lock.lock();
+                device.queue_submit(
+                    ctx.graphics_queue,
+                    &[vk::SubmitInfo::default().command_buffers(&[state.command])],
+                    state.fence,
+                )?;
+                state.fence_in_flight = true;
+            }
+        }
+        unsafe { device.wait_for_fences(&[state.fence], true, timeout_ns)? };
+        state.fence_in_flight = false;
+        src.current_layout().set(restore_src);
+        dst.current_layout().set(vk::ImageLayout::GENERAL);
+        Ok(())
     }
 
     pub fn create_3d_lut_from_cube(&self, cube_str: &str) -> Result<VulkanLut3D, VulkanLutError> {

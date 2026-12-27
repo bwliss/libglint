@@ -2227,6 +2227,21 @@ impl NativeRenderer {
     pub fn last_sync(&self) -> Option<SyncPoint> {
         self.pending.last().map(FrameCompletion::sync_point)
     }
+
+    pub fn supports_direct_copy(&self, src: &VulkanTexture, dst: &VulkanTexture) -> bool {
+        self.renderer.supports_direct_copy(src, dst)
+    }
+
+    pub fn copy_image_full(
+        &mut self,
+        src: &VulkanTexture,
+        dst: &mut VulkanTexture,
+        timeout_ns: u64,
+    ) -> Result<(), NativeError> {
+        self.renderer
+            .copy_image_full(src, dst, timeout_ns)
+            .map_err(|err| NativeError::Other(format!("direct image copy failed: {err:?}")))
+    }
 }
 impl RendererSuper for NativeRenderer {
     type Error = NativeError;
