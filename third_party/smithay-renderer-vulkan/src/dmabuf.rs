@@ -16,8 +16,8 @@ use super::device::VulkanContext;
 use super::pipeline::{VulkanPipelineManager, YuvKey};
 use super::{allocate_texture, TextureGpu, VulkanTexture};
 
-const MAX_CACHED_IMPORTS: usize = 64;
-const MAX_CACHED_IMPORT_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_CACHED_IMPORTS: usize = 32;
+const MAX_CACHED_IMPORT_BYTES: u64 = 96 * 1024 * 1024;
 
 fn import_cache_evictions(
     mut allocations: impl ExactSizeIterator<Item = u64> + Clone,

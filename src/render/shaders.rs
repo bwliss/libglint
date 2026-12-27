@@ -155,13 +155,28 @@ fn fs_image(in: ImageOut) -> @location(0) vec4<f32> {
         let inv_two_sigma_sq = 0.5 / (sigma * sigma);
         var color = textureSample(image_atlas, image_sampler, in.uv);
         var total = 1.0;
-        for (var i = 1; i <= 12; i++) {
-            let offset = f32(i) * step_px;
-            let weight = exp(-(offset * offset) * inv_two_sigma_sq);
-            let uv_off = dir * (offset * texel);
-            color += (textureSample(image_atlas, image_sampler, in.uv + uv_off)
-                + textureSample(image_atlas, image_sampler, in.uv - uv_off)) * weight;
-            total += weight * 2.0;
+        if (step_px <= 1.25) {
+            for (var i = 1; i <= 12; i += 2) {
+                let o0 = f32(i) * step_px;
+                let o1 = f32(i + 1) * step_px;
+                let w0 = exp(-(o0 * o0) * inv_two_sigma_sq);
+                let w1 = exp(-(o1 * o1) * inv_two_sigma_sq);
+                let w_pair = w0 + w1;
+                let offset = o0 + (w1 / w_pair) * step_px;
+                let uv_off = dir * (offset * texel);
+                color += (textureSample(image_atlas, image_sampler, in.uv + uv_off)
+                    + textureSample(image_atlas, image_sampler, in.uv - uv_off)) * w_pair;
+                total += w_pair * 2.0;
+            }
+        } else {
+            for (var i = 1; i <= 12; i++) {
+                let offset = f32(i) * step_px;
+                let weight = exp(-(offset * offset) * inv_two_sigma_sq);
+                let uv_off = dir * (offset * texel);
+                color += (textureSample(image_atlas, image_sampler, in.uv + uv_off)
+                    + textureSample(image_atlas, image_sampler, in.uv - uv_off)) * weight;
+                total += weight * 2.0;
+            }
         }
         let col = color / total;
         // Fused frost (tint.b > 1.5): composite the blurred copy as

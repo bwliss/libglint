@@ -11,10 +11,10 @@ use super::native::{NativeError, NativeFrame, NativeRenderer};
 use super::VulkanTexture;
 use crate::render_helpers::blur::BlurOptions;
 
-const MAX_RETAINED_OUTPUTS: usize = 8;
-const MAX_RETAINED_OUTPUT_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_RETAINED_OUTPUTS: usize = 4;
+const MAX_RETAINED_OUTPUT_BYTES: u64 = 48 * 1024 * 1024;
 
-const MAX_SPARE_CHAINS: usize = 12;
+const MAX_SPARE_CHAINS: usize = 4;
 
 fn output_pool_evictions(
     mut allocation_sizes: impl ExactSizeIterator<Item = u64> + Clone,

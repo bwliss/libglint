@@ -24,11 +24,11 @@ mod symbols;
 
 pub const LINE_HEIGHT_FACTOR: f32 = 1.32;
 
-const ATLAS_SIZE: u32 = 2048;
+const ATLAS_SIZE: u32 = 1024;
 
 const IMAGE_ATLAS_SIZE: u32 = 2048;
 
-const COLOR_ATLAS_SIZE: u32 = 2048;
+const COLOR_ATLAS_SIZE: u32 = 1024;
 const RECT_INSTANCE_BYTES: usize = std::mem::size_of::<RectInstance>();
 const GLYPH_INSTANCE_BYTES: usize = std::mem::size_of::<GlyphInstance>();
 const IMAGE_INSTANCE_BYTES: usize = std::mem::size_of::<ImageInstance>();
@@ -1213,6 +1213,112 @@ impl Fallback for EmojiFirstFallback {
     }
 }
 
+#[cfg(unix)]
+pub(super) fn query_fc_match_file(pattern: &str) -> Option<PathBuf> {
+    let m = query_fc_match(pattern)?;
+    let path = PathBuf::from(m.file?);
+    path.is_file().then_some(path)
+}
+
+#[cfg(not(unix))]
+pub(super) fn query_fc_match_file(_pattern: &str) -> Option<PathBuf> {
+    None
+}
+
+#[cfg(unix)]
+pub(super) fn query_fc_list_files(family: &str) -> Vec<(String, PathBuf)> {
+    let Ok(output) = std::process::Command::new("fc-list")
+        .args(["--format=%{family[0]}\n%{file}\n", family])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines = text.lines();
+    let mut out = Vec::new();
+    while let (Some(fam), Some(file)) = (lines.next(), lines.next()) {
+        let fam = fam.trim();
+        let file = file.trim();
+        if !fam.is_empty() && !file.is_empty() {
+            let path = PathBuf::from(file);
+            if path.is_file() {
+                out.push((fam.to_owned(), path));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(unix))]
+pub(super) fn query_fc_list_files(_family: &str) -> Vec<(String, PathBuf)> {
+    Vec::new()
+}
+
+fn script_fallback_bucket(ch: char) -> Option<u32> {
+    let cp = ch as u32;
+    if cp <= 0x024F {
+        return None;
+    }
+    Some(match cp {
+        0x0370..=0x052F => 0x0370,
+        0x0590..=0x08FF => 0x0590,
+        0x0900..=0x1FFF => 0x0900,
+        0x2000..=0x2BFF => 0x2000,
+        0x2E80..=0x9FFF | 0xF900..=0xFAFF => 0x4E00,
+        0xAC00..=0xD7AF => 0xAC00,
+        0xE000..=0xF8FF | 0xF0000..=0x10FFFF => 0xE000,
+        _ => cp / 0x1000 * 0x1000,
+    })
+}
+
+fn load_font_file_once(db: &mut fontdb::Database, loaded: &mut HashSet<PathBuf>, path: &PathBuf) {
+    let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+    if loaded.insert(canon) {
+        let _ = db.load_font_file(path);
+    }
+}
+
+fn load_core_fallback_fonts(
+    db: &mut fontdb::Database,
+    emoji_cfg: &EmojiFontConfig,
+    loaded: &mut HashSet<PathBuf>,
+) {
+    for file in &emoji_cfg.preferred_files {
+        if file.is_file() {
+            load_font_file_once(db, loaded, file);
+        }
+    }
+    for pattern in ["Noto Sans", "DejaVu Sans", "Noto Sans Mono", "DejaVu Sans Mono", "Noto Sans Symbols", "Noto Sans Symbols2"] {
+        if let Some(path) = query_fc_match_file(pattern) {
+            load_font_file_once(db, loaded, &path);
+        }
+    }
+}
+
+fn ensure_script_fallback(fonts: &mut Fonts, text: &str) {
+    if text.is_ascii() {
+        return;
+    }
+    for ch in text.chars() {
+        let Some(bucket) = script_fallback_bucket(ch) else {
+            continue;
+        };
+        if !fonts.loaded_script_buckets.insert(bucket) {
+            continue;
+        }
+        let pattern = format!(":charset={:x}", ch as u32);
+        if let Some(path) = query_fc_match_file(&pattern) {
+            let db = fonts.system.db_mut();
+            load_font_file_once(db, &mut fonts.loaded_font_files, &path);
+        }
+    }
+}
+
 struct Fonts {
     system: FontSystem,
     swash: SwashCache,
@@ -1226,8 +1332,19 @@ struct Fonts {
     emoji_aliases: HashMap<String, String>,
 
     variable_families: HashSet<String>,
+    checked_variable_families: HashSet<String>,
+    loaded_font_files: HashSet<PathBuf>,
+    loaded_script_buckets: HashSet<u32>,
 
     type_scale: f32,
+}
+
+struct StaticFontBytes(&'static [u8]);
+
+impl AsRef<[u8]> for StaticFontBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.0
+    }
 }
 
 impl Fonts {
@@ -1239,17 +1356,19 @@ impl Fonts {
         };
 
         for bytes in [DOCUMENT_FONT, INTERFACE_FONT, MONOSPACE_FONT, MONOSPACE_ITALIC_FONT] {
-            sources.push(fontdb::Source::Binary(std::sync::Arc::new(bytes.to_vec())));
+            sources.push(fontdb::Source::Binary(std::sync::Arc::new(StaticFontBytes(bytes))));
         }
         for variant in IconVariant::ALL {
-            sources.push(fontdb::Source::Binary(std::sync::Arc::new(
-                variant.font_bytes().to_vec(),
-            )));
+            sources.push(fontdb::Source::Binary(std::sync::Arc::new(StaticFontBytes(
+                variant.font_bytes(),
+            ))));
         }
 
         let emoji_cfg = system_emoji_fontconfig();
         let mut db = fontdb::Database::new();
-        db.load_system_fonts();
+        let mut loaded_font_files = HashSet::new();
+        // load embedded fonts plus a handful of core fallbacks instead of mapping every system font file
+        load_core_fallback_fonts(&mut db, &emoji_cfg, &mut loaded_font_files);
         apply_emoji_fontconfig_to_db(&mut db, &emoji_cfg);
         for source in sources {
             db.load_font_source(source);
@@ -1306,6 +1425,9 @@ impl Fonts {
             mono_family: None,
             emoji_aliases: emoji_cfg.family_aliases,
             variable_families,
+            checked_variable_families: HashSet::new(),
+            loaded_font_files,
+            loaded_script_buckets: HashSet::new(),
             type_scale: 0.9,
         }
     }
@@ -1314,7 +1436,19 @@ impl Fonts {
 fn register_variable_weights(db: &mut fontdb::Database) -> HashSet<String> {
     use cosmic_text::skrifa::{FontRef, MetadataProvider, Tag};
     let mut variable_families = HashSet::new();
-    let faces: Vec<_> = db.faces().cloned().collect();
+    // only inspect embedded non-icon fonts; touching every system file faults hundreds of MB into RSS
+    let faces: Vec<_> = db
+        .faces()
+        .filter(|face| {
+            matches!(face.source, fontdb::Source::Binary(_))
+                && !face.families.iter().any(|(name, _)| {
+                    crate::icons::IconVariant::ALL
+                        .iter()
+                        .any(|variant| name.eq_ignore_ascii_case(variant.family_name()))
+                })
+        })
+        .cloned()
+        .collect();
     for face in faces {
         let range = db
             .with_face_data(face.id, |data, index| {
@@ -1327,23 +1461,62 @@ fn register_variable_weights(db: &mut fontdb::Database) -> HashSet<String> {
         for (name, _) in &face.families {
             variable_families.insert(name.trim().to_ascii_lowercase());
         }
-        let flex = face
-            .families
-            .iter()
-            .any(|(name, _)| name.eq_ignore_ascii_case("Google Sans Flex"));
-
-        let _ = flex;
-        let weights: Vec<u16> = (1..=40).map(|n| n * 25).collect();
-        for weight in weights {
-            if weight == face.weight.0 || (weight as f32) < min || (weight as f32) > max {
-                continue;
+        let step = 25;
+        let mut weight = step;
+        while weight <= 1000 {
+            if weight != face.weight.0 && (weight as f32) >= min && (weight as f32) <= max {
+                let mut alias = face.clone();
+                alias.weight = fontdb::Weight(weight);
+                db.push_face_info(alias);
             }
-            let mut alias = face.clone();
-            alias.weight = fontdb::Weight(weight);
-            db.push_face_info(alias);
+            weight += step;
         }
     }
     variable_families
+}
+
+fn register_variable_weights_for_family(fonts: &mut Fonts, family_name: &str) {
+    use cosmic_text::skrifa::{FontRef, MetadataProvider, Tag};
+    let key = family_name.trim().to_ascii_lowercase();
+    if key.is_empty() || !fonts.checked_variable_families.insert(key.clone()) {
+        return;
+    }
+    let db = fonts.system.db_mut();
+    let faces: Vec<_> = db
+        .faces()
+        .filter(|face| {
+            !matches!(face.source, fontdb::Source::Binary(_))
+                && face
+                    .families
+                    .iter()
+                    .any(|(name, _)| name.trim().to_ascii_lowercase() == key)
+        })
+        .cloned()
+        .collect();
+    for face in faces {
+        let range = db
+            .with_face_data(face.id, |data, index| {
+                let font = FontRef::from_index(data, index).ok()?;
+                let axis = font.axes().get_by_tag(Tag::new(b"wght"))?;
+                Some((axis.min_value(), axis.max_value()))
+            })
+            .flatten();
+        let Some((min, max)) = range else { continue };
+        for (name, _) in &face.families {
+            fonts
+                .variable_families
+                .insert(name.trim().to_ascii_lowercase());
+        }
+        let mut weight = 100;
+        while weight <= 1000 {
+            if weight != face.weight.0 && (weight as f32) >= min && (weight as f32) <= max {
+                let mut alias = face.clone();
+                alias.weight = fontdb::Weight(weight);
+                db.push_face_info(alias);
+            }
+            weight += 100;
+        }
+    }
 }
 
 fn hardware_rank(info: &wgpu::AdapterInfo) -> Option<u8> {
@@ -1518,6 +1691,11 @@ impl SurfaceTarget {
 
     pub fn physical_size(&self) -> (u32, u32) {
         (self.config.width, self.config.height)
+    }
+
+    pub fn release_transient_buffers(&mut self) {
+        self.multisampled = None;
+        self.blur = None;
     }
 
     pub fn resize(&mut self, device: &wgpu::Device, logical_w: u32, logical_h: u32, scale: f64) {

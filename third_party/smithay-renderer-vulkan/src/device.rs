@@ -224,9 +224,9 @@ pub struct StagingBuffer {
     pub size: usize,
 }
 
-const MAX_BUFFER_POOL_ENTRIES: usize = 8;
-const MAX_STAGING_POOL_BYTES: usize = 128 * 1024 * 1024;
-const MAX_VERTEX_POOL_BYTES: usize = 8 * 1024 * 1024;
+const MAX_BUFFER_POOL_ENTRIES: usize = 4;
+const MAX_STAGING_POOL_BYTES: usize = 32 * 1024 * 1024;
+const MAX_VERTEX_POOL_BYTES: usize = 2 * 1024 * 1024;
 
 fn best_fit_buffer(pool: &[StagingBuffer], size: usize) -> Option<usize> {
     pool.iter()

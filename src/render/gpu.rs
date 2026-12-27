@@ -301,7 +301,9 @@ impl Gpu {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let atlas_view = atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -341,10 +343,12 @@ impl Gpu {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        clear_rgba_atlas(&queue, &image_atlas_texture, IMAGE_ATLAS_SIZE);
+        clear_texture_gpu(&device, &queue, &image_atlas_texture);
         let image_atlas_view =
             image_atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let image_atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -373,10 +377,12 @@ impl Gpu {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        clear_rgba_atlas(&queue, &color_atlas_texture, COLOR_ATLAS_SIZE);
+        clear_texture_gpu(&device, &queue, &color_atlas_texture);
         let color_atlas_view =
             color_atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let color_atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -967,6 +973,9 @@ impl Gpu {
                 let shaped = if let Some(shaped) = self.shaped_cache.get(&item.text, &params) {
                     shaped
                 } else {
+                    if item.family != FontFamily::Icons {
+                        ensure_script_fallback(fonts, &item.text);
+                    }
                     let runs: Arc<[ShapedRun]> = Arc::from(shape_text(
                         fonts,
                         &item.text,
@@ -1439,26 +1448,7 @@ impl Gpu {
     }
 
     fn reset_atlas(&mut self) {
-        let zeros = vec![0u8; (ATLAS_SIZE as usize) * (ATLAS_SIZE as usize)];
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.atlas_texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &zeros,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(ATLAS_SIZE),
-                rows_per_image: Some(ATLAS_SIZE),
-            },
-            wgpu::Extent3d {
-                width: ATLAS_SIZE,
-                height: ATLAS_SIZE,
-                depth_or_array_layers: 1,
-            },
-        );
+        clear_texture_gpu(&self.device, &self.queue, &self.atlas_texture);
         self.atlas_alloc = AtlasAlloc::new(ATLAS_SIZE);
         self.glyph_cache.clear();
         self.glow_glyph_cache.clear();
@@ -1745,7 +1735,7 @@ impl Gpu {
     }
 
     fn reset_color_atlas(&mut self) {
-        clear_rgba_atlas(&self.queue, &self.color_atlas_texture, COLOR_ATLAS_SIZE);
+        clear_texture_gpu(&self.device, &self.queue, &self.color_atlas_texture);
         self.color_atlas_alloc = AtlasAlloc::new(COLOR_ATLAS_SIZE);
         self.color_glyph_cache.clear();
     }
@@ -2333,28 +2323,29 @@ pub(super) fn premultiply_rgba(rgba: &mut [u8]) {
     }
 }
 
-fn clear_rgba_atlas(queue: &wgpu::Queue, texture: &wgpu::Texture, size: u32) {
-    let bytes = (size as usize) * (size as usize) * 4;
-    let zeros = vec![0u8; bytes];
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &zeros,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(size * 4),
-            rows_per_image: Some(size),
-        },
-        wgpu::Extent3d {
-            width: size,
-            height: size,
-            depth_or_array_layers: 1,
-        },
-    );
+fn clear_texture_gpu(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("bwliss atlas clear"),
+    });
+    {
+        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("bwliss atlas clear pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+    }
+    queue.submit(Some(encoder.finish()));
 }
 
 fn rasterize_svg(

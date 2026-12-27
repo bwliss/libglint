@@ -564,7 +564,7 @@ struct OutputScene {
     texture: VulkanTexture,
 }
 
-const MAX_OUTPUT_SCENE_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_OUTPUT_SCENE_BYTES: u64 = 128 * 1024 * 1024;
 
 pub(crate) struct AsyncOffscreenScope(Rc<std::cell::Cell<u32>>);
 
@@ -2176,8 +2176,8 @@ impl NativeRenderer {
     }
 
     pub fn recycle_offscreen(&mut self, texture: VulkanTexture) {
-        const MAX_IMAGES: usize = 8;
-        const MAX_BYTES: u64 = 256 * 1024 * 1024;
+        const MAX_IMAGES: usize = 4;
+        const MAX_BYTES: u64 = 48 * 1024 * 1024;
         let Some(ctx) = self.renderer.ctx.as_ref() else {
             return;
         };
@@ -2222,6 +2222,10 @@ impl NativeRenderer {
 
     pub fn is_render_deferred(error: &NativeError) -> bool {
         error.is_busy()
+    }
+
+    pub fn last_sync(&self) -> Option<SyncPoint> {
+        self.pending.last().map(FrameCompletion::sync_point)
     }
 }
 impl RendererSuper for NativeRenderer {

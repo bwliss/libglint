@@ -11,8 +11,8 @@ use super::device::VulkanContext;
 use super::frame::color_range;
 use super::{allocate_texture, VulkanRenderer, VulkanTexture};
 
-const MAX_READBACK_JOBS: usize = 8;
-const MAX_READBACK_BYTES: usize = 256 * 1024 * 1024;
+const MAX_READBACK_JOBS: usize = 4;
+const MAX_READBACK_BYTES: usize = 64 * 1024 * 1024;
 static READBACK_JOBS: AtomicUsize = AtomicUsize::new(0);
 static READBACK_BYTES: AtomicUsize = AtomicUsize::new(0);
 

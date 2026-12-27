@@ -588,6 +588,7 @@ impl Renderer {
             resolved.clone()
         });
         let fonts = self.ensure_fonts();
+        register_variable_weights_for_family(fonts, &effective);
         if fonts.sans_family.as_deref() != Some(effective.as_str()) {
             fonts.sans_family = Some(effective);
             self.gpu.shaped_cache = TextShapeCache::default();
@@ -598,6 +599,9 @@ impl Renderer {
         let lookup = name.trim();
         let found = self.find_installed_family(lookup);
         let fonts = self.ensure_fonts();
+        if let Some(family) = found.as_deref() {
+            register_variable_weights_for_family(fonts, family);
+        }
         if fonts.mono_family != found {
             fonts.mono_family = found;
             self.gpu.shaped_cache = TextShapeCache::default();
@@ -654,6 +658,27 @@ impl Renderer {
                 .map(|(family, _)| family.clone())
             {
                 return Some(family);
+            }
+        }
+        // lazy-load just the requested family from fontconfig since we skip db.load_system_fonts()
+        for candidate in &candidates {
+            let matches = query_fc_list_files(candidate);
+            let mut loaded_family: Option<String> = None;
+            let prefix = format!("{} ", candidate.trim());
+            for (fam, path) in matches {
+                let exact = fam.eq_ignore_ascii_case(candidate);
+                let prefixed = fam.len() > prefix.len()
+                    && fam[..prefix.len()].eq_ignore_ascii_case(&prefix);
+                if exact || prefixed {
+                    let db = fonts.system.db_mut();
+                    load_font_file_once(db, &mut fonts.loaded_font_files, &path);
+                    if loaded_family.is_none() || exact {
+                        loaded_family = Some(fam);
+                    }
+                }
+            }
+            if loaded_family.is_some() {
+                return loaded_family;
             }
         }
         None
@@ -746,7 +771,7 @@ impl Renderer {
             width: physical_w,
             height: physical_h,
             present_mode,
-            desired_maximum_frame_latency: 2,
+            desired_maximum_frame_latency: 1,
             alpha_mode,
             view_formats: vec![format],
         };
@@ -938,7 +963,9 @@ impl Renderer {
         };
         let alpha = clear[3];
         clear[..3].iter_mut().for_each(|channel| *channel *= alpha);
+        // skip 4x MSAA on large overlays where analytic AA fringes already cover shapes (saves ~33 MiB per 1080p layer)
         let use_msaa = !frame.shape_vertices.is_empty()
+            && dimensions.0.saturating_mul(dimensions.1) <= 512 * 512
             && self
                 .gpu
                 .adapter
