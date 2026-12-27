@@ -195,6 +195,15 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|err| RenderError::new(format!("Vulkan device creation failed: {err}")))?;
+        Self::from_device(adapter, device, queue, info)
+    }
+
+    pub(super) fn from_device(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        info: wgpu::AdapterInfo,
+    ) -> Result<Self, RenderError> {
 
         let summary = AdapterSummary {
             name: info.name,

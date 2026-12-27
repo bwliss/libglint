@@ -36,6 +36,7 @@ pub mod scroll;
 pub mod sdf;
 pub mod shaders;
 pub mod shapes;
+pub mod shared_vk;
 pub mod slide;
 pub mod sliders;
 pub mod style;

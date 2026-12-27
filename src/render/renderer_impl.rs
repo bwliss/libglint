@@ -155,6 +155,173 @@ impl Renderer {
         Ok((&layer.raw_binding, 0.01))
     }
 
+    #[cfg(feature = "client")]
+    pub fn new_with_shared_vulkan(
+        desc: &crate::shared_vk::SharedVulkanDesc,
+    ) -> Result<Self, RenderError> {
+        let geometry = EffectsGeometry::from_env()?;
+        if let Some(abi) = geometry.abi_version() {
+            atomical::log_prod!("glint: shared libglint ABI {abi} active");
+        }
+        Self::with_shared_vulkan(geometry, desc)
+    }
+
+    pub fn new_embedded_with_shared_vulkan(
+        desc: &crate::shared_vk::SharedVulkanDesc,
+    ) -> Result<Self, RenderError> {
+        Self::with_shared_vulkan(EffectsGeometry::in_process(), desc)
+    }
+
+    fn known_instance_ext(name: &std::ffi::CStr) -> Option<&'static std::ffi::CStr> {
+        const KNOWN: &[&std::ffi::CStr] = &[
+            ash::khr::surface::NAME,
+            ash::khr::wayland_surface::NAME,
+            ash::khr::get_physical_device_properties2::NAME,
+            ash::khr::get_surface_capabilities2::NAME,
+            ash::ext::surface_maintenance1::NAME,
+            ash::ext::debug_utils::NAME,
+        ];
+        KNOWN.iter().copied().find(|&ext| ext == name)
+    }
+
+    fn known_device_ext(name: &std::ffi::CStr) -> Option<&'static std::ffi::CStr> {
+        const KNOWN: &[&std::ffi::CStr] = &[
+            ash::khr::swapchain::NAME,
+            ash::khr::swapchain_mutable_format::NAME,
+            ash::ext::memory_budget::NAME,
+            ash::khr::external_memory_fd::NAME,
+            ash::ext::external_memory_dma_buf::NAME,
+            ash::ext::image_drm_format_modifier::NAME,
+            ash::ext::queue_family_foreign::NAME,
+            ash::khr::external_semaphore_fd::NAME,
+            ash::ext::swapchain_maintenance1::NAME,
+        ];
+        KNOWN.iter().copied().find(|&ext| ext == name)
+    }
+
+    fn with_shared_vulkan(
+        geometry: EffectsGeometry,
+        desc: &crate::shared_vk::SharedVulkanDesc,
+    ) -> Result<Self, RenderError> {
+        use ash::vk::Handle as _;
+        if desc.abi != crate::shared_vk::SHARED_VK_ABI {
+            return Err(RenderError::new(format!(
+                "shared Vulkan ABI mismatch: expected {}, got {}",
+                crate::shared_vk::SHARED_VK_ABI,
+                desc.abi
+            )));
+        }
+        if desc.vk_instance == 0 || desc.vk_physical_device == 0 || desc.vk_device == 0 {
+            return Err(RenderError::new("shared Vulkan descriptor has null handles"));
+        }
+        let instance_exts: Vec<&'static std::ffi::CStr> = if desc.instance_exts.is_null() {
+            Vec::new()
+        } else {
+            let slice = unsafe {
+                std::slice::from_raw_parts(desc.instance_exts, desc.instance_ext_count)
+            };
+            slice
+                .iter()
+                .filter(|p| !p.is_null())
+                .filter_map(|&p| Self::known_instance_ext(unsafe { std::ffi::CStr::from_ptr(p) }))
+                .collect()
+        };
+        let device_exts: Vec<&'static std::ffi::CStr> = if desc.device_exts.is_null() {
+            Vec::new()
+        } else {
+            let slice =
+                unsafe { std::slice::from_raw_parts(desc.device_exts, desc.device_ext_count) };
+            slice
+                .iter()
+                .filter(|p| !p.is_null())
+                .filter_map(|&p| Self::known_device_ext(unsafe { std::ffi::CStr::from_ptr(p) }))
+                .collect()
+        };
+        let (fonts, instance, gpu) = std::thread::scope(|scope| {
+            let fonts_handle = scope.spawn(Fonts::new);
+            let entry = unsafe { ash::Entry::load() }
+                .map_err(|err| RenderError::new(format!("failed to load libvulkan: {err}")))?;
+            let raw_instance = unsafe {
+                ash::Instance::load(
+                    entry.static_fn(),
+                    ash::vk::Instance::from_raw(desc.vk_instance),
+                )
+            };
+            let raw_physical_device = ash::vk::PhysicalDevice::from_raw(desc.vk_physical_device);
+            let raw_device = unsafe {
+                ash::Device::load(
+                    raw_instance.fp_v1_0(),
+                    ash::vk::Device::from_raw(desc.vk_device),
+                )
+            };
+            let hal_instance = unsafe {
+                wgpu::hal::vulkan::Instance::from_raw(
+                    entry,
+                    raw_instance,
+                    desc.api_version,
+                    0,
+                    None,
+                    instance_exts,
+                    wgpu::InstanceFlags::empty(),
+                    wgpu::MemoryBudgetThresholds::default(),
+                    false,
+                    Some(Box::new(|| ())),
+                )
+            }
+            .map_err(|err| RenderError::new(format!("wgpu hal instance wrap failed: {err}")))?;
+            let exposed = hal_instance
+                .expose_adapter(raw_physical_device)
+                .ok_or_else(|| RenderError::new("wgpu hal could not expose shared VkPhysicalDevice"))?;
+            let hal_device = unsafe {
+                exposed.adapter.device_from_raw(
+                    raw_device,
+                    Some(Box::new(|| ())),
+                    &device_exts,
+                    wgpu::Features::empty(),
+                    &wgpu::MemoryHints::MemoryUsage,
+                    desc.queue_family_index,
+                    desc.queue_index,
+                )
+            }
+            .map_err(|err| RenderError::new(format!("wgpu hal device wrap failed: {err}")))?;
+            let instance = unsafe { wgpu::Instance::from_hal::<wgpu::hal::api::Vulkan>(hal_instance) };
+            let adapter = unsafe {
+                instance.create_adapter_from_hal::<wgpu::hal::api::Vulkan>(exposed)
+            };
+            let info = adapter.get_info();
+            log_adapter(&info);
+            atomical::log_prod!(
+                "glint: sharing compositor VkDevice (family={}, queue={})",
+                desc.queue_family_index,
+                desc.queue_index
+            );
+            let (device, queue) = unsafe {
+                adapter.create_device_from_hal::<wgpu::hal::api::Vulkan>(
+                    hal_device,
+                    &wgpu::DeviceDescriptor {
+                        label: Some("bwliss-shared"),
+                        memory_hints: wgpu::MemoryHints::MemoryUsage,
+                        ..Default::default()
+                    },
+                )
+            }
+            .map_err(|err| RenderError::new(format!("wgpu shared device init failed: {err}")))?;
+            let gpu = Gpu::from_device(adapter, device, queue, info)?;
+            let fonts = fonts_handle
+                .join()
+                .map_err(|_| RenderError::new("font initialization thread panicked"))?;
+            Ok::<_, RenderError>((fonts, instance, gpu))
+        })?;
+        Ok(Self {
+            instance,
+            gpu,
+            fonts: Some(fonts),
+            warmup_rx: None,
+            warmup_pending: None,
+            geometry,
+        })
+    }
+
     fn with_geometry(geometry: EffectsGeometry, allow_software: bool) -> Result<Self, RenderError> {
         let (fonts, instance, gpu) = std::thread::scope(|scope| {
             // load fontconfig fallbacks concurrently with Vulkan instance and pipeline setup

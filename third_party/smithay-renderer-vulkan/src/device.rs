@@ -264,7 +264,12 @@ pub struct VulkanContext {
     pub physical_device: vk::PhysicalDevice,
     pub device: Device,
     pub graphics_queue: vk::Queue,
+    pub secondary_queue: Option<vk::Queue>,
     pub graphics_queue_family: u32,
+    pub api_version: u32,
+    pub enabled_instance_extensions: Vec<&'static CStr>,
+    pub enabled_device_extensions: Vec<&'static CStr>,
+    pub has_shared_wsi: bool,
     pub command_pool: vk::CommandPool,
     pub supports_sync_file_import: bool,
     pub supports_sync_file_export: bool,
@@ -419,6 +424,17 @@ impl VulkanContext {
         }
     }
 
+    pub fn shared_raw_handles(&self) -> Option<(u64, u64, u64, u64)> {
+        use ash::vk::Handle as _;
+        let secondary = self.secondary_queue?;
+        Some((
+            self.instance.handle().as_raw(),
+            self.physical_device.as_raw(),
+            self.device.handle().as_raw(),
+            secondary.as_raw(),
+        ))
+    }
+
     pub(crate) fn drm_render_device_id(&self) -> Result<Option<libc::dev_t>, vk::Result> {
         let extensions = unsafe {
             self.instance
@@ -469,27 +485,42 @@ impl VulkanContext {
             .engine_version(vk::make_api_version(0, 0, 1, 0))
             .api_version(vk::API_VERSION_1_3);
 
-        let (required_instance_extensions, optional_instance_extensions): (
-            Vec<&'static CStr>,
-            Vec<&'static CStr>,
-        ) = if let Some(surface) = surface_handle {
+        let available_instance_exts =
+            unsafe { entry.enumerate_instance_extension_properties(None) }?;
+        let has_instance_ext = |wanted: &CStr| {
+            available_instance_exts
+                .iter()
+                .any(|avail| unsafe { CStr::from_ptr(avail.extension_name.as_ptr()) == wanted })
+        };
 
+        let (required_instance_extensions, optional_instance_extensions, allow_shared_wsi): (
+            Vec<&'static CStr>,
+            Vec<&'static CStr>,
+            bool,
+        ) = if let Some(surface) = surface_handle {
             (
                 vec![EXT_SURFACE, surface.extension()],
                 vec![EXT_GET_SURFACE_CAPABILITIES2, EXT_SURFACE_MAINTENANCE1],
+                false,
+            )
+        } else if has_instance_ext(EXT_SURFACE) && has_instance_ext(EXT_WAYLAND_SURFACE) {
+            (
+                Vec::new(),
+                vec![
+                    EXT_SURFACE,
+                    EXT_WAYLAND_SURFACE,
+                    ash::khr::get_physical_device_properties2::NAME,
+                    EXT_GET_SURFACE_CAPABILITIES2,
+                    EXT_SURFACE_MAINTENANCE1,
+                ],
+                true,
             )
         } else {
-
-            (Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), false)
         };
 
-        let available_instance_exts =
-            unsafe { entry.enumerate_instance_extension_properties(None) }?;
         for ext in &required_instance_extensions {
-            if !available_instance_exts
-                .iter()
-                .any(|avail| unsafe { CStr::from_ptr(avail.extension_name.as_ptr()) == *ext })
-            {
+            if !has_instance_ext(ext) {
                 return Err(VulkanInitError::MissingExtension(
                     ext.to_string_lossy().into_owned(),
                 ));
@@ -498,12 +529,7 @@ impl VulkanContext {
         let filtered_instance_names: Vec<&'static CStr> = required_instance_extensions
             .into_iter()
             .chain(optional_instance_extensions)
-            .filter(|&ext| {
-                available_instance_exts.iter().any(|avail| {
-                    let avail_cstr = unsafe { CStr::from_ptr(avail.extension_name.as_ptr()) };
-                    avail_cstr == ext
-                })
-            })
+            .filter(|&ext| has_instance_ext(ext))
             .collect();
         let filtered_instance_exts: Vec<*const c_char> = filtered_instance_names
             .iter()
@@ -585,14 +611,15 @@ impl VulkanContext {
                 .iter()
                 .any(|avail| unsafe { CStr::from_ptr(avail.extension_name.as_ptr()) == wanted })
         };
-        let mut enabled_device_extensions = Vec::new();
+        let mut enabled_device_ext_names: Vec<&'static CStr> = Vec::new();
         for ext in dmabuf_extensions {
             if has_device_extension(ext) {
-                enabled_device_extensions.push(ext.as_ptr());
+                enabled_device_ext_names.push(ext);
             }
         }
         let supports_drm_modifiers = has_device_extension(EXT_IMAGE_DRM_FORMAT_MODIFIER);
         let supports_dmabuf_import = dmabuf_extensions.iter().copied().all(has_device_extension);
+        let mut has_shared_wsi = false;
         if surface_handle.is_some() {
 
             if !has_device_extension(ash::khr::swapchain::NAME) {
@@ -600,16 +627,25 @@ impl VulkanContext {
                     ash::khr::swapchain::NAME.to_string_lossy().into_owned(),
                 ));
             }
-            enabled_device_extensions.push(ash::khr::swapchain::NAME.as_ptr());
+            enabled_device_ext_names.push(ash::khr::swapchain::NAME);
             let has_swapchain_maintenance =
                 instance_surface_maintenance1 && has_device_extension(EXT_SWAPCHAIN_MAINTENANCE1);
             if has_swapchain_maintenance {
-                enabled_device_extensions.push(EXT_SWAPCHAIN_MAINTENANCE1.as_ptr());
+                enabled_device_ext_names.push(EXT_SWAPCHAIN_MAINTENANCE1);
             }
 
             if !has_swapchain_maintenance {
                 debug!("Vulkan swapchain maintenance extension unavailable; using core WSI path");
             }
+        } else if allow_shared_wsi && has_device_extension(ash::khr::swapchain::NAME) {
+            enabled_device_ext_names.push(ash::khr::swapchain::NAME);
+            if has_device_extension(ash::khr::swapchain_mutable_format::NAME) {
+                enabled_device_ext_names.push(ash::khr::swapchain_mutable_format::NAME);
+            }
+            if has_device_extension(ash::ext::memory_budget::NAME) {
+                enabled_device_ext_names.push(ash::ext::memory_budget::NAME);
+            }
+            has_shared_wsi = true;
         }
 
         let mut supports_sync_file_import = false;
@@ -634,9 +670,13 @@ impl VulkanContext {
                 .external_semaphore_features
                 .contains(vk::ExternalSemaphoreFeatureFlags::EXPORTABLE);
             if supports_sync_file_import || supports_sync_file_export {
-                enabled_device_extensions.push(ash::khr::external_semaphore_fd::NAME.as_ptr());
+                enabled_device_ext_names.push(ash::khr::external_semaphore_fd::NAME);
             }
         }
+        let enabled_device_extensions: Vec<*const c_char> = enabled_device_ext_names
+            .iter()
+            .map(|ext| ext.as_ptr())
+            .collect();
         let mut dynamic = vk::PhysicalDeviceDynamicRenderingFeatures::default();
         let mut timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
         let mut ycbcr = vk::PhysicalDeviceSamplerYcbcrConversionFeatures::default();
@@ -668,10 +708,22 @@ impl VulkanContext {
         let supports_swapchain_maintenance = swapchain_maintenance_extension
             && swapchain_maintenance.swapchain_maintenance1 != vk::FALSE;
 
-        let queue_priority = [1.0f32];
+        let family_queue_count = unsafe {
+            instance.get_physical_device_queue_family_properties(physical_device)
+        }
+        .get(graphics_queue_family as usize)
+        .map_or(1, |q| q.queue_count);
+        let allocate_secondary = (has_shared_wsi
+            || matches!(surface_handle, Some(VulkanSurfaceHandle::Wayland { .. })))
+            && family_queue_count >= 2;
+        let queue_priorities: &[f32] = if allocate_secondary {
+            &[1.0f32, 0.5f32]
+        } else {
+            &[1.0f32]
+        };
         let queue_create_info = vk::DeviceQueueCreateInfo::default()
             .queue_family_index(graphics_queue_family)
-            .queue_priorities(&queue_priority);
+            .queue_priorities(queue_priorities);
 
         let queue_create_infos = [queue_create_info];
 
@@ -700,6 +752,8 @@ impl VulkanContext {
 
         let device = unsafe { instance.create_device(physical_device, &device_create_info, None) }?;
         let graphics_queue = unsafe { device.get_device_queue(graphics_queue_family, 0) };
+        let secondary_queue =
+            allocate_secondary.then(|| unsafe { device.get_device_queue(graphics_queue_family, 1) });
 
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(graphics_queue_family)
@@ -739,7 +793,12 @@ impl VulkanContext {
             physical_device,
             device,
             graphics_queue,
+            secondary_queue,
             graphics_queue_family,
+            api_version: vk::API_VERSION_1_3,
+            enabled_instance_extensions: filtered_instance_names,
+            enabled_device_extensions: enabled_device_ext_names,
+            has_shared_wsi,
             command_pool,
             supports_sync_file_import,
             supports_sync_file_export,
