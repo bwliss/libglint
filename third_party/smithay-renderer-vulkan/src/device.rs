@@ -1,6 +1,6 @@
 //! Vulkan Device & Context Management for Clarion.
 
-use std::ffi::{CStr, CString};
+use std::ffi::{c_char, CStr, CString};
 use std::fmt;
 use std::sync::Arc;
 
@@ -505,7 +505,7 @@ impl VulkanContext {
                 })
             })
             .collect();
-        let filtered_instance_exts: Vec<*const i8> = filtered_instance_names
+        let filtered_instance_exts: Vec<*const c_char> = filtered_instance_names
             .iter()
             .map(|ext| ext.as_ptr())
             .collect();
