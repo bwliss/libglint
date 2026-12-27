@@ -10,10 +10,7 @@
     </picture>
   </a>
   <a href="https://github.com/bwliss/libglint/actions/workflows/ci.yml">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/CI-GitHub%20Actions.svg?variant=secondary&size=sm&mode=dark&logo=githubactions">
-      <img alt="CI" src="https://shieldcn.dev/badge/CI-GitHub%20Actions.svg?variant=secondary&size=sm&mode=light&logo=githubactions">
-    </picture>
+    <img alt="GitHub Actions CI" src="https://github.com/bwliss/libglint/actions/workflows/ci.yml/badge.svg?branch=main">
   </a>
   <a href="LICENSE">
     <picture>
@@ -26,7 +23,3 @@
 Glint draws widgets, type, icons, and animated shapes into Wayland surfaces or offscreen images. The default `client` feature includes the shared-library loader. Build with `compositor` for Smithay/Vulkan integration.
 
 With `libatomical` checked out next to this repo, run `cargo test --locked`. See [USAGE.md](USAGE.md) for the renderer and C ABI, and [NOTICE](NOTICE) for third-party code and assets.
-
-for inquiries, contact hello@buwryy.net
-
-<p align="center">made with ♡ by <a href="https://github.com/buwryme">buwryme</a></p>
