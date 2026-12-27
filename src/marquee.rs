@@ -144,6 +144,7 @@ pub fn paint_marquee_label(
             style.family,
         );
         if let Some(item) = scene.texts.last_mut() {
+            item.pin_subpixel = true;
             let edge = style.fade_edge.max(0.0).min(rect.w * 0.25);
             if left_off > 0.0 {
                 item.fade_left = Some((left_off, left_off + edge));
@@ -192,6 +193,7 @@ pub fn paint_marquee_at_offset(
             style.family,
         );
         if let Some(item) = scene.texts.last_mut() {
+            item.pin_subpixel = true;
             if tx < rect.x {
                 let left = rect.x - tx;
                 item.fade_left = Some((left, left + edge));
