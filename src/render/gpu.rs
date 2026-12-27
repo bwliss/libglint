@@ -74,6 +74,7 @@ pub(super) struct Gpu {
     color_atlas_bind_group: wgpu::BindGroup,
     color_atlas_alloc: AtlasAlloc,
     color_glyph_cache: HashMap<cosmic_text::CacheKey, AtlasGlyph>,
+    pub(super) atlas_generation: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -616,6 +617,7 @@ impl Gpu {
             color_atlas_bind_group,
             color_atlas_alloc: AtlasAlloc::new(COLOR_ATLAS_SIZE),
             color_glyph_cache: HashMap::new(),
+            atlas_generation: 0,
         })
     }
 
@@ -1444,12 +1446,13 @@ impl Gpu {
     }
 
     fn reset_image_atlas(&mut self) {
-
+        self.atlas_generation = self.atlas_generation.wrapping_add(1);
         self.image_atlas_alloc = AtlasAlloc::new(IMAGE_ATLAS_SIZE);
         self.image_cache.clear();
     }
 
     fn reset_atlas(&mut self) {
+        self.atlas_generation = self.atlas_generation.wrapping_add(1);
         clear_texture_gpu(&self.device, &self.queue, &self.atlas_texture);
         self.atlas_alloc = AtlasAlloc::new(ATLAS_SIZE);
         self.glyph_cache.clear();
@@ -1737,6 +1740,7 @@ impl Gpu {
     }
 
     fn reset_color_atlas(&mut self) {
+        self.atlas_generation = self.atlas_generation.wrapping_add(1);
         clear_texture_gpu(&self.device, &self.queue, &self.color_atlas_texture);
         self.color_atlas_alloc = AtlasAlloc::new(COLOR_ATLAS_SIZE);
         self.color_glyph_cache.clear();
@@ -2211,6 +2215,288 @@ impl Gpu {
         self.queue.submit(Some(encoder.finish()));
         Ok(())
     }
+
+    pub(super) fn render_frames_batched(
+        &mut self,
+        layers: &[BatchLayer<'_>],
+        view: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+    ) -> Result<(), RenderError> {
+        if layers.is_empty() {
+            return Ok(());
+        }
+        self.ensure_pipelines(format, 1);
+
+        let mut total_rects = 0usize;
+        let mut total_shapes = 0usize;
+        let mut total_images = 0usize;
+        let mut total_card3ds = 0usize;
+        let mut total_marks = 0usize;
+        let mut total_compact = 0usize;
+        let mut total_glow = 0usize;
+        let mut total_glyphs = 0usize;
+        for layer in layers {
+            let frame = layer.frame;
+            total_rects += frame.rects.len();
+            total_shapes += frame.shape_vertices.len();
+            total_images += frame.images.len();
+            total_card3ds += frame.card3ds.len();
+            total_marks += frame.marks.len();
+            total_compact += frame.compact_marks.len();
+            total_glow += frame.glow_glyphs.len();
+            total_glyphs += frame.glyphs.len() + frame.color_glyphs.len();
+        }
+        if total_rects > 0 {
+            self.ensure_rect_capacity(total_rects);
+        }
+        if total_shapes > 0 {
+            self.ensure_shape_capacity(total_shapes);
+        }
+        if total_images > 0 {
+            self.ensure_image_capacity(total_images);
+        }
+        if total_card3ds > 0 {
+            self.ensure_card3d_capacity(total_card3ds);
+        }
+        if total_marks > 0 {
+            self.ensure_mark_capacity(total_marks);
+        }
+        if total_compact > 0 {
+            self.ensure_compact_capacity(total_compact);
+        }
+        if total_glow > 0 {
+            self.ensure_glow_capacity(total_glow);
+        }
+        if total_glyphs > 0 {
+            self.ensure_glyph_capacity(total_glyphs);
+        }
+
+        #[derive(Clone, Copy)]
+        struct Offsets {
+            rect: u32,
+            shape: u32,
+            image: u32,
+            card3d: u32,
+            mark: u32,
+            compact: u32,
+            glow: u32,
+            glyph: u32,
+        }
+        let mut offsets = Vec::with_capacity(layers.len());
+        let (mut r_off, mut s_off, mut i_off, mut c_off, mut m_off, mut cm_off, mut gw_off, mut g_off) =
+            (0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+        for layer in layers {
+            let frame = layer.frame;
+            offsets.push(Offsets {
+                rect: r_off as u32,
+                shape: s_off as u32,
+                image: i_off as u32,
+                card3d: c_off as u32,
+                mark: m_off as u32,
+                compact: cm_off as u32,
+                glow: gw_off as u32,
+                glyph: g_off as u32,
+            });
+            if !frame.rects.is_empty() {
+                self.queue.write_buffer(
+                    &self.rect_buffer,
+                    (r_off * RECT_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.rects),
+                );
+                r_off += frame.rects.len();
+            }
+            if !frame.shape_vertices.is_empty() {
+                self.queue.write_buffer(
+                    &self.shape_buffer,
+                    (s_off * SHAPE_VERTEX_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.shape_vertices),
+                );
+                s_off += frame.shape_vertices.len();
+            }
+            if !frame.images.is_empty() {
+                self.queue.write_buffer(
+                    &self.image_buffer,
+                    (i_off * IMAGE_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.images),
+                );
+                i_off += frame.images.len();
+            }
+            if !frame.card3ds.is_empty() {
+                self.queue.write_buffer(
+                    &self.card3d_buffer,
+                    (c_off * CARD3D_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.card3ds),
+                );
+                c_off += frame.card3ds.len();
+            }
+            if !frame.marks.is_empty() {
+                self.queue.write_buffer(
+                    &self.mark_buffer,
+                    (m_off * MARK_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.marks),
+                );
+                m_off += frame.marks.len();
+            }
+            if !frame.compact_marks.is_empty() {
+                self.queue.write_buffer(
+                    &self.compact_buffer,
+                    (cm_off * MARK_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.compact_marks),
+                );
+                cm_off += frame.compact_marks.len();
+            }
+            if !frame.glow_glyphs.is_empty() {
+                self.queue.write_buffer(
+                    &self.glow_buffer,
+                    (gw_off * GLOW_GLYPH_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.glow_glyphs),
+                );
+                gw_off += frame.glow_glyphs.len();
+            }
+            if !frame.glyphs.is_empty() {
+                self.queue.write_buffer(
+                    &self.glyph_buffer,
+                    (g_off * GLYPH_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.glyphs),
+                );
+                g_off += frame.glyphs.len();
+            }
+            if !frame.color_glyphs.is_empty() {
+                self.queue.write_buffer(
+                    &self.glyph_buffer,
+                    (g_off * GLYPH_INSTANCE_BYTES) as u64,
+                    bytemuck::cast_slice(&frame.color_glyphs),
+                );
+                g_off += frame.color_glyphs.len();
+            }
+        }
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bwliss batched frame"),
+            });
+        let pipelines = self
+            .pipelines
+            .get(&(format, 1))
+            .ok_or_else(|| RenderError::new("missing pipelines for surface format"))?;
+        for (layer, off) in layers.iter().zip(offsets.iter()) {
+            let frame = layer.frame;
+            let clear = [
+                (layer.clear[0] * layer.clear[3]) as f64,
+                (layer.clear[1] * layer.clear[3]) as f64,
+                (layer.clear[2] * layer.clear[3]) as f64,
+                layer.clear[3] as f64,
+            ];
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bwliss ui layer"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if layer.load {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(wgpu::Color {
+                                r: clear[0],
+                                g: clear[1],
+                                b: clear[2],
+                                a: clear[3],
+                            })
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.viewport_bind_group, &[]);
+            if let Some([cx, cy, cw, ch]) = frame.clip {
+                pass.set_scissor_rect(cx, cy, cw, ch);
+            }
+            let image_count = frame.images.len() as u32
+                - u32::from(layer.backdrop.is_some())
+                - u32::from(layer.foreground.is_some());
+            if let Some(binding) = layer.backdrop {
+                pass.set_pipeline(&pipelines.image);
+                pass.set_bind_group(1, binding, &[]);
+                pass.set_vertex_buffer(0, self.image_buffer.slice(..));
+                pass.draw(0..6, (off.image + image_count)..(off.image + image_count + 1));
+            }
+            if !frame.rects.is_empty() {
+                pass.set_pipeline(&pipelines.rect);
+                pass.set_vertex_buffer(0, self.rect_buffer.slice(..));
+                pass.draw(0..6, off.rect..(off.rect + frame.rects.len() as u32));
+            }
+            if !frame.shape_vertices.is_empty() {
+                pass.set_pipeline(&pipelines.shape);
+                pass.set_vertex_buffer(0, self.shape_buffer.slice(..));
+                pass.draw(off.shape..(off.shape + frame.shape_vertices.len() as u32), 0..1);
+            }
+            if image_count > 0 {
+                pass.set_pipeline(&pipelines.image);
+                pass.set_bind_group(1, &self.image_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.image_buffer.slice(..));
+                pass.draw(0..6, off.image..(off.image + image_count));
+            }
+            if !frame.card3ds.is_empty() {
+                pass.set_pipeline(&pipelines.card3d);
+                pass.set_bind_group(1, &self.image_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.card3d_buffer.slice(..));
+                pass.draw(0..6, off.card3d..(off.card3d + frame.card3ds.len() as u32));
+            }
+            if !frame.marks.is_empty() {
+                pass.set_pipeline(&pipelines.mark);
+                pass.set_bind_group(1, &self.mark_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.mark_buffer.slice(..));
+                pass.draw(0..6, off.mark..(off.mark + frame.marks.len() as u32));
+            }
+            if !frame.compact_marks.is_empty() {
+                pass.set_pipeline(&pipelines.mark);
+                pass.set_bind_group(1, &self.compact_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.compact_buffer.slice(..));
+                pass.draw(0..6, off.compact..(off.compact + frame.compact_marks.len() as u32));
+            }
+            if !frame.glow_glyphs.is_empty() {
+                pass.set_pipeline(&pipelines.glow_text);
+                pass.set_bind_group(1, &self.atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.glow_buffer.slice(..));
+                pass.draw(0..6, off.glow..(off.glow + frame.glow_glyphs.len() as u32));
+            }
+            if !frame.glyphs.is_empty() {
+                pass.set_pipeline(&pipelines.text);
+                pass.set_bind_group(1, &self.atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.glyph_buffer.slice(..));
+                pass.draw(0..6, off.glyph..(off.glyph + frame.glyphs.len() as u32));
+            }
+            if !frame.color_glyphs.is_empty() {
+                let first = off.glyph + frame.glyphs.len() as u32;
+                pass.set_pipeline(&pipelines.color_text);
+                pass.set_bind_group(1, &self.color_atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.glyph_buffer.slice(..));
+                pass.draw(0..6, first..(first + frame.color_glyphs.len() as u32));
+            }
+            if let Some(binding) = layer.foreground {
+                let index = off.image + image_count + u32::from(layer.backdrop.is_some());
+                pass.set_pipeline(&pipelines.image);
+                pass.set_bind_group(1, binding, &[]);
+                pass.set_vertex_buffer(0, self.image_buffer.slice(..));
+                pass.draw(0..6, index..index + 1);
+            }
+        }
+        self.queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+}
+
+pub(super) struct BatchLayer<'a> {
+    pub(super) frame: &'a FrameData,
+    pub(super) clear: Rgba,
+    pub(super) backdrop: Option<&'a wgpu::BindGroup>,
+    pub(super) foreground: Option<&'a wgpu::BindGroup>,
+    pub(super) load: bool,
 }
 
 pub(super) fn rasterize_mark(size: u32) -> Result<Vec<u8>, RenderError> {

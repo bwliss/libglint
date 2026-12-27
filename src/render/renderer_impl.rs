@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Inherent renderer methods.
 
+use super::gpu::BatchLayer;
 use super::*;
 
 fn blur_clip_cutout(
@@ -1117,6 +1118,144 @@ impl Renderer {
         };
         let alpha = clear[3];
         clear[..3].iter_mut().for_each(|channel| *channel *= alpha);
+        let upper_has_blur = scenes[1..].iter().any(|s| s.foreground_blur.is_some());
+        if !upper_has_blur {
+            // submit all non-blurred overlay layers in one command buffer when upper layers don't reuse target.blur
+            let gen_after_base = self.gpu.atlas_generation;
+            let mut frames = Vec::with_capacity(scenes.len());
+            frames.push(frame);
+            for scene in &scenes[1..] {
+                frames.push(self.gpu.prepare_frame(
+                    self.fonts.as_mut(),
+                    *scene,
+                    &self.geometry,
+                    scale,
+                    dimensions,
+                    linear,
+                )?);
+            }
+            if self.gpu.atlas_generation != gen_after_base {
+                // an upper layer reset an atlas; re-prepare once so every layer references live UVs
+                let gen_retry = self.gpu.atlas_generation;
+                frames.clear();
+                for scene in scenes {
+                    frames.push(self.gpu.prepare_frame(
+                        self.fonts.as_mut(),
+                        *scene,
+                        &self.geometry,
+                        scale,
+                        dimensions,
+                        linear,
+                    )?);
+                }
+                if self.gpu.atlas_generation == gen_retry {
+                    if target.backdrop.is_some() {
+                        let (rect, radius) = backdrop_draw_rect(
+                            target.config.width,
+                            target.config.height,
+                            target.scale,
+                            target.backdrop_rect,
+                        );
+                        frames[0].images.push(ImageInstance {
+                            rect,
+                            uv: [0., 0., 1., 1.],
+                            alpha: 1.,
+                            radius,
+                            monochrome: 0.,
+                            tint: [0., 0., 0., 0.],
+                            cutout_rect: [0.0; 4],
+                            cutout_radius: 0.0,
+                            rotation: 0.0,
+                        });
+                    }
+                    if let Some((_, radius, clip, frost)) = blurred {
+                        push_blur_composite(
+                            &mut frames[0],
+                            target.config.width,
+                            target.config.height,
+                            scale,
+                            radius,
+                            clip,
+                            frost,
+                        );
+                    }
+                } else {
+                    for (idx, scene) in scenes.iter().enumerate() {
+                        let mut f = self.gpu.prepare_frame(
+                            self.fonts.as_mut(),
+                            *scene,
+                            &self.geometry,
+                            scale,
+                            dimensions,
+                            linear,
+                        )?;
+                        if idx == 0 {
+                            if target.backdrop.is_some() {
+                                let (rect, radius) = backdrop_draw_rect(
+                                    target.config.width,
+                                    target.config.height,
+                                    target.scale,
+                                    target.backdrop_rect,
+                                );
+                                f.images.push(ImageInstance {
+                                    rect,
+                                    uv: [0., 0., 1., 1.],
+                                    alpha: 1.,
+                                    radius,
+                                    monochrome: 0.,
+                                    tint: [0., 0., 0., 0.],
+                                    cutout_rect: [0.0; 4],
+                                    cutout_radius: 0.0,
+                                    rotation: 0.0,
+                                });
+                            }
+                            if let Some((_, radius, clip, frost)) = blurred {
+                                push_blur_composite(
+                                    &mut f,
+                                    target.config.width,
+                                    target.config.height,
+                                    scale,
+                                    radius,
+                                    clip,
+                                    frost,
+                                );
+                            }
+                        }
+                        self.gpu.render_frame(
+                            &f,
+                            &view,
+                            if idx == 0 { clear } else { [0.0; 4] },
+                            target.config.format,
+                            None,
+                            if idx == 0 { target.backdrop.as_ref() } else { None },
+                            if idx == 0 { blurred.map(|(binding, _, _, _)| binding) } else { None },
+                            idx > 0,
+                        )?;
+                    }
+                    frame_texture.present();
+                    return Ok(RenderOutcome::Presented);
+                }
+            }
+            let base_fg = blurred.map(|(binding, _, _, _)| binding);
+            let mut batch = Vec::with_capacity(frames.len());
+            for (idx, f) in frames.iter().enumerate() {
+                batch.push(BatchLayer {
+                    frame: f,
+                    clear: if idx == 0 { clear } else { [0.0; 4] },
+                    backdrop: if idx == 0 {
+                        target.backdrop.as_ref()
+                    } else {
+                        None
+                    },
+                    foreground: if idx == 0 { base_fg } else { None },
+                    load: idx > 0,
+                });
+            }
+            self.gpu
+                .render_frames_batched(&batch, &view, target.config.format)?;
+            frame_texture.present();
+            return Ok(RenderOutcome::Presented);
+        }
         self.gpu.render_frame(
             &frame,
             &view,

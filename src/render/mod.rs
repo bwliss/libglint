@@ -1293,10 +1293,26 @@ fn load_core_fallback_fonts(
             load_font_file_once(db, loaded, file);
         }
     }
-    for pattern in ["Noto Sans", "DejaVu Sans", "Noto Sans Mono", "DejaVu Sans Mono", "Noto Sans Symbols", "Noto Sans Symbols2"] {
-        if let Some(path) = query_fc_match_file(pattern) {
-            load_font_file_once(db, loaded, &path);
-        }
+    const PATTERNS: [&str; 6] = [
+        "Noto Sans",
+        "DejaVu Sans",
+        "Noto Sans Mono",
+        "DejaVu Sans Mono",
+        "Noto Sans Symbols",
+        "Noto Sans Symbols2",
+    ];
+    let paths: Vec<PathBuf> = std::thread::scope(|scope| {
+        let handles: Vec<_> = PATTERNS
+            .into_iter()
+            .map(|pattern| scope.spawn(move || query_fc_match_file(pattern)))
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|handle| handle.join().ok().flatten())
+            .collect()
+    });
+    for path in &paths {
+        load_font_file_once(db, loaded, path);
     }
 }
 
