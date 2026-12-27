@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-pub const DEFAULT_PREFERRED_THEMES: [&str; 4] = ["MacTahoe-dark", "MacTahoe", "hicolor", "Adwaita"];
+pub const DEFAULT_PREFERRED_THEMES: [&str; 4] = ["Bwliss-MacTahoe-dark", "Bwliss-MacTahoe", "hicolor", "Adwaita"];
 
 pub const MIN_ICON_SIZE: u32 = 8;
 
