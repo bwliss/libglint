@@ -618,6 +618,13 @@ impl Renderer {
         }
     }
 
+    pub fn set_image_supersample(&mut self, enabled: bool) {
+        if self.gpu.image_supersample != enabled {
+            self.gpu.image_supersample = enabled;
+            self.gpu.reset_image_atlas();
+        }
+    }
+
     fn find_installed_family(&mut self, lookup: &str) -> Option<String> {
         if lookup.is_empty() || lookup.eq_ignore_ascii_case("Default") {
             return None;
@@ -712,7 +719,9 @@ impl Renderer {
         let adapter = pick_adapter(&self.instance, Some(surface))?;
         let info = adapter.get_info();
         log_adapter(&info);
+        let image_supersample = self.gpu.image_supersample;
         self.gpu = Gpu::new(adapter, info)?;
+        self.gpu.image_supersample = image_supersample;
         Ok(true)
     }
 

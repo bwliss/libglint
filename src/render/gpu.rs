@@ -75,6 +75,7 @@ pub(super) struct Gpu {
     color_atlas_alloc: AtlasAlloc,
     color_glyph_cache: HashMap<cosmic_text::CacheKey, AtlasGlyph>,
     pub(super) atlas_generation: u64,
+    pub(super) image_supersample: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -618,6 +619,7 @@ impl Gpu {
             color_atlas_alloc: AtlasAlloc::new(COLOR_ATLAS_SIZE),
             color_glyph_cache: HashMap::new(),
             atlas_generation: 0,
+            image_supersample: true,
         })
     }
 
@@ -1304,7 +1306,7 @@ impl Gpu {
             {
                 continue;
             }
-            let bucket = image_variant_bucket(item.w, item.h, scale, item.crop)
+            let bucket = image_variant_bucket_for(item.w, item.h, scale, item.crop, self.image_supersample)
                 .min(IMAGE_ATLAS_SIZE - 2);
             let atlas_entry = match self.upload_image_to_atlas(&item.asset, bucket) {
                 Some(Some(entry)) => entry,
@@ -1377,7 +1379,7 @@ impl Gpu {
             let bucket = if item.asset.width.max(item.asset.height) <= 768 {
                 0
             } else {
-                image_variant_bucket(item.size[0], item.size[1], scale, item.crop)
+                image_variant_bucket_for(item.size[0], item.size[1], scale, item.crop, self.image_supersample)
                     .min(IMAGE_ATLAS_SIZE - 2)
             };
             let atlas_entry = match self.upload_image_to_atlas(&item.asset, bucket) {
@@ -1445,7 +1447,7 @@ impl Gpu {
         true
     }
 
-    fn reset_image_atlas(&mut self) {
+    pub(super) fn reset_image_atlas(&mut self) {
         self.atlas_generation = self.atlas_generation.wrapping_add(1);
         self.image_atlas_alloc = AtlasAlloc::new(IMAGE_ATLAS_SIZE);
         self.image_cache.clear();
@@ -2503,14 +2505,26 @@ pub(super) fn rasterize_mark(size: u32) -> Result<Vec<u8>, RenderError> {
     rasterize_svg(MARK_SVG, size, size, "bwliss-mark.svg")
 }
 
-pub(super) fn image_variant_bucket(w: f32, h: f32, scale: f32, crop: Option<[f32; 4]>) -> u32 {
+pub(super) fn image_variant_bucket_for(
+    w: f32,
+    h: f32,
+    scale: f32,
+    crop: Option<[f32; 4]>,
+    supersample: bool,
+) -> u32 {
     let crop = crop.unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let crop_w = (crop[2] - crop[0]).abs().clamp(0.01, 1.0);
     let crop_h = (crop[3] - crop[1]).abs().clamp(0.01, 1.0);
-    let desired = ((w / crop_w).max(h / crop_h) * scale * 2.0)
+    let factor = if supersample { 2.0 } else { 1.0 };
+    let desired = ((w / crop_w).max(h / crop_h) * scale * factor)
         .ceil()
         .clamp(1.0, IMAGE_ATLAS_SIZE as f32) as u32;
     desired.next_power_of_two().min(IMAGE_ATLAS_SIZE)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn image_variant_bucket(w: f32, h: f32, scale: f32, crop: Option<[f32; 4]>) -> u32 {
+    image_variant_bucket_for(w, h, scale, crop, true)
 }
 
 #[derive(Clone, Debug)]

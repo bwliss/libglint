@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn image_variants_keep_detail_and_account_for_crop_and_scale() {
-    use super::gpu::image_variant_bucket;
+    use super::gpu::{image_variant_bucket, image_variant_bucket_for};
     assert_eq!(image_variant_bucket(20.0, 20.0, 1.0, None), 64);
     assert_eq!(image_variant_bucket(20.0, 20.0, 2.0, None), 128);
     assert_eq!(
@@ -13,6 +13,9 @@ fn image_variants_keep_detail_and_account_for_crop_and_scale() {
         128
     );
     assert_eq!(image_variant_bucket(21.0, 20.0, 1.0, None), 64);
+    assert_eq!(image_variant_bucket_for(20.0, 20.0, 1.0, None, false), 32);
+    assert_eq!(image_variant_bucket_for(48.0, 48.0, 1.0, None, false), 64);
+    assert_eq!(image_variant_bucket_for(48.0, 48.0, 1.0, None, true), 128);
 }
 
 #[test]
