@@ -1668,7 +1668,7 @@ pub fn paint_file_grid(
                 * (1.0 - 0.10 * item.press)
                 * (1.0 + 0.12 * item.hover.clamp(0.0, 1.0)),
         );
-        let glyph_cy = cell.y + dp(12.0) + icon_px * 0.5;
+        let glyph_cy = cell.y + dp(20.0) + icon_px * 0.5;
         let tint = if item.sel_t > 0.4 {
             style.on_accent_container()
         } else {
