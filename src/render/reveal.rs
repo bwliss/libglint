@@ -1803,7 +1803,10 @@ impl Renderer {
             &wall_far_h_bg,
             &wall_far_view,
         );
-        self.gpu.queue.submit(Some(init_enc.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.gpu.queue.submit(Some(init_enc.finish()));
+        }
         drop((wall_mid_h, wall_far_h, wall_src_tex));
 
         let wall_bg = self
@@ -2571,7 +2574,10 @@ impl Renderer {
         };
         let view = frame_texture.texture.create_view(&Default::default());
         let encoder = self.encode_desktop_reveal(&view, reveal, frame);
-        self.gpu.queue.submit(Some(encoder.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.gpu.queue.submit(Some(encoder.finish()));
+        }
         frame_texture.present();
         Ok(RenderOutcome::Presented)
     }
@@ -2631,7 +2637,10 @@ mod tests {
                 depth_or_array_layers: 1,
             },
         );
-        renderer.gpu.queue.submit(Some(encoder.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            renderer.gpu.queue.submit(Some(encoder.finish()));
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);

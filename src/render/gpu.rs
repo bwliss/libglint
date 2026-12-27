@@ -2046,7 +2046,10 @@ impl Gpu {
                 pass.draw(0..6, v_idx..v_idx + 1);
             }
         }
-        self.queue.submit(Some(encoder.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.queue.submit(Some(encoder.finish()));
+        }
         Ok(())
     }
 
@@ -2245,7 +2248,10 @@ impl Gpu {
                 pass.draw(0..6, index..index + 1);
             }
         }
-        self.queue.submit(Some(encoder.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.queue.submit(Some(encoder.finish()));
+        }
         Ok(())
     }
 
@@ -2521,7 +2527,10 @@ impl Gpu {
                 pass.draw(0..6, index..index + 1);
             }
         }
-        self.queue.submit(Some(encoder.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.queue.submit(Some(encoder.finish()));
+        }
         Ok(())
     }
 }
@@ -2684,7 +2693,10 @@ fn clear_textures_gpu(
             occlusion_query_set: None,
         });
     }
-    queue.submit(Some(encoder.finish()));
+    {
+        let _vk_lock = crate::shared_vk::acquire_lock();
+        queue.submit(Some(encoder.finish()));
+    }
 }
 
 fn clear_texture_gpu(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {

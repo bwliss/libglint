@@ -2516,6 +2516,7 @@ impl<'frame> VulkanFrame<'frame> {
                 let _latency = crate::utils::latency::Span::new(
                     crate::utils::latency::Operation::VulkanQueueSubmit,
                 );
+                let _dev_lock = self.ctx.device_lock.lock();
                 device.queue_submit(self.ctx.graphics_queue, &[submit], fence)?;
             }
             self.fence = Some(fence);

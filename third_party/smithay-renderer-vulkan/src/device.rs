@@ -258,6 +258,89 @@ fn make_room_for_buffer(
     evicted
 }
 
+/// Recursive pthread mutex used to serialize host access to a shared `VkDevice`
+/// between `smithay-renderer-vulkan` and an embedded `wgpu` renderer (NVIDIA's
+/// proprietary driver corrupts internal heap pools under concurrent submit/WSI).
+pub struct SharedDeviceLock {
+    raw: Box<std::cell::UnsafeCell<libc::pthread_mutex_t>>,
+}
+
+unsafe impl Send for SharedDeviceLock {}
+unsafe impl Sync for SharedDeviceLock {}
+
+impl SharedDeviceLock {
+    pub fn new() -> Self {
+        let mut attr = std::mem::MaybeUninit::<libc::pthread_mutexattr_t>::uninit();
+        let mut mutex = std::mem::MaybeUninit::<libc::pthread_mutex_t>::uninit();
+        unsafe {
+            libc::pthread_mutexattr_init(attr.as_mut_ptr());
+            libc::pthread_mutexattr_settype(attr.as_mut_ptr(), libc::PTHREAD_MUTEX_RECURSIVE);
+            libc::pthread_mutex_init(mutex.as_mut_ptr(), attr.as_ptr());
+            libc::pthread_mutexattr_destroy(attr.as_mut_ptr());
+            Self {
+                raw: Box::new(std::cell::UnsafeCell::new(mutex.assume_init())),
+            }
+        }
+    }
+
+    pub fn lock(&self) -> SharedDeviceGuard<'_> {
+        unsafe {
+            libc::pthread_mutex_lock(self.raw.get());
+        }
+        SharedDeviceGuard { lock: self }
+    }
+
+    pub fn raw_callbacks(
+        &self,
+    ) -> (
+        *mut core::ffi::c_void,
+        extern "C" fn(*mut core::ffi::c_void),
+        extern "C" fn(*mut core::ffi::c_void),
+    ) {
+        extern "C" fn lock_cb(ptr: *mut core::ffi::c_void) {
+            if !ptr.is_null() {
+                unsafe {
+                    libc::pthread_mutex_lock(ptr as *mut libc::pthread_mutex_t);
+                }
+            }
+        }
+        extern "C" fn unlock_cb(ptr: *mut core::ffi::c_void) {
+            if !ptr.is_null() {
+                unsafe {
+                    libc::pthread_mutex_unlock(ptr as *mut libc::pthread_mutex_t);
+                }
+            }
+        }
+        (self.raw.get() as *mut core::ffi::c_void, lock_cb, unlock_cb)
+    }
+}
+
+impl Default for SharedDeviceLock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for SharedDeviceLock {
+    fn drop(&mut self) {
+        unsafe {
+            libc::pthread_mutex_destroy(self.raw.get());
+        }
+    }
+}
+
+pub struct SharedDeviceGuard<'a> {
+    lock: &'a SharedDeviceLock,
+}
+
+impl Drop for SharedDeviceGuard<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            libc::pthread_mutex_unlock(self.lock.raw.get());
+        }
+    }
+}
+
 pub struct VulkanContext {
     pub entry: Entry,
     pub instance: Instance,
@@ -280,6 +363,7 @@ pub struct VulkanContext {
 
     pub supports_swapchain_maintenance: bool,
     pub supports_ycbcr_conversion: bool,
+    pub device_lock: SharedDeviceLock,
     pub(super) command_lock: std::sync::Mutex<()>,
     pub(super) idle_commands: std::sync::Mutex<Vec<(vk::CommandBuffer, vk::Fence)>>,
     pub(super) staging_buffers: std::sync::Mutex<Vec<StagingBuffer>>,
@@ -806,6 +890,7 @@ impl VulkanContext {
             supports_drm_modifiers,
             supports_swapchain_maintenance,
             supports_ycbcr_conversion,
+            device_lock: SharedDeviceLock::new(),
             command_lock: std::sync::Mutex::new(()),
             idle_commands: std::sync::Mutex::new(Vec::new()),
             staging_buffers: std::sync::Mutex::new(Vec::new()),

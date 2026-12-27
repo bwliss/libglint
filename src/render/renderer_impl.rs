@@ -237,6 +237,9 @@ impl Renderer {
                 .filter_map(|&p| Self::known_device_ext(unsafe { std::ffi::CStr::from_ptr(p) }))
                 .collect()
         };
+        let (lock_ctx, lock_fn, unlock_fn) = (desc.lock_ctx, desc.lock_fn, desc.unlock_fn);
+        crate::shared_vk::set_shared_lock(lock_ctx, lock_fn, unlock_fn);
+        let _vk_lock = crate::shared_vk::acquire_lock();
         let (fonts, instance, gpu) = std::thread::scope(|scope| {
             let fonts_handle = scope.spawn(Fonts::new);
             let entry = unsafe { ash::Entry::load() }
@@ -687,7 +690,10 @@ impl Renderer {
                 depth_or_array_layers: 1,
             },
         );
-        self.gpu.queue.submit(Some(encoder.finish()));
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.gpu.queue.submit(Some(encoder.finish()));
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         target
             .readback
