@@ -53,6 +53,10 @@ impl Thumbnails {
         true
     }
 
+    pub fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn request(&mut self, path: &Path) -> Option<Arc<IconAsset>> {
         self.request_inner(path, false)
     }
@@ -63,27 +67,33 @@ impl Thumbnails {
 
     fn request_inner(&mut self, path: &Path, small: bool) -> Option<Arc<IconAsset>> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        if !matches!(
-            ext.as_str(),
-            "png"
-                | "jpg"
-                | "jpeg"
-                | "webp"
-                | "gif"
-                | "svg"
-                | "bmp"
-                | "tiff"
-                | "tif"
-                | "qoi"
-                | "ico"
-                | "pnm"
-                | "ppm"
-                | "tga"
-        ) {
+        let is_video = is_video_ext(&ext);
+        if !is_video
+            && !matches!(
+                ext.as_str(),
+                "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "gif"
+                    | "svg"
+                    | "bmp"
+                    | "tiff"
+                    | "tif"
+                    | "qoi"
+                    | "ico"
+                    | "pnm"
+                    | "ppm"
+                    | "tga"
+            )
+        {
             return None;
         }
         let meta = path.metadata().ok()?;
-        if !meta.is_file() || meta.len() > MAX_BACKDROP_INPUT_BYTES as u64 {
+        if !meta.is_file() || meta.len() == 0 {
+            return None;
+        }
+        if !is_video && meta.len() > MAX_BACKDROP_INPUT_BYTES as u64 {
             return None;
         }
         let source = Source {
@@ -111,16 +121,115 @@ impl Thumbnails {
     }
 }
 
+const MAX_VIDEO_THUMB_BYTES: usize = 4 * 1024 * 1024;
+
+fn is_video_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "mp4"
+            | "mkv"
+            | "webm"
+            | "mov"
+            | "avi"
+            | "m4v"
+            | "flv"
+            | "wmv"
+            | "ogv"
+            | "ts"
+            | "mts"
+            | "m2ts"
+            | "3gp"
+            | "mpg"
+            | "mpeg"
+    )
+}
+
+fn run_thumb_cmd(program: &str, args: &[&std::ffi::OsStr]) -> Option<Vec<u8>> {
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let mut bytes = Vec::new();
+    let read_ok = stdout
+        .take((MAX_VIDEO_THUMB_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .is_ok()
+        && bytes.len() <= MAX_VIDEO_THUMB_BYTES;
+    if !read_ok {
+        let _ = child.kill();
+    }
+    let status = child.wait().ok()?;
+    (read_ok && status.success() && !bytes.is_empty()).then_some(bytes)
+}
+
+fn read_video_thumbnail_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::ffi::OsStr;
+
+    let size_arg = EDGE.to_string();
+    let scale_arg = format!("scale={EDGE}:{EDGE}:force_original_aspect_ratio=decrease");
+    run_thumb_cmd(
+        "ffmpegthumbnailer",
+        &[
+            OsStr::new("-P"),
+            OsStr::new("file"),
+            OsStr::new("-i"),
+            path.as_os_str(),
+            OsStr::new("-o"),
+            OsStr::new("-"),
+            OsStr::new("-c"),
+            OsStr::new("png"),
+            OsStr::new("-s"),
+            OsStr::new(&size_arg),
+            OsStr::new("-t"),
+            OsStr::new("10%"),
+        ],
+    )
+    .or_else(|| {
+        run_thumb_cmd(
+            "ffmpeg",
+            &[
+                OsStr::new("-v"),
+                OsStr::new("error"),
+                OsStr::new("-nostdin"),
+                OsStr::new("-y"),
+                OsStr::new("-i"),
+                path.as_os_str(),
+                OsStr::new("-frames:v"),
+                OsStr::new("1"),
+                OsStr::new("-vf"),
+                OsStr::new(&scale_arg),
+                OsStr::new("-f"),
+                OsStr::new("image2pipe"),
+                OsStr::new("-vcodec"),
+                OsStr::new("png"),
+                OsStr::new("pipe:1"),
+            ],
+        )
+    })
+}
+
 fn generate(path: &Path) -> Option<CachedPreview> {
-    let bytes = read_bounded_file(path, MAX_BACKDROP_INPUT_BYTES)?;
-    let is_svg = path
+    let ext = path
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-    let grid = if is_svg {
-        Arc::new(crate::icons::decode_svg_asset(&bytes, EDGE)?)
-    } else {
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let grid = if is_video_ext(&ext) {
+        let bytes = read_video_thumbnail_bytes(path)?;
         Arc::new(decode_backdrop_asset(&bytes, EDGE).ok()?)
+    } else {
+        let bytes = read_bounded_file(path, MAX_BACKDROP_INPUT_BYTES)?;
+        if ext == "svg" {
+            Arc::new(crate::icons::decode_svg_asset(&bytes, EDGE)?)
+        } else {
+            Arc::new(decode_backdrop_asset(&bytes, EDGE).ok()?)
+        }
     };
     let max_dim = grid.width.max(grid.height);
     let list = if max_dim > LIST_EDGE {
