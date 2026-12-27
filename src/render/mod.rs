@@ -1442,6 +1442,17 @@ pub struct RenderedImage {
     pub rgba: Vec<u8>,
 }
 
+pub struct OffscreenTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    blur: Option<BlurLayer>,
+    readback: wgpu::Buffer,
+    padded_bytes_per_row: u32,
+    pub width: u32,
+    pub height: u32,
+    format: wgpu::TextureFormat,
+}
+
 impl RenderedImage {
 
     pub fn to_png(&self) -> Result<Vec<u8>, RenderError> {
