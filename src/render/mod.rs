@@ -1074,21 +1074,44 @@ fn query_fc_list_present(family: &str) -> bool {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
 fn system_emoji_fontconfig() -> EmojiFontConfig {
-    static FC_AVAILABLE: OnceLock<bool> = OnceLock::new();
-    let available = *FC_AVAILABLE.get_or_init(|| {
-        std::process::Command::new("fc-match")
-            .arg("--version")
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    });
-    if !available {
-        return EmojiFontConfig::default();
-    }
-    resolve_emoji_fontconfig_with(query_fc_match, query_fc_list_present)
+    let (emoji_match, probes): (Option<FontconfigMatch>, Vec<(bool, Option<FontconfigMatch>)>) =
+        std::thread::scope(|scope| {
+            let emoji_handle = scope.spawn(|| query_fc_match("emoji"));
+            let handles: Vec<_> = KNOWN_EMOJI_FAMILIES
+                .iter()
+                .map(|&candidate| {
+                    scope.spawn(move || {
+                        (query_fc_list_present(candidate), query_fc_match(candidate))
+                    })
+                })
+                .collect();
+            let emoji_match = emoji_handle.join().ok().flatten();
+            let probes = handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or((true, None)))
+                .collect();
+            (emoji_match, probes)
+        });
+    let mut probe_idx = 0usize;
+    let mut match_idx = 0usize;
+    resolve_emoji_fontconfig_with(
+        |pattern| {
+            if pattern == "emoji" {
+                emoji_match.clone()
+            } else {
+                let out = probes.get(match_idx).and_then(|(_, m)| m.clone());
+                match_idx += 1;
+                out
+            }
+        },
+        |_family| {
+            let present = probes.get(probe_idx).map_or(true, |(p, _)| *p);
+            probe_idx += 1;
+            present
+        },
+    )
 }
 
 #[cfg(not(unix))]

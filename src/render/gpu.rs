@@ -52,10 +52,11 @@ pub(super) struct Gpu {
     glow_buffer: wgpu::Buffer,
     glow_capacity: usize,
 
-    _mark_texture: wgpu::Texture,
-    mark_bind_group: wgpu::BindGroup,
-    _compact_texture: wgpu::Texture,
-    compact_bind_group: wgpu::BindGroup,
+    _mark_texture: Option<wgpu::Texture>,
+    mark_bind_group: Option<wgpu::BindGroup>,
+    _compact_texture: Option<wgpu::Texture>,
+    compact_bind_group: Option<wgpu::BindGroup>,
+    mark_sampler: wgpu::Sampler,
     compact_buffer: wgpu::Buffer,
     compact_capacity: usize,
     atlas_texture: wgpu::Texture,
@@ -351,7 +352,6 @@ impl Gpu {
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        clear_texture_gpu(&device, &queue, &image_atlas_texture);
         let image_atlas_view =
             image_atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let image_atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -385,7 +385,11 @@ impl Gpu {
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        clear_texture_gpu(&device, &queue, &color_atlas_texture);
+        clear_textures_gpu(
+            &device,
+            &queue,
+            &[&atlas_texture, &image_atlas_texture, &color_atlas_texture],
+        );
         let color_atlas_view =
             color_atlas_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let color_atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -412,75 +416,6 @@ impl Gpu {
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
-        });
-        let mark_pixels = rasterize_mark(MARK_TEX_SIZE)?;
-        let mark_chain = mip_chain(&mark_pixels, MARK_TEX_SIZE, MARK_TEX_SIZE);
-        let mark_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("bwliss mark texture"),
-            size: wgpu::Extent3d {
-                width: MARK_TEX_SIZE,
-                height: MARK_TEX_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: mark_chain.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        upload_mip_chain(&queue, &mark_texture, &mark_chain);
-        let mark_view = mark_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mark_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bwliss mark bind group"),
-            layout: &atlas_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&mark_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&mark_sampler),
-                },
-            ],
-        });
-        let compact_pixels = rasterize_svg(
-            COMPACT_SVG,
-            COMPACT_TEX_W,
-            COMPACT_TEX_H,
-            "bwliss-compact.svg",
-        )?;
-        let compact_chain = mip_chain(&compact_pixels, COMPACT_TEX_W, COMPACT_TEX_H);
-        let compact_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("bwliss compact glyph texture"),
-            size: wgpu::Extent3d {
-                width: COMPACT_TEX_W,
-                height: COMPACT_TEX_H,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: compact_chain.len() as u32,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        upload_mip_chain(&queue, &compact_texture, &compact_chain);
-        let compact_view = compact_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let compact_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bwliss compact glyph bind group"),
-            layout: &atlas_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&compact_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&mark_sampler),
-                },
-            ],
         });
         let compact_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bwliss compact glyph instances"),
@@ -540,28 +475,25 @@ impl Gpu {
         });
 
         let mut pipelines = HashMap::new();
-        for format in [
-            wgpu::TextureFormat::Bgra8Unorm,
-            wgpu::TextureFormat::Rgba8Unorm,
-        ] {
-            pipelines.insert(
-                (format, 1),
-                create_pipelines(
-                    &device,
-                    format,
-                    1,
-                    &rect_shader,
-                    &shape_shader,
-                    &image_shader,
-                    &card3d_shader,
-                    &mark_shader,
-                    &text_shader,
-                    &glow_shader,
-                    &rect_layout,
-                    &text_layout,
-                ),
-            );
-        }
+        // compile Bgra8Unorm eagerly; Rgba8Unorm builds on demand via ensure_pipelines
+        let format = wgpu::TextureFormat::Bgra8Unorm;
+        pipelines.insert(
+            (format, 1),
+            create_pipelines(
+                &device,
+                format,
+                1,
+                &rect_shader,
+                &shape_shader,
+                &image_shader,
+                &card3d_shader,
+                &mark_shader,
+                &text_shader,
+                &glow_shader,
+                &rect_layout,
+                &text_layout,
+            ),
+        );
 
         Ok(Self {
             adapter,
@@ -594,10 +526,11 @@ impl Gpu {
             glyph_capacity,
             glow_buffer,
             glow_capacity,
-            _mark_texture: mark_texture,
-            mark_bind_group,
-            _compact_texture: compact_texture,
-            compact_bind_group,
+            _mark_texture: None,
+            mark_bind_group: None,
+            _compact_texture: None,
+            compact_bind_group: None,
+            mark_sampler,
             compact_buffer,
             compact_capacity: 8,
             atlas_texture,
@@ -621,6 +554,93 @@ impl Gpu {
             atlas_generation: 0,
             image_supersample: true,
         })
+    }
+
+    fn ensure_mark_bind_group(&mut self) -> Result<(), RenderError> {
+        if self.mark_bind_group.is_some() {
+            return Ok(());
+        }
+        let pixels = rasterize_mark(MARK_TEX_SIZE)?;
+        let chain = mip_chain(&pixels, MARK_TEX_SIZE, MARK_TEX_SIZE);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bwliss mark texture"),
+            size: wgpu::Extent3d {
+                width: MARK_TEX_SIZE,
+                height: MARK_TEX_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: chain.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        upload_mip_chain(&self.queue, &texture, &chain);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bwliss mark bind group"),
+            layout: &self.atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.mark_sampler),
+                },
+            ],
+        });
+        self._mark_texture = Some(texture);
+        self.mark_bind_group = Some(bind_group);
+        Ok(())
+    }
+
+    fn ensure_compact_bind_group(&mut self) -> Result<(), RenderError> {
+        if self.compact_bind_group.is_some() {
+            return Ok(());
+        }
+        let pixels = rasterize_svg(
+            COMPACT_SVG,
+            COMPACT_TEX_W,
+            COMPACT_TEX_H,
+            "bwliss-compact.svg",
+        )?;
+        let chain = mip_chain(&pixels, COMPACT_TEX_W, COMPACT_TEX_H);
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bwliss compact glyph texture"),
+            size: wgpu::Extent3d {
+                width: COMPACT_TEX_W,
+                height: COMPACT_TEX_H,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: chain.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        upload_mip_chain(&self.queue, &texture, &chain);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bwliss compact glyph bind group"),
+            layout: &self.atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.mark_sampler),
+                },
+            ],
+        });
+        self._compact_texture = Some(texture);
+        self.compact_bind_group = Some(bind_group);
+        Ok(())
     }
 
     fn ensure_pipelines(&mut self, format: wgpu::TextureFormat, samples: u32) {
@@ -2063,11 +2083,13 @@ impl Gpu {
             );
         }
         if !frame.marks.is_empty() {
+            self.ensure_mark_bind_group()?;
             self.ensure_mark_capacity(frame.marks.len());
             self.queue
                 .write_buffer(&self.mark_buffer, 0, bytemuck::cast_slice(&frame.marks));
         }
         if !frame.compact_marks.is_empty() {
+            self.ensure_compact_bind_group()?;
             self.ensure_compact_capacity(frame.compact_marks.len());
             self.queue.write_buffer(
                 &self.compact_buffer,
@@ -2177,13 +2199,13 @@ impl Gpu {
             }
             if !frame.marks.is_empty() {
                 pass.set_pipeline(&pipelines.mark);
-                pass.set_bind_group(1, &self.mark_bind_group, &[]);
+                pass.set_bind_group(1, self.mark_bind_group.as_ref().unwrap(), &[]);
                 pass.set_vertex_buffer(0, self.mark_buffer.slice(..));
                 pass.draw(0..6, 0..frame.marks.len() as u32);
             }
             if !frame.compact_marks.is_empty() {
                 pass.set_pipeline(&pipelines.mark);
-                pass.set_bind_group(1, &self.compact_bind_group, &[]);
+                pass.set_bind_group(1, self.compact_bind_group.as_ref().unwrap(), &[]);
                 pass.set_vertex_buffer(0, self.compact_buffer.slice(..));
                 pass.draw(0..6, 0..frame.compact_marks.len() as u32);
             }
@@ -2261,9 +2283,11 @@ impl Gpu {
             self.ensure_card3d_capacity(total_card3ds);
         }
         if total_marks > 0 {
+            self.ensure_mark_bind_group()?;
             self.ensure_mark_capacity(total_marks);
         }
         if total_compact > 0 {
+            self.ensure_compact_bind_group()?;
             self.ensure_compact_capacity(total_compact);
         }
         if total_glow > 0 {
@@ -2451,13 +2475,13 @@ impl Gpu {
             }
             if !frame.marks.is_empty() {
                 pass.set_pipeline(&pipelines.mark);
-                pass.set_bind_group(1, &self.mark_bind_group, &[]);
+                pass.set_bind_group(1, self.mark_bind_group.as_ref().unwrap(), &[]);
                 pass.set_vertex_buffer(0, self.mark_buffer.slice(..));
                 pass.draw(0..6, off.mark..(off.mark + frame.marks.len() as u32));
             }
             if !frame.compact_marks.is_empty() {
                 pass.set_pipeline(&pipelines.mark);
-                pass.set_bind_group(1, &self.compact_bind_group, &[]);
+                pass.set_bind_group(1, self.compact_bind_group.as_ref().unwrap(), &[]);
                 pass.set_vertex_buffer(0, self.compact_buffer.slice(..));
                 pass.draw(0..6, off.compact..(off.compact + frame.compact_marks.len() as u32));
             }
@@ -2625,12 +2649,16 @@ pub(super) fn premultiply_rgba(rgba: &mut [u8]) {
     }
 }
 
-fn clear_texture_gpu(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+fn clear_textures_gpu(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    textures: &[&wgpu::Texture],
+) {
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("bwliss atlas clear"),
     });
-    {
+    for texture in textures {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("bwliss atlas clear pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2648,6 +2676,10 @@ fn clear_texture_gpu(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu:
         });
     }
     queue.submit(Some(encoder.finish()));
+}
+
+fn clear_texture_gpu(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+    clear_textures_gpu(device, queue, &[texture]);
 }
 
 fn rasterize_svg(

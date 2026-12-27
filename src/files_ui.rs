@@ -1062,7 +1062,7 @@ fn paint_sort_headers(
             Rect::new(
                 col_x - dp(10.0),
                 header_y + dp(4.0),
-                col_w + dp(20.0) + if active { dp(16.0) } else { 0.0 },
+                col_w + dp(20.0),
                 header_h - dp(8.0),
             )
         } else {

@@ -156,25 +156,32 @@ impl Renderer {
     }
 
     fn with_geometry(geometry: EffectsGeometry, allow_software: bool) -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
-            flags: wgpu::InstanceFlags::empty(),
-            ..Default::default()
-        });
-        let adapter = pick_adapter(&instance, None).or_else(|error| {
-            if !allow_software {
-                return Err(error);
-            }
-            instance
-                .enumerate_adapters(wgpu::Backends::VULKAN)
-                .into_iter()
-                .next()
-                .ok_or(error)
+        let (fonts, instance, gpu) = std::thread::scope(|scope| {
+            // load fontconfig fallbacks concurrently with Vulkan instance and pipeline setup
+            let fonts_handle = scope.spawn(Fonts::new);
+            let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::VULKAN,
+                flags: wgpu::InstanceFlags::empty(),
+                ..Default::default()
+            });
+            let adapter = pick_adapter(&instance, None).or_else(|error| {
+                if !allow_software {
+                    return Err(error);
+                }
+                instance
+                    .enumerate_adapters(wgpu::Backends::VULKAN)
+                    .into_iter()
+                    .next()
+                    .ok_or(error)
+            })?;
+            let info = adapter.get_info();
+            log_adapter(&info);
+            let gpu = Gpu::new(adapter, info)?;
+            let fonts = fonts_handle
+                .join()
+                .map_err(|_| RenderError::new("font initialization thread panicked"))?;
+            Ok::<_, RenderError>((fonts, instance, gpu))
         })?;
-        let info = adapter.get_info();
-        log_adapter(&info);
-        let gpu = Gpu::new(adapter, info)?;
-        let fonts = Fonts::new();
         Ok(Self {
             instance,
             gpu,
