@@ -188,6 +188,7 @@ impl Gpu {
     ) -> Result<Self, RenderError> {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("bwliss"),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|err| RenderError::new(format!("Vulkan device creation failed: {err}")))?;
@@ -936,6 +937,7 @@ impl Gpu {
                     if !fonts.has_icons {
                         continue;
                     }
+                    fonts.ensure_icon_variant_loaded(item.icon_variant);
                 }
                 let family = match item.family {
                     FontFamily::Icons => Family::Name(item.icon_variant.family_name()),

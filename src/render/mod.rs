@@ -1335,6 +1335,7 @@ struct Fonts {
     checked_variable_families: HashSet<String>,
     loaded_font_files: HashSet<PathBuf>,
     loaded_script_buckets: HashSet<u32>,
+    loaded_icon_variants: u8,
 
     type_scale: f32,
 }
@@ -1349,7 +1350,7 @@ impl AsRef<[u8]> for StaticFontBytes {
 
 impl Fonts {
     fn new() -> Self {
-        let mut sources = Vec::with_capacity(4 + IconVariant::ALL.len());
+        let mut sources = Vec::with_capacity(4);
         use crate::typography::{
             BRAND_FAMILY, DOCUMENT_FAMILY, DOCUMENT_FONT, INTERFACE_FONT, MONOSPACE_FONT,
             MONOSPACE_ITALIC_FONT, MONO_FAMILY,
@@ -1357,11 +1358,6 @@ impl Fonts {
 
         for bytes in [DOCUMENT_FONT, INTERFACE_FONT, MONOSPACE_FONT, MONOSPACE_ITALIC_FONT] {
             sources.push(fontdb::Source::Binary(std::sync::Arc::new(StaticFontBytes(bytes))));
-        }
-        for variant in IconVariant::ALL {
-            sources.push(fontdb::Source::Binary(std::sync::Arc::new(StaticFontBytes(
-                variant.font_bytes(),
-            ))));
         }
 
         let emoji_cfg = system_emoji_fontconfig();
@@ -1391,7 +1387,7 @@ impl Fonts {
 
         let mut has_sans = false;
         let mut has_ui = false;
-        let mut has_icons = false;
+        let has_icons = IconVariant::ALL.iter().any(|variant| variant.font_path().is_some());
         for face in system.db().faces() {
             for (name, _) in &face.families {
                 if name.eq_ignore_ascii_case("Allo Variable") {
@@ -1399,12 +1395,6 @@ impl Fonts {
                 }
                 if name.eq_ignore_ascii_case("Figtree") {
                     has_ui = true;
-                }
-                if IconVariant::ALL
-                    .iter()
-                    .any(|variant| name.eq_ignore_ascii_case(variant.family_name()))
-                {
-                    has_icons = true;
                 }
             }
         }
@@ -1428,8 +1418,23 @@ impl Fonts {
             checked_variable_families: HashSet::new(),
             loaded_font_files,
             loaded_script_buckets: HashSet::new(),
+            loaded_icon_variants: 0,
             type_scale: 0.9,
         }
+    }
+
+    fn ensure_icon_variant_loaded(&mut self, variant: IconVariant) -> bool {
+        let bit = 1u8 << (variant as u8);
+        if self.loaded_icon_variants & bit != 0 {
+            return true;
+        }
+        self.loaded_icon_variants |= bit;
+        let Some(path) = variant.font_path() else {
+            return false;
+        };
+        let db = self.system.db_mut();
+        load_font_file_once(db, &mut self.loaded_font_files, &path);
+        true
     }
 }
 

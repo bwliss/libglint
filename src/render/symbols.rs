@@ -107,7 +107,7 @@ pub(super) fn mask(key: SymbolKey) -> Option<Vec<u8>> {
     if key.size == 0 || key.size > 512 {
         return None;
     }
-    let bytes = key.variant.font_bytes();
+    let bytes = key.variant.try_font_bytes()?;
     let font = FontRef::from_index(bytes, 0).ok()?;
     let fill = f32::from_bits(key.fill_bits);
     let grad = f32::from_bits(key.grad_bits);

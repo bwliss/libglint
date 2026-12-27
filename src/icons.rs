@@ -71,11 +71,113 @@ impl IconVariant {
         }
     }
 
+    pub fn font_path(self) -> Option<PathBuf> {
+        let name = self.file_name();
+        let mut candidates = Vec::with_capacity(8);
+        if let Some(dir) = std::env::var_os("BWLISS_FONTS_DIR") {
+            if !dir.is_empty() {
+                candidates.push(PathBuf::from(dir).join(name));
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("share/fonts/bwliss").join(name));
+                candidates.push(dir.join("../share/fonts/bwliss").join(name));
+            }
+        }
+        candidates.push(PathBuf::from("/usr/share/fonts/bwliss").join(name));
+        candidates.push(PathBuf::from("/usr/local/share/fonts/bwliss").join(name));
+        if let Some(data) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+            candidates.push(PathBuf::from(data).join("fonts/bwliss").join(name));
+        } else if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            candidates.push(PathBuf::from(home).join(".local/share/fonts/bwliss").join(name));
+        }
+        candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/fonts").join(name));
+        candidates.into_iter().find(|path| path.is_file())
+    }
+
+    pub fn try_font_bytes(self) -> Option<&'static [u8]> {
+        use std::sync::OnceLock;
+        static OUTLINED: OnceLock<Option<MappedFont>> = OnceLock::new();
+        static ROUNDED: OnceLock<Option<MappedFont>> = OnceLock::new();
+        static SHARP: OnceLock<Option<MappedFont>> = OnceLock::new();
+        let slot = match self {
+            Self::Outlined => &OUTLINED,
+            Self::Rounded => &ROUNDED,
+            Self::Sharp => &SHARP,
+        };
+        slot.get_or_init(|| self.font_path().and_then(|path| MappedFont::open(&path)))
+            .as_ref()
+            .map(MappedFont::as_slice)
+    }
+
     pub fn font_bytes(self) -> &'static [u8] {
-        match self {
-            Self::Outlined => include_bytes!("../assets/fonts/MaterialSymbolsOutlined.ttf"),
-            Self::Rounded => include_bytes!("../assets/fonts/MaterialSymbolsRounded.ttf"),
-            Self::Sharp => include_bytes!("../assets/fonts/MaterialSymbolsSharp.ttf"),
+        self.try_font_bytes().unwrap_or(&[])
+    }
+}
+
+struct MappedFont {
+    #[cfg(unix)]
+    ptr: *const u8,
+    #[cfg(unix)]
+    len: usize,
+    #[cfg(not(unix))]
+    bytes: Box<[u8]>,
+}
+
+#[cfg(unix)]
+unsafe impl Send for MappedFont {}
+#[cfg(unix)]
+unsafe impl Sync for MappedFont {}
+
+impl MappedFont {
+    fn open(path: &Path) -> Option<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            let file = fs::File::open(path).ok()?;
+            let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+            if len == 0 || len > 64 * 1024 * 1024 {
+                return None;
+            }
+            let ptr = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    len,
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE,
+                    file.as_raw_fd(),
+                    0,
+                )
+            };
+            if ptr == libc::MAP_FAILED {
+                return None;
+            }
+            Some(Self {
+                ptr: ptr.cast::<u8>(),
+                len,
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            let bytes = fs::read(path).ok()?;
+            if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+                return None;
+            }
+            Some(Self {
+                bytes: bytes.into_boxed_slice(),
+            })
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        #[cfg(unix)]
+        {
+            unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+        }
+        #[cfg(not(unix))]
+        {
+            &self.bytes
         }
     }
 }

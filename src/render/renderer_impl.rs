@@ -157,6 +157,7 @@ impl Renderer {
     fn with_geometry(geometry: EffectsGeometry, allow_software: bool) -> Result<Self, RenderError> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::VULKAN,
+            flags: wgpu::InstanceFlags::empty(),
             ..Default::default()
         });
         let adapter = pick_adapter(&instance, None).or_else(|error| {
