@@ -49,32 +49,6 @@ fn smoothstep(t: f32) -> f32 {
     c * c * (3.0 - 2.0 * c)
 }
 
-fn bezier(c: [f32; 4], x: f32) -> f32 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if x >= 1.0 {
-        return 1.0;
-    }
-    let mut lo = 0.0_f32;
-    let mut hi = 1.0_f32;
-    let mut s = x;
-    for _ in 0..18 {
-        s = (lo + hi) * 0.5;
-        let r = 1.0 - s;
-        let bx = 3.0 * c[0] * s * r * r + 3.0 * c[2] * s * s * r + s * s * s;
-        if bx < x {
-            lo = s;
-        } else {
-            hi = s;
-        }
-    }
-    let q = 1.0 - s;
-    3.0 * c[1] * s * q * q + 3.0 * c[3] * s * s * q + s * s * s
-}
-
-const EASE_EMPHASIZED_DECEL: [f32; 4] = [0.05, 0.7, 0.1, 1.0];
-
 pub const MAX_PASSWORD_CHARS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -672,10 +646,7 @@ pub fn draw_glyph(scene: &mut Scene, cx: f32, cy: f32, glyph: &str, size: f32, c
     );
 }
 fn bead_back_out(t: f32) -> f32 {
-    let c1 = 1.70158f32;
-    let c3 = c1 + 1.0;
-    let u = t - 1.0;
-    1.0 + c3 * u * u * u + c1 * u * u
+    crate::motion::active_style().back_out_curve(t, 1.70158)
 }
 
 pub fn bead_pick(
@@ -698,7 +669,7 @@ pub fn bead_pick(
     let elapsed = (now_ms.saturating_sub(since_ms) as f32 - m.ms(delay)).max(0.0);
     let u = clamp01(elapsed / m.ms(300.0).max(1.0));
     let from = bead.pick_from as f32 / 1000.0;
-    from + (target - from) * bezier(EASE_EMPHASIZED_DECEL, u)
+    from + (target - from) * crate::motion::active_style().emphasized_decel_curve(u)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -728,9 +699,9 @@ pub fn draw_password_beads_for(
     let shown_u =
         clamp01(now_ms.saturating_sub(field.reveal_since_ms) as f32 / m.ms(250.0).max(1.0));
     let shown = if field.reveal {
-        bezier(EASE_EMPHASIZED_DECEL, shown_u)
+        crate::motion::active_style().emphasized_decel_curve(shown_u)
     } else {
-        1.0 - bezier(EASE_EMPHASIZED_DECEL, shown_u)
+        1.0 - crate::motion::active_style().emphasized_decel_curve(shown_u)
     };
 
     let mut slots: Vec<(f32, f32)> = Vec::with_capacity(field.beads.len());
@@ -746,7 +717,7 @@ pub fn draw_password_beads_for(
                 revealed_slot_width(pitch, gap, (measure)(&ch.to_string(), glyph_size))
             });
             let lane = pitch + (face - pitch) * shown;
-            lane * (1.0 - bezier(EASE_EMPHASIZED_DECEL, shut_u)).max(0.02)
+            lane * (1.0 - crate::motion::active_style().emphasized_decel_curve(shut_u)).max(0.02)
         } else {
             let pop_u = clamp01(age / m.ms(220.0).max(1.0));
             let melt = smoothstep(clamp01(
@@ -1053,8 +1024,7 @@ pub fn draw_auth_field(
     }
 
     let success_t = match (spec.good, spec.good_since_ms) {
-        (true, Some(since)) => bezier(
-            EASE_EMPHASIZED_DECEL,
+        (true, Some(since)) => crate::motion::active_style().emphasized_decel_curve(
             clamp01(spec.now_ms.saturating_sub(since) as f32 / m.ms(420.0).max(1.0)),
         ),
         (true, None) => 1.0,

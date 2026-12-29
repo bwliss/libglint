@@ -3,7 +3,7 @@
 
 use std::f32::consts::PI;
 
-use crate::motion::{MotionRole, MotionScheme, Spring};
+use crate::motion::{MotionRole, Spring};
 use crate::render::{with_alpha, Rgba, Scene};
 
 #[derive(Clone, Debug)]
@@ -74,10 +74,10 @@ impl ExpressiveCheckbox {
         let v = if checked { 1.0 } else { 0.0 };
         Self {
             checked,
-            fill: Spring::spatial(v, MotionScheme::Expressive, MotionRole::DefaultSpatial),
-            check: Spring::spatial(v, MotionScheme::Expressive, MotionRole::FastSpatial),
-            press: Spring::spatial(1.0, MotionScheme::Expressive, MotionRole::FastSpatial),
-            hover: Spring::effects(0.0, MotionScheme::Expressive, MotionRole::DefaultEffects),
+            fill: Spring::styled(v, MotionRole::DefaultSpatial),
+            check: Spring::styled(v, MotionRole::FastSpatial),
+            press: Spring::styled(1.0, MotionRole::FastSpatial),
+            hover: Spring::styled(0.0, MotionRole::DefaultEffects),
             ripple: 1.0,
             ripple_active: false,
             check_delay: 0.0,
@@ -87,9 +87,9 @@ impl ExpressiveCheckbox {
     pub fn snap(&mut self, checked: bool) {
         let v = if checked { 1.0 } else { 0.0 };
         self.checked = checked;
-        self.fill = Spring::spatial(v, MotionScheme::Expressive, MotionRole::DefaultSpatial);
-        self.check = Spring::spatial(v, MotionScheme::Expressive, MotionRole::FastSpatial);
-        self.press = Spring::spatial(1.0, MotionScheme::Expressive, MotionRole::FastSpatial);
+        self.fill = Spring::styled(v, MotionRole::DefaultSpatial);
+        self.check = Spring::styled(v, MotionRole::FastSpatial);
+        self.press = Spring::styled(1.0, MotionRole::FastSpatial);
         self.ripple = 1.0;
         self.ripple_active = false;
         self.check_delay = 0.0;

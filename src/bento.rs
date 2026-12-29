@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::motion::{MotionRole, MotionScheme, Spring};
+use crate::motion::{MotionRole, Spring};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BentoSlot {
@@ -281,20 +281,12 @@ struct BentoCardSpring {
 impl BentoCardSpring {
     fn new(rect: [f32; 4], selected: bool, dragging: bool) -> Self {
         Self {
-            x: Spring::spatial(rect[0], MotionScheme::Expressive, MotionRole::FastSpatial),
-            y: Spring::spatial(rect[1], MotionScheme::Expressive, MotionRole::FastSpatial),
-            w: Spring::spatial(rect[2], MotionScheme::Expressive, MotionRole::FastSpatial),
-            h: Spring::spatial(rect[3], MotionScheme::Expressive, MotionRole::FastSpatial),
-            lift: Spring::effects(
-                if dragging { 1.0 } else { 0.0 },
-                MotionScheme::Expressive,
-                MotionRole::FastEffects,
-            ),
-            select: Spring::effects(
-                if selected { 1.0 } else { 0.0 },
-                MotionScheme::Expressive,
-                MotionRole::FastEffects,
-            ),
+            x: Spring::styled(rect[0], MotionRole::FastSpatial),
+            y: Spring::styled(rect[1], MotionRole::FastSpatial),
+            w: Spring::styled(rect[2], MotionRole::FastSpatial),
+            h: Spring::styled(rect[3], MotionRole::FastSpatial),
+            lift: Spring::styled(if dragging { 1.0 } else { 0.0 }, MotionRole::FastEffects),
+            select: Spring::styled(if selected { 1.0 } else { 0.0 }, MotionRole::FastEffects),
         }
     }
 

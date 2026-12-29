@@ -597,6 +597,119 @@ pub fn icon_tile_button(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconButtonStyle {
+    pub rest_radius: f32,
+    pub hover: f32,
+    pub press: f32,
+    pub radius_t: f32,
+    pub icon_scale: f32,
+    pub jelly_stretch: f32,
+    pub icon_fill: f32,
+    pub active_container: Option<Rgba>,
+    pub layer_tint: Option<Rgba>,
+}
+
+impl IconButtonStyle {
+    #[must_use]
+    pub fn pill(height: f32) -> Self {
+        Self {
+            rest_radius: height.max(0.0) * 0.5,
+            hover: 0.0,
+            press: 0.0,
+            radius_t: 0.0,
+            icon_scale: 1.0,
+            jelly_stretch: 0.0,
+            icon_fill: 0.0,
+            active_container: None,
+            layer_tint: None,
+        }
+    }
+}
+
+pub fn icon_button_animated(
+    scene: &mut Scene,
+    rect: Rect,
+    glyph: &str,
+    glyph_size: f32,
+    color: Rgba,
+    style: &IconButtonStyle,
+) -> (Rect, f32) {
+    let spread = if rect.w > 0.0 {
+        (2.0 * rect.h / rect.w).clamp(0.2, 0.8)
+    } else {
+        0.7
+    };
+    let bw = rect.w * (1.0 - style.jelly_stretch * spread);
+    let bh = rect.h * (1.0 + style.jelly_stretch);
+    let box_rect = Rect {
+        x: rect.cx() - bw * 0.5,
+        y: rect.cy() - bh * 0.5,
+        w: bw.max(1.0),
+        h: bh.max(1.0),
+    };
+    let rest_r = (box_rect.h * 0.5).min(style.rest_radius.max(0.0));
+    let radius = press_corner_radius(rest_r, box_rect.w.min(box_rect.h), style.radius_t);
+    if let Some(fill) = style.active_container {
+        if fill[3] > 0.002 {
+            scene.round_rect(box_rect.x, box_rect.y, box_rect.w, box_rect.h, radius, fill);
+        }
+    }
+    let h = style.hover.clamp(0.0, 1.0);
+    let p = style.press.clamp(0.0, 1.0);
+    let layer_alpha = (STATE_HOVER * h)
+        .max(STATE_PRESSED * p)
+        .clamp(0.0, STATE_PRESSED);
+    if layer_alpha > 0.002 {
+        let tint = style.layer_tint.unwrap_or(color);
+        scene.round_rect(
+            box_rect.x,
+            box_rect.y,
+            box_rect.w,
+            box_rect.h,
+            radius,
+            [tint[0], tint[1], tint[2], tint[3] * layer_alpha],
+        );
+    }
+    let scaled_glyph = (glyph_size * style.icon_scale.max(0.5)).max(1.0);
+    scene.text_anchored(
+        box_rect.cx(),
+        icon_vcenter(box_rect.cy(), scaled_glyph),
+        glyph,
+        scaled_glyph,
+        400,
+        color,
+        FontFamily::Icons,
+        TextAnchor::Center,
+    );
+    scene.icon_fill(style.icon_fill);
+    (box_rect, radius)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn icon_button_tinted(
+    scene: &mut Scene,
+    rect: Rect,
+    glyph: &str,
+    glyph_size: f32,
+    color: Rgba,
+    layer_tint: Rgba,
+    hovered: bool,
+    pressed: bool,
+    icon_fill: f32,
+) {
+    let style = IconButtonStyle {
+        rest_radius: rect.w.min(rect.h) * 0.5,
+        hover: if hovered { 1.0 } else { 0.0 },
+        press: if pressed { 1.0 } else { 0.0 },
+        radius_t: if pressed { 1.0 } else { 0.0 },
+        icon_fill,
+        layer_tint: Some(layer_tint),
+        ..IconButtonStyle::pill(rect.h)
+    };
+    icon_button_animated(scene, rect, glyph, glyph_size, color, &style);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SwitchStyle {
 
     pub alpha: f32,
@@ -1185,8 +1298,9 @@ impl TooltipTracker {
     }
 
     fn enter_motion(t: f32, shift_px: f32, animating: bool) -> TooltipMotion {
-        let alpha = crate::motion::out_cubic(t);
-        let decel = crate::motion::cubic_bezier_ease(t, 0.05, 0.7, 0.1, 1.0);
+        let style = crate::motion::active_style();
+        let alpha = style.effects_curve(t);
+        let decel = style.emphasized_decel_curve(t);
         TooltipMotion {
             alpha,
             scale: 0.75 + 0.25 * decel,
@@ -1375,16 +1489,8 @@ impl ScrollbarMotion {
 
     pub fn new() -> Self {
         Self {
-            hover: crate::motion::Spring::effects(
-                0.0,
-                crate::motion::MotionScheme::Expressive,
-                crate::motion::MotionRole::FastEffects,
-            ),
-            press: crate::motion::Spring::effects(
-                0.0,
-                crate::motion::MotionScheme::Expressive,
-                crate::motion::MotionRole::FastEffects,
-            ),
+            hover: crate::motion::Spring::styled(0.0, crate::motion::MotionRole::FastEffects),
+            press: crate::motion::Spring::styled(0.0, crate::motion::MotionRole::FastEffects),
         }
     }
 
@@ -1515,11 +1621,11 @@ pub fn cubic_bezier_ease(t: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
 }
 
 pub fn emphasized_decel(t: f32) -> f32 {
-    cubic_bezier_ease(t, 0.05, 0.7, 0.1, 1.0)
+    crate::motion::active_style().emphasized_decel_curve(t)
 }
 
 pub fn standard_ease(t: f32) -> f32 {
-    cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0)
+    crate::motion::active_style().standard_curve(t)
 }
 
 pub const MENU_ENTER_SECS: f32 = 0.28;
@@ -1529,12 +1635,15 @@ pub const MENU_FADE_SECS: f32 = 0.18;
 pub const MENU_ENTER_SCALE: f32 = 0.96;
 
 pub fn menu_enter_transform(elapsed_secs: f32, reduced_motion: bool) -> (f32, f32) {
-    if reduced_motion || !elapsed_secs.is_finite() || elapsed_secs >= MENU_ENTER_SECS {
+    let style = crate::motion::active_style();
+    let enter_secs = style.scaled_secs(MENU_ENTER_SECS).max(0.001);
+    let fade_secs = style.scaled_secs(MENU_FADE_SECS).max(0.001);
+    if reduced_motion || !elapsed_secs.is_finite() || elapsed_secs >= enter_secs {
         return (1.0, 1.0);
     }
-    let t = (elapsed_secs.max(0.0) / MENU_ENTER_SECS).clamp(0.0, 1.0);
+    let t = (elapsed_secs.max(0.0) / enter_secs).clamp(0.0, 1.0);
     let scale_t = emphasized_decel(t);
-    let alpha_t = (elapsed_secs.max(0.0) / MENU_FADE_SECS).clamp(0.0, 1.0);
+    let alpha_t = (elapsed_secs.max(0.0) / fade_secs).clamp(0.0, 1.0);
     (alpha_t, lerp(MENU_ENTER_SCALE, 1.0, scale_t))
 }
 
