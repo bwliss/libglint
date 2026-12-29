@@ -1104,20 +1104,23 @@ impl Gpu {
                             }
                         };
 
-                        let x_bin = match key.x_bin {
-                            cosmic_text::SubpixelBin::Zero => 0.0,
-                            cosmic_text::SubpixelBin::One => 0.25,
-                            cosmic_text::SubpixelBin::Two => 0.5,
-                            cosmic_text::SubpixelBin::Three => 0.75,
+                        let (base_x, base_y) = if is_scaled || item.pin_subpixel {
+                            (
+                                line_x
+                                    + glyph.x
+                                    + glyph.font_size * glyph.x_offset
+                                    + entry.left as f32,
+                                line_y
+                                    + glyph.y
+                                    - glyph.font_size * glyph.y_offset
+                                    - entry.top as f32,
+                            )
+                        } else {
+                            (
+                                (physical_glyph.x + entry.left) as f32,
+                                (physical_glyph.y - entry.top) as f32,
+                            )
                         };
-                        let y_bin = match key.y_bin {
-                            cosmic_text::SubpixelBin::Zero => 0.0,
-                            cosmic_text::SubpixelBin::One => 0.25,
-                            cosmic_text::SubpixelBin::Two => 0.5,
-                            cosmic_text::SubpixelBin::Three => 0.75,
-                        };
-                        let base_x = (line_x + glyph.x) - x_bin + entry.left as f32;
-                        let base_y = (line_y + glyph.y) - y_bin - entry.top as f32;
                         let (x, y, gw, gh) = if is_scaled {
 
                             let cy = if run.glyphs.len() == 1 && item.family != FontFamily::Icons {
