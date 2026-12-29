@@ -155,6 +155,68 @@ impl Renderer {
         Ok((&layer.raw_binding, 0.01))
     }
 
+    fn prepare_blur_layers<'a>(
+        blur_slot: &'a mut Option<BlurLayer>,
+        gpu: &mut Gpu,
+        mut fonts: Option<&mut Fonts>,
+        geometry: &EffectsGeometry,
+        under: &[&Scene],
+        radius: f32,
+        scale: f32,
+        dimensions: (u32, u32),
+        format: wgpu::TextureFormat,
+        linear: bool,
+    ) -> Result<(&'a wgpu::BindGroup, f32), RenderError> {
+        let phys_radius = (radius * scale).max(0.0);
+        let div = Self::blur_downsample(dimensions, phys_radius);
+        let blur_dims = ((dimensions.0 / div).max(1), (dimensions.1 / div).max(1));
+        let blur_scale = scale / div as f32;
+        let needs_alloc = blur_slot
+            .as_ref()
+            .is_none_or(|l| l.width != blur_dims.0 || l.height != blur_dims.1 || l.format != format);
+        if needs_alloc {
+            *blur_slot = Some(gpu.blur_layer(blur_dims, format));
+        }
+        let layer = blur_slot.as_ref().expect("blur layer initialized");
+        for (idx, content) in under.iter().enumerate() {
+            let frame = gpu.prepare_frame(
+                fonts.as_deref_mut(),
+                content,
+                geometry,
+                blur_scale,
+                blur_dims,
+                linear,
+            )?;
+            let clear = if idx == 0 {
+                blur_clear(content, linear)
+            } else {
+                [0.0; 4]
+            };
+            gpu.render_frame(
+                &frame,
+                &layer.raw_view,
+                clear,
+                format,
+                None,
+                None,
+                None,
+                idx > 0,
+            )?;
+        }
+        let scaled_radius = phys_radius / div as f32;
+        if scaled_radius > 0.05 {
+            let rounds = if scaled_radius > 40.0 {
+                3
+            } else if scaled_radius > 14.0 {
+                2
+            } else {
+                1
+            };
+            gpu.blur_passes_batched(layer, scaled_radius, rounds)?;
+        }
+        Ok((&layer.raw_binding, 0.01))
+    }
+
     #[cfg(feature = "client")]
     pub fn new_with_shared_vulkan(
         desc: &crate::shared_vk::SharedVulkanDesc,
@@ -1504,6 +1566,249 @@ impl Renderer {
         }
         frame_texture.present();
         Ok(RenderOutcome::Presented)
+    }
+
+    /// Render layered scenes, compositing a real opaque blurred copy of `scenes[..layer_idx]`
+    /// inside each rounded clip in `frost_groups` before drawing `scenes[layer_idx]`.
+    pub fn render_layers_with_frost(
+        &mut self,
+        target: &mut SurfaceTarget,
+        scenes: &[&Scene],
+        frost_groups: &[(usize, f32, &[BlurClip])],
+    ) -> Result<RenderOutcome, RenderError> {
+        if scenes.is_empty() {
+            return Ok(RenderOutcome::Presented);
+        }
+        self.poll_text_warmup();
+        let frame_texture = match target.surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
+                target.surface.configure(&self.gpu.device, &target.config);
+                match target.surface.get_current_texture() {
+                    Ok(frame) => frame,
+                    Err(wgpu::SurfaceError::Timeout) => return Ok(RenderOutcome::Deferred),
+                    Err(err) => {
+                        return Err(RenderError::new(format!("surface acquire failed: {err}")))
+                    }
+                }
+            }
+            Err(wgpu::SurfaceError::Timeout) => return Ok(RenderOutcome::Deferred),
+            Err(err) => return Err(RenderError::new(format!("surface acquire failed: {err}"))),
+        };
+        let view = frame_texture
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let scale = target.scale as f32;
+        let linear = target.config.format.is_srgb();
+        let dimensions = (target.config.width, target.config.height);
+        for (idx, scene) in scenes.iter().enumerate() {
+            if let Some((_, radius, clips)) = frost_groups.iter().find(|(i, _, _)| *i == idx) {
+                if idx > 0 && !clips.is_empty() {
+                    let (binding, comp_radius) = Self::prepare_blur_layers(
+                        &mut target.blur,
+                        &mut self.gpu,
+                        self.fonts.as_mut(),
+                        &self.geometry,
+                        &scenes[..idx],
+                        *radius,
+                        scale,
+                        dimensions,
+                        target.config.format,
+                        linear,
+                    )?;
+                    self.gpu.set_viewport(dimensions);
+                    for clip in *clips {
+                        let mut quad = FrameData::default();
+                        push_blur_composite(
+                            &mut quad,
+                            dimensions.0,
+                            dimensions.1,
+                            scale,
+                            comp_radius,
+                            Some(*clip),
+                            0.0,
+                        );
+                        self.gpu.render_frame(
+                            &quad,
+                            &view,
+                            [0.0; 4],
+                            target.config.format,
+                            None,
+                            None,
+                            Some(binding),
+                            true,
+                        )?;
+                    }
+                }
+            }
+            let frame = self.gpu.prepare_frame(
+                self.fonts.as_mut(),
+                scene,
+                &self.geometry,
+                scale,
+                dimensions,
+                linear,
+            )?;
+            let clear = if idx == 0 {
+                let mut c = if linear { to_linear(scene.clear) } else { scene.clear };
+                let a = c[3];
+                c[..3].iter_mut().for_each(|v| *v *= a);
+                c
+            } else {
+                [0.0; 4]
+            };
+            self.gpu.render_frame(
+                &frame,
+                &view,
+                clear,
+                target.config.format,
+                None,
+                None,
+                None,
+                idx > 0,
+            )?;
+        }
+        frame_texture.present();
+        Ok(RenderOutcome::Presented)
+    }
+
+    /// Offscreen PNG/image twin of `render_layers_with_frost`.
+    pub fn render_layers_with_frost_to_image(
+        &mut self,
+        scenes: &[&Scene],
+        frost_groups: &[(usize, f32, &[BlurClip])],
+        width: u32,
+        height: u32,
+    ) -> Result<RenderedImage, RenderError> {
+        let mut target = self.create_offscreen_target(width, height)?;
+        let width = target.width;
+        let height = target.height;
+        let dimensions = (width, height);
+        let format = target.format;
+        let linear = true;
+        let _ = self.ensure_fonts();
+        for (idx, scene) in scenes.iter().enumerate() {
+            if let Some((_, radius, clips)) = frost_groups.iter().find(|(i, _, _)| *i == idx) {
+                if idx > 0 && !clips.is_empty() {
+                    let (binding, comp_radius) = Self::prepare_blur_layers(
+                        &mut target.blur,
+                        &mut self.gpu,
+                        self.fonts.as_mut(),
+                        &self.geometry,
+                        &scenes[..idx],
+                        *radius,
+                        1.0,
+                        dimensions,
+                        format,
+                        linear,
+                    )?;
+                    self.gpu.set_viewport(dimensions);
+                    for clip in *clips {
+                        let mut quad = FrameData::default();
+                        push_blur_composite(
+                            &mut quad,
+                            width,
+                            height,
+                            1.0,
+                            comp_radius,
+                            Some(*clip),
+                            0.0,
+                        );
+                        self.gpu.render_frame(
+                            &quad,
+                            &target.view,
+                            [0.0; 4],
+                            format,
+                            None,
+                            None,
+                            Some(binding),
+                            true,
+                        )?;
+                    }
+                }
+            }
+            let frame = self.gpu.prepare_frame(
+                self.fonts.as_mut(),
+                scene,
+                &self.geometry,
+                1.0,
+                dimensions,
+                linear,
+            )?;
+            let clear = if idx == 0 {
+                let mut c = to_linear(scene.clear);
+                let a = c[3];
+                c[..3].iter_mut().for_each(|v| *v *= a);
+                c
+            } else {
+                [0.0; 4]
+            };
+            self.gpu.render_frame(
+                &frame,
+                &target.view,
+                clear,
+                format,
+                None,
+                None,
+                None,
+                idx > 0,
+            )?;
+        }
+        let unpadded = width * 4;
+        let padded = target.padded_bytes_per_row;
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &target.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &target.readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        {
+            let _vk_lock = crate::shared_vk::acquire_lock();
+            self.gpu.queue.submit(Some(encoder.finish()));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        target
+            .readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
+        self.gpu
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|err| RenderError::new(format!("offscreen GPU poll failed: {err}")))?;
+        rx.recv()
+            .map_err(|err| RenderError::new(format!("offscreen readback channel closed: {err}")))?
+            .map_err(|err| RenderError::new(format!("offscreen readback failed: {err}")))?;
+        let mapped = target.readback.slice(..).get_mapped_range();
+        let mut rgba = Vec::with_capacity((unpadded as usize) * (height as usize));
+        for row in 0..height as usize {
+            let start = row * padded as usize;
+            rgba.extend_from_slice(&mapped[start..start + unpadded as usize]);
+        }
+        drop(mapped);
+        target.readback.unmap();
+        Ok(RenderedImage {
+            width,
+            height,
+            rgba,
+        })
     }
 }
 

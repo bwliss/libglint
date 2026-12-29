@@ -4,6 +4,7 @@
 
 pub mod a11y;
 pub mod auth_field;
+pub mod auth_widgets;
 pub mod backdrop;
 pub mod bento;
 pub mod checkbox;

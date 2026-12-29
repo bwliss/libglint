@@ -886,6 +886,20 @@ pub struct RevealFrame {
     pub dock: RevealLayerFrame,
 
     pub blur: RevealBlurConfig,
+
+    pub wall_transition_uniforms: Option<[u8; 80]>,
+}
+
+struct WallTransitionGpu {
+    pipeline: wgpu::RenderPipeline,
+    uniform_buf: wgpu::Buffer,
+    uniform_bg: wgpu::BindGroup,
+    tex_bg: wgpu::BindGroup,
+    out_view: wgpu::TextureView,
+    wall_bg: wgpu::BindGroup,
+    _out_tex: wgpu::Texture,
+    _from_tex: wgpu::Texture,
+    _mask_tex: wgpu::Texture,
 }
 
 struct GlassLayerGpu {
@@ -940,6 +954,11 @@ pub struct DesktopReveal {
     wall_uniform_buf: wgpu::Buffer,
     wall_uniform_bg: wgpu::BindGroup,
     wall_bg: wgpu::BindGroup,
+    wall_sharp_view: wgpu::TextureView,
+    wall_mid_view: wgpu::TextureView,
+    wall_far_view: wgpu::TextureView,
+    wall_tex_layout: wgpu::BindGroupLayout,
+    wall_transition: Option<WallTransitionGpu>,
     _wall_sharp: wgpu::Texture,
     _wall_mid: wgpu::Texture,
     _wall_far: wgpu::Texture,
@@ -2189,6 +2208,11 @@ impl Renderer {
             wall_uniform_buf,
             wall_uniform_bg,
             wall_bg,
+            wall_sharp_view,
+            wall_mid_view,
+            wall_far_view,
+            wall_tex_layout: tex3_layout,
+            wall_transition: None,
             _wall_sharp: wall_sharp,
             _wall_mid: wall_mid,
             _wall_far: wall_far,
@@ -2324,12 +2348,43 @@ impl Renderer {
         }
         reveal.write_kawase_uniforms(&self.gpu.queue, frame.blur);
 
+        if let (Some(wt), Some(uniforms)) = (
+            reveal.wall_transition.as_ref(),
+            frame.wall_transition_uniforms.as_ref(),
+        ) {
+            self.gpu.queue.write_buffer(&wt.uniform_buf, 0, uniforms);
+        }
+
         let mut encoder = self
             .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("glint reveal frame"),
             });
+
+        let use_wt = reveal.wall_transition.is_some() && frame.wall_transition_uniforms.is_some();
+        if use_wt {
+            let wt = reveal.wall_transition.as_ref().unwrap();
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("glint reveal wall transition"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &wt.out_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&wt.pipeline);
+            pass.set_bind_group(0, &wt.uniform_bg, &[]);
+            pass.set_bind_group(1, &wt.tex_bg, &[]);
+            pass.draw(0..6, 0..1);
+        }
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2349,7 +2404,12 @@ impl Renderer {
             });
             pass.set_pipeline(&reveal.wall_pipeline);
             pass.set_bind_group(0, &reveal.wall_uniform_bg, &[]);
-            pass.set_bind_group(1, &reveal.wall_bg, &[]);
+            let active_wall_bg = if use_wt {
+                &reveal.wall_transition.as_ref().unwrap().wall_bg
+            } else {
+                &reveal.wall_bg
+            };
+            pass.set_bind_group(1, active_wall_bg, &[]);
             pass.draw(0..6, 0..1);
         }
 
@@ -2541,6 +2601,207 @@ impl Renderer {
             }
         }
         encoder
+    }
+
+    pub fn attach_reveal_wall_transition(
+        &self,
+        reveal: &mut DesktopReveal,
+        wgsl_source: &str,
+        mask_rgba: Option<(u32, u32, &[u8])>,
+    ) {
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
+        let uniform_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("glint reveal wt uniform bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let tex_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("glint reveal wt tex bgl"),
+            entries: &[
+                tex_entry(0),
+                tex_entry(1),
+                tex_entry(2),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("glint reveal wt layout"),
+            bind_group_layouts: &[&uniform_bgl, &tex_bgl],
+            push_constant_ranges: &[],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("glint reveal wt shader"),
+            source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("glint reveal wt pipeline"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: reveal.format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let upload_rgba = |w: u32, h: u32, px: &[u8], label: &str| {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                px,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            let view = tex.create_view(&Default::default());
+            (tex, view)
+        };
+        let (from_tex, from_view) = upload_rgba(1, 1, &[0, 0, 0, 255], "glint reveal wt black");
+        let (mask_tex, mask_view) = match mask_rgba {
+            Some((w, h, px)) if w > 0 && h > 0 && px.len() == (w as usize) * (h as usize) * 4 => {
+                upload_rgba(w, h, px, "glint reveal wt mask")
+            }
+            _ => upload_rgba(1, 1, &[255, 255, 255, 255], "glint reveal wt white"),
+        };
+        let (out_tex, out_view) = make_render_tex(
+            device,
+            "glint reveal wt out",
+            reveal.phys_w,
+            reveal.phys_h,
+            reveal.format,
+        );
+        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("glint reveal wt ubuf"),
+            size: 80,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let uniform_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glint reveal wt ubg"),
+            layout: &uniform_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform_buf.as_entire_binding(),
+            }],
+        });
+        let tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glint reveal wt tex bg"),
+            layout: &tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&from_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&reveal.wall_sharp_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&mask_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.gpu.sampler),
+                },
+            ],
+        });
+        let wall_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glint reveal wt wall bg"),
+            layout: &reveal.wall_tex_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&out_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&reveal.wall_mid_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&reveal.wall_far_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.gpu.sampler),
+                },
+            ],
+        });
+        reveal.wall_transition = Some(WallTransitionGpu {
+            pipeline,
+            uniform_buf,
+            uniform_bg,
+            tex_bg,
+            out_view,
+            wall_bg,
+            _out_tex: out_tex,
+            _from_tex: from_tex,
+            _mask_tex: mask_tex,
+        });
     }
 
     pub fn render_desktop_reveal(
@@ -2808,6 +3069,7 @@ mod tests {
                 sheen: 0.0,
             },
             blur,
+            wall_transition_uniforms: None,
         };
         let out = read_reveal_frame(&mut renderer, &reveal, &frame);
         let win_var: i32 = (110..210u32)

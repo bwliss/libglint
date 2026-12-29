@@ -1962,6 +1962,17 @@ impl Gpu {
         }
     }
 
+    pub(super) fn set_viewport(&self, physical: (u32, u32)) {
+        self.queue.write_buffer(
+            &self.viewport_buffer,
+            0,
+            bytemuck::bytes_of(&ViewportUniform {
+                size: [physical.0 as f32, physical.1 as f32],
+                _pad: [0.0; 2],
+            }),
+        );
+    }
+
     pub(super) fn blur_passes_batched(
         &mut self,
         layer: &BlurLayer,
