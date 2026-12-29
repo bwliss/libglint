@@ -2,10 +2,216 @@
 //! Material 3 Expressive motion tokens and spring integration.
 
 use std::env;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::motion::MotionRole::{
     DefaultEffects, DefaultSpatial, FastEffects, FastSpatial, SlowEffects, SlowSpatial,
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AnimationStyle {
+    #[default]
+    Dynamic,
+    Regular,
+    Fluent,
+}
+
+impl AnimationStyle {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dynamic => "dynamic",
+            Self::Regular => "regular",
+            Self::Fluent => "fluent",
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dynamic => "Dynamic",
+            Self::Regular => "Regular",
+            Self::Fluent => "Fluent",
+        }
+    }
+
+    #[must_use]
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "regular" | "crisp" | "simple" | "none" => Self::Regular,
+            "fluent" | "ios" | "apple" | "fluid" => Self::Fluent,
+            _ => Self::Dynamic,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            Self::Dynamic => 0,
+            Self::Regular => 1,
+            Self::Fluent => 2,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Regular,
+            2 => Self::Fluent,
+            _ => Self::Dynamic,
+        }
+    }
+
+    /// Shorter duration in Regular to compensate for removed overshoot/spring settle.
+    #[must_use]
+    pub const fn duration_scale(self) -> f32 {
+        match self {
+            Self::Dynamic => 1.0,
+            Self::Regular => 0.72,
+            Self::Fluent => 0.88,
+        }
+    }
+
+    #[must_use]
+    pub const fn has_overshoot(self) -> bool {
+        matches!(self, Self::Dynamic)
+    }
+
+    #[must_use]
+    pub const fn spatial_spec(self, role: MotionRole) -> SpringSpec {
+        let (damping, stiffness) = match (self, role) {
+            (Self::Dynamic, FastSpatial) => (0.56, 820.0),
+            (Self::Dynamic, DefaultSpatial) => (0.68, 420.0),
+            (Self::Dynamic, SlowSpatial) => (0.74, 220.0),
+            (Self::Regular, FastSpatial) => (1.0, 1650.0),
+            (Self::Regular, DefaultSpatial) => (1.0, 900.0),
+            (Self::Regular, SlowSpatial) => (1.0, 460.0),
+            // iOS SwiftUI spring physics (response ≈ 0.28 / 0.35 / 0.48s, near-critical damping).
+            (Self::Fluent, FastSpatial) => (0.96, 520.0),
+            (Self::Fluent, DefaultSpatial) => (0.98, 320.0),
+            (Self::Fluent, SlowSpatial) => (1.0, 175.0),
+            (Self::Dynamic, FastEffects) => (1.0, 3800.0),
+            (Self::Dynamic, DefaultEffects) => (1.0, 1600.0),
+            (Self::Dynamic, SlowEffects) => (1.0, 800.0),
+            (Self::Regular, FastEffects) => (1.0, 5200.0),
+            (Self::Regular, DefaultEffects) => (1.0, 2600.0),
+            (Self::Regular, SlowEffects) => (1.0, 1400.0),
+            (Self::Fluent, FastEffects) => (1.0, 2800.0),
+            (Self::Fluent, DefaultEffects) => (1.0, 1200.0),
+            (Self::Fluent, SlowEffects) => (1.0, 620.0),
+        };
+        SpringSpec { damping, stiffness }
+    }
+
+    #[must_use]
+    pub fn spatial_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_unclamped(t, 0.38, 1.21, 0.22, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            // Apple iOS sheet/navigation presentation curve.
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn fast_spatial_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_unclamped(t, 0.42, 1.67, 0.21, 0.9),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            // iOS snappy spring-equivalent bezier, zero overshoot.
+            Self::Fluent => cubic_bezier_ease(t, 0.22, 1.0, 0.36, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn morph_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_ease(t, 0.4, 0.0, 0.2, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn effects_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_ease(t, 0.31, 0.94, 0.34, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            // CoreAnimation kCAMediaTimingFunctionDefault.
+            Self::Fluent => cubic_bezier_ease(t, 0.25, 0.1, 0.25, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn decel_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => out_cubic(t),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+}
+
+static ACTIVE_STYLE: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_active_style(style: AnimationStyle) {
+    ACTIVE_STYLE.store(style.to_u8(), Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn active_style() -> AnimationStyle {
+    AnimationStyle::from_u8(ACTIVE_STYLE.load(Ordering::Relaxed))
+}
+
+#[must_use]
+pub fn active_style_spec(role: MotionRole) -> SpringSpec {
+    active_style().spatial_spec(role)
+}
+
+#[must_use]
+pub fn read_prefs_animation_style() -> AnimationStyle {
+    let Some(home) = env::var_os("HOME") else {
+        return AnimationStyle::Dynamic;
+    };
+    let path = std::path::PathBuf::from(home).join(".config/quickshell/lucidprefs/prefs.json");
+    let Ok(bytes) = std::fs::read(path) else {
+        return AnimationStyle::Dynamic;
+    };
+    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return AnimationStyle::Dynamic;
+    };
+    val.get("animationStyle")
+        .and_then(|v| v.as_str())
+        .map(AnimationStyle::from_str_lossy)
+        .unwrap_or(AnimationStyle::Dynamic)
+}
+
+pub fn cubic_bezier_unclamped(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    if !x.is_finite() || x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let cx = |t: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t
+    };
+    let cy = |t: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t
+    };
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..32 {
+        let mid = (lo + hi) * 0.5;
+        if cx(mid) < x {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    cy((lo + hi) * 0.5)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringSpec {
@@ -209,6 +415,10 @@ impl Spring {
 
     pub fn spec(&self) -> SpringSpec {
         self.spec
+    }
+
+    pub fn set_spec(&mut self, spec: SpringSpec) {
+        self.spec = spec;
     }
 
     pub fn snap(&mut self) {
