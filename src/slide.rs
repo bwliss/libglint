@@ -3,7 +3,7 @@
 
 use std::ops::RangeInclusive;
 
-use crate::motion::cubic_bezier_ease;
+use crate::motion::active_style;
 use crate::render::{Rect, Scene};
 
 pub const SLIDE_DURATION_SECS: f32 = 0.32;
@@ -19,7 +19,7 @@ pub enum SlideAxis {
 
 #[must_use]
 pub fn slide_ease(t: f32) -> f32 {
-    cubic_bezier_ease(t, 0.05, 0.7, 0.1, 1.0)
+    active_style().emphasized_decel_curve(t)
 }
 
 #[derive(Clone, Copy, Debug)]

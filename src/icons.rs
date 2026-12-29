@@ -1862,7 +1862,7 @@ fn default_search_paths() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute());
 
-    if let Some(data_home) = data_home {
+    if let Some(data_home) = &data_home {
         push_unique(data_home.join("icons"));
     }
     if let Some(home) = &home {
@@ -1882,6 +1882,13 @@ fn default_search_paths() -> Vec<PathBuf> {
             push_unique(path.join("icons"));
         }
     }
+    if let Some(data_home) = data_home {
+        push_unique(data_home.join("flatpak/exports/share/icons"));
+    }
+    if let Some(home) = &home {
+        push_unique(home.join(".local/share/flatpak/exports/share/icons"));
+    }
+    push_unique(PathBuf::from("/var/lib/flatpak/exports/share/icons"));
     push_unique(PathBuf::from("/usr/share/pixmaps"));
     paths
 }

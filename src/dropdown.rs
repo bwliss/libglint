@@ -3,12 +3,9 @@
 
 use crate::context_menu::{paint_rotating_chevron, ContextMenu};
 use crate::menu::{MenuEntry, MenuKey, MenuKeyOutcome, MenuMetrics};
-use crate::motion::cubic_bezier_ease;
+use crate::motion::active_style;
 use crate::render::{FontFamily, Rect, Rgba, Scene, TextAnchor};
 use crate::theme::ThemePalette;
-
-const ENTER_CURVE: [f32; 4] = [0.05, 0.7, 0.1, 1.0];
-const EXIT_CURVE: [f32; 4] = [0.3, 0.0, 0.8, 0.15];
 
 pub const DROPDOWN_CHEVRON_SECS: f32 = 0.21;
 
@@ -88,13 +85,14 @@ impl DropdownChevron {
         if dt.is_finite() && dt > 0.0 {
             self.elapsed += dt;
         }
-        let t = (self.elapsed / DROPDOWN_CHEVRON_SECS).clamp(0.0, 1.0);
-        let curve = if self.to > self.from {
-            ENTER_CURVE
+        let style = active_style();
+        let dur = style.scaled_secs(DROPDOWN_CHEVRON_SECS).max(0.001);
+        let t = (self.elapsed / dur).clamp(0.0, 1.0);
+        let eased = if self.to > self.from {
+            style.emphasized_decel_curve(t)
         } else {
-            EXIT_CURVE
+            style.emphasized_accel_curve(t)
         };
-        let eased = cubic_bezier_ease(t, curve[0], curve[1], curve[2], curve[3]);
         self.progress = self.from + (self.to - self.from) * eased;
         if t >= 1.0 {
             self.progress = self.to;

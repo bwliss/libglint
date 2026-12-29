@@ -505,18 +505,6 @@ fn fs_card3d(in: Card3dOut) -> @location(0) vec4<f32> {
         out_a = ba + out_a * (1.0 - ba);
     }
 
-    // Smooth alpha fade right at the clipped outer edge for vertical flanking
-    // wings so cards melt seamlessly into the translucent backdrop.
-    let grad_dir_fade = in.fx.w;
-    if (abs(grad_dir_fade) > 1.5) {
-        let fade_span = max(min(in.bounds.w * 0.65, 140.0), 32.0);
-        let top_fade = smoothstep(0.0, fade_span, in.pos.y - in.bounds.y);
-        let bot_fade = smoothstep(0.0, fade_span, (in.bounds.y + in.bounds.w) - in.pos.y);
-        let edge_fade = select(top_fade, bot_fade, grad_dir_fade > 1.5);
-        out_rgb *= edge_fade;
-        out_a *= edge_fade;
-    }
-
     if (out_a <= 0.0005) {
         discard;
     }

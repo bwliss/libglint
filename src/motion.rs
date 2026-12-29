@@ -2,10 +2,300 @@
 //! Material 3 Expressive motion tokens and spring integration.
 
 use std::env;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::motion::MotionRole::{
     DefaultEffects, DefaultSpatial, FastEffects, FastSpatial, SlowEffects, SlowSpatial,
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AnimationStyle {
+    #[default]
+    Dynamic,
+    Regular,
+    Fluent,
+}
+
+impl AnimationStyle {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dynamic => "dynamic",
+            Self::Regular => "regular",
+            Self::Fluent => "fluent",
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dynamic => "Dynamic",
+            Self::Regular => "Regular",
+            Self::Fluent => "Fluent",
+        }
+    }
+
+    #[must_use]
+    pub fn from_str_lossy(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "regular" | "crisp" | "simple" | "none" => Self::Regular,
+            "fluent" | "ios" | "apple" | "fluid" => Self::Fluent,
+            _ => Self::Dynamic,
+        }
+    }
+
+    #[must_use]
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            Self::Dynamic => 0,
+            Self::Regular => 1,
+            Self::Fluent => 2,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Regular,
+            2 => Self::Fluent,
+            _ => Self::Dynamic,
+        }
+    }
+
+    /// Shorter duration in Regular to compensate for removed overshoot/spring settle.
+    #[must_use]
+    pub const fn duration_scale(self) -> f32 {
+        match self {
+            Self::Dynamic => 1.0,
+            Self::Regular => 0.72,
+            Self::Fluent => 0.88,
+        }
+    }
+
+    #[must_use]
+    pub const fn has_overshoot(self) -> bool {
+        matches!(self, Self::Dynamic)
+    }
+
+    #[must_use]
+    pub const fn spatial_spec(self, role: MotionRole) -> SpringSpec {
+        let (damping, stiffness) = match (self, role) {
+            (Self::Dynamic, FastSpatial) => (0.56, 820.0),
+            (Self::Dynamic, DefaultSpatial) => (0.68, 420.0),
+            (Self::Dynamic, SlowSpatial) => (0.74, 220.0),
+            (Self::Regular, FastSpatial) => (1.0, 1650.0),
+            (Self::Regular, DefaultSpatial) => (1.0, 900.0),
+            (Self::Regular, SlowSpatial) => (1.0, 460.0),
+            // iOS SwiftUI spring physics (response ≈ 0.28 / 0.35 / 0.48s, near-critical damping).
+            (Self::Fluent, FastSpatial) => (0.96, 520.0),
+            (Self::Fluent, DefaultSpatial) => (0.98, 320.0),
+            (Self::Fluent, SlowSpatial) => (1.0, 175.0),
+            (Self::Dynamic, FastEffects) => (1.0, 3800.0),
+            (Self::Dynamic, DefaultEffects) => (1.0, 1600.0),
+            (Self::Dynamic, SlowEffects) => (1.0, 800.0),
+            (Self::Regular, FastEffects) => (1.0, 5200.0),
+            (Self::Regular, DefaultEffects) => (1.0, 2600.0),
+            (Self::Regular, SlowEffects) => (1.0, 1400.0),
+            (Self::Fluent, FastEffects) => (1.0, 2800.0),
+            (Self::Fluent, DefaultEffects) => (1.0, 1200.0),
+            (Self::Fluent, SlowEffects) => (1.0, 620.0),
+        };
+        SpringSpec { damping, stiffness }
+    }
+
+    #[must_use]
+    pub fn spatial_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_unclamped(t, 0.38, 1.21, 0.22, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            // Apple iOS sheet/navigation presentation curve.
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn fast_spatial_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_unclamped(t, 0.42, 1.67, 0.21, 0.9),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            // iOS snappy spring-equivalent bezier, zero overshoot.
+            Self::Fluent => cubic_bezier_ease(t, 0.22, 1.0, 0.36, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn morph_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_ease(t, 0.4, 0.0, 0.2, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn effects_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => cubic_bezier_ease(t, 0.31, 0.94, 0.34, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            // CoreAnimation kCAMediaTimingFunctionDefault.
+            Self::Fluent => cubic_bezier_ease(t, 0.25, 0.1, 0.25, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn decel_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic => out_cubic(t),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn emphasized_decel_curve(self, t: f32) -> f32 {
+        let c = self.enter_control_points();
+        cubic_bezier_ease(t, c[0], c[1], c[2], c[3])
+    }
+
+    #[must_use]
+    pub fn emphasized_accel_curve(self, t: f32) -> f32 {
+        let c = self.exit_control_points();
+        cubic_bezier_ease(t, c[0], c[1], c[2], c[3])
+    }
+
+    #[must_use]
+    pub fn standard_curve(self, t: f32) -> f32 {
+        match self {
+            Self::Dynamic | Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            Self::Fluent => cubic_bezier_ease(t, 0.25, 0.1, 0.25, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn popup_enter_curve(self, t: f32, overshoot: bool) -> f32 {
+        match self {
+            Self::Dynamic if overshoot => cubic_bezier_unclamped(t, 0.05, 0.7, 0.1, 1.12),
+            Self::Dynamic => cubic_bezier_ease(t, 0.05, 0.7, 0.1, 1.0),
+            Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
+            Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+        }
+    }
+
+    #[must_use]
+    pub fn back_out_curve(self, t: f32, overshoot: f32) -> f32 {
+        let t = t.clamp(0.0, 1.0);
+        if self.has_overshoot() {
+            let c1 = overshoot;
+            let c3 = c1 + 1.0;
+            let u = t - 1.0;
+            1.0 + c3 * u * u * u + c1 * u * u
+        } else {
+            self.fast_spatial_curve(t)
+        }
+    }
+
+    #[must_use]
+    pub const fn enter_control_points(self) -> [f32; 4] {
+        match self {
+            Self::Dynamic => [0.05, 0.7, 0.1, 1.0],
+            Self::Regular => [0.2, 0.0, 0.0, 1.0],
+            Self::Fluent => [0.32, 0.72, 0.0, 1.0],
+        }
+    }
+
+    #[must_use]
+    pub const fn exit_control_points(self) -> [f32; 4] {
+        match self {
+            Self::Dynamic => [0.3, 0.0, 0.8, 0.15],
+            Self::Regular => [0.4, 0.0, 1.0, 1.0],
+            Self::Fluent => [0.36, 0.0, 0.66, 1.0],
+        }
+    }
+
+    #[must_use]
+    pub const fn spatial_control_points(self) -> [f32; 4] {
+        match self {
+            Self::Dynamic => [0.38, 1.21, 0.22, 1.0],
+            Self::Regular => [0.2, 0.0, 0.0, 1.0],
+            Self::Fluent => [0.32, 0.72, 0.0, 1.0],
+        }
+    }
+
+    #[must_use]
+    pub const fn fast_spatial_control_points(self) -> [f32; 4] {
+        match self {
+            Self::Dynamic => [0.42, 1.67, 0.21, 0.9],
+            Self::Regular => [0.2, 0.0, 0.0, 1.0],
+            Self::Fluent => [0.22, 1.0, 0.36, 1.0],
+        }
+    }
+
+    #[must_use]
+    pub fn scaled_secs(self, secs: f32) -> f32 {
+        (secs * self.duration_scale()).max(0.0)
+    }
+}
+
+static ACTIVE_STYLE: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_active_style(style: AnimationStyle) {
+    ACTIVE_STYLE.store(style.to_u8(), Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn active_style() -> AnimationStyle {
+    AnimationStyle::from_u8(ACTIVE_STYLE.load(Ordering::Relaxed))
+}
+
+#[must_use]
+pub fn active_style_spec(role: MotionRole) -> SpringSpec {
+    active_style().spatial_spec(role)
+}
+
+#[must_use]
+pub fn read_prefs_animation_style() -> AnimationStyle {
+    let Some(home) = env::var_os("HOME") else {
+        return AnimationStyle::Dynamic;
+    };
+    let path = std::path::PathBuf::from(home).join(".config/quickshell/lucidprefs/prefs.json");
+    let Ok(bytes) = std::fs::read(path) else {
+        return AnimationStyle::Dynamic;
+    };
+    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return AnimationStyle::Dynamic;
+    };
+    val.get("animationStyle")
+        .and_then(|v| v.as_str())
+        .map(AnimationStyle::from_str_lossy)
+        .unwrap_or(AnimationStyle::Dynamic)
+}
+
+pub fn cubic_bezier_unclamped(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    if !x.is_finite() || x <= 0.0 {
+        return 0.0;
+    }
+    if x >= 1.0 {
+        return 1.0;
+    }
+    let cx = |t: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * x1 + 3.0 * u * t * t * x2 + t * t * t
+    };
+    let cy = |t: f32| {
+        let u = 1.0 - t;
+        3.0 * u * u * t * y1 + 3.0 * u * t * t * y2 + t * t * t
+    };
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..32 {
+        let mid = (lo + hi) * 0.5;
+        if cx(mid) < x {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    cy((lo + hi) * 0.5)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpringSpec {
@@ -151,6 +441,7 @@ pub struct Spring {
     target: f32,
     spec: SpringSpec,
     class: RoleClass,
+    style_role: Option<MotionRole>,
     settled: bool,
 }
 
@@ -164,8 +455,16 @@ impl Spring {
             target: value,
             spec,
             class: RoleClass::Spatial,
+            style_role: None,
             settled: true,
         }
+    }
+
+    pub fn styled(value: f32, role: MotionRole) -> Self {
+        let mut spring = Self::new(value, active_style_spec(role));
+        spring.class = role.class();
+        spring.style_role = Some(role);
+        spring
     }
 
     pub fn spatial(value: f32, scheme: MotionScheme, role: MotionRole) -> Self {
@@ -208,7 +507,12 @@ impl Spring {
     }
 
     pub fn spec(&self) -> SpringSpec {
-        self.spec
+        self.style_role.map_or(self.spec, active_style_spec)
+    }
+
+    pub fn set_spec(&mut self, spec: SpringSpec) {
+        self.spec = spec;
+        self.style_role = None;
     }
 
     pub fn snap(&mut self) {
@@ -224,6 +528,9 @@ impl Spring {
     pub fn step(&mut self, dt: f32) -> f32 {
         if !dt.is_finite() || dt <= 0.0 || self.settled {
             return self.value;
+        }
+        if let Some(role) = self.style_role {
+            self.spec = active_style_spec(role);
         }
         let mut remaining = dt.min(MAX_STEP);
         while remaining > 0.0 {
@@ -905,5 +1212,39 @@ mod tests {
         for value in ["", "0", "false", "no", "off", "maybe"] {
             assert!(!reduced_motion_value(value), "{value:?}");
         }
+    }
+
+    #[test]
+    fn animation_styles_separate_overshoot_and_curves() {
+        let peak = |f: &dyn Fn(f32) -> f32| {
+            (0..=100)
+                .map(|i| f(i as f32 / 100.0))
+                .fold(f32::MIN, f32::max)
+        };
+        let dyn_style = AnimationStyle::Dynamic;
+        let reg_style = AnimationStyle::Regular;
+        let flu_style = AnimationStyle::Fluent;
+
+        assert!(peak(&|t| dyn_style.popup_enter_curve(t, true)) > 1.01);
+        assert!(peak(&|t| dyn_style.spatial_curve(t)) > 1.01);
+        assert!(peak(&|t| dyn_style.fast_spatial_curve(t)) > 1.05);
+        assert!(peak(&|t| dyn_style.back_out_curve(t, 1.7)) > 1.05);
+
+        for style in [reg_style, flu_style] {
+            assert!(peak(&|t| style.popup_enter_curve(t, true)) <= 1.0001);
+            assert!(peak(&|t| style.spatial_curve(t)) <= 1.0001);
+            assert!(peak(&|t| style.fast_spatial_curve(t)) <= 1.0001);
+            assert!(peak(&|t| style.back_out_curve(t, 1.7)) <= 1.0001);
+            assert!(peak(&|t| style.emphasized_decel_curve(t)) <= 1.0001);
+            assert!(peak(&|t| style.emphasized_accel_curve(t)) <= 1.0001);
+        }
+
+        assert!(
+            (reg_style.popup_enter_curve(0.25, true) - flu_style.popup_enter_curve(0.25, true))
+                .abs()
+                > 0.01
+        );
+        assert!(reg_style.duration_scale() < flu_style.duration_scale());
+        assert!(flu_style.duration_scale() < dyn_style.duration_scale());
     }
 }

@@ -35,11 +35,21 @@ pub const STATE_DISABLED: f32 = 0.38;
 pub const SCHEME: MotionScheme = MotionScheme::Expressive;
 
 pub fn spatial(value: f32, role: MotionRole) -> Spring {
-    Spring::spatial(value, SCHEME, role)
+    let role = if role.class() == motion::RoleClass::Spatial {
+        role
+    } else {
+        MotionRole::DefaultSpatial
+    };
+    Spring::styled(value, role)
 }
 
 pub fn effects(value: f32, role: MotionRole) -> Spring {
-    Spring::effects(value, SCHEME, role)
+    let role = if role.class() == motion::RoleClass::Effects {
+        role
+    } else {
+        MotionRole::DefaultEffects
+    };
+    Spring::styled(value, role)
 }
 
 pub fn reduced_motion_requested() -> bool {
@@ -155,16 +165,16 @@ mod tests {
     }
 
     #[test]
-    fn motion_helpers_use_expressive_roles() {
+    fn motion_helpers_follow_active_style_roles() {
         let spring = spatial(0.0, MotionRole::FastSpatial);
         assert_eq!(
             spring.spec(),
-            motion::spec(MotionScheme::Expressive, MotionRole::FastSpatial)
+            motion::active_style_spec(MotionRole::FastSpatial)
         );
         let fade = effects(0.0, MotionRole::FastEffects);
         assert_eq!(
             fade.spec(),
-            motion::spec(MotionScheme::Expressive, MotionRole::FastEffects)
+            motion::active_style_spec(MotionRole::FastEffects)
         );
     }
 }
