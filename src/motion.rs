@@ -14,6 +14,8 @@ pub enum AnimationStyle {
     Dynamic,
     Regular,
     Fluent,
+    /// Interruptible, slightly bouncy springs everywhere, in the manner of iOS.
+    Fluid,
 }
 
 impl AnimationStyle {
@@ -23,6 +25,7 @@ impl AnimationStyle {
             Self::Dynamic => "dynamic",
             Self::Regular => "regular",
             Self::Fluent => "fluent",
+            Self::Fluid => "fluid",
         }
     }
 
@@ -32,6 +35,7 @@ impl AnimationStyle {
             Self::Dynamic => "Dynamic",
             Self::Regular => "Regular",
             Self::Fluent => "Fluent",
+            Self::Fluid => "Fluid",
         }
     }
 
@@ -39,7 +43,8 @@ impl AnimationStyle {
     pub fn from_str_lossy(raw: &str) -> Self {
         match raw.trim().to_ascii_lowercase().as_str() {
             "regular" | "crisp" | "simple" | "none" => Self::Regular,
-            "fluent" | "ios" | "apple" | "fluid" => Self::Fluent,
+            "fluent" => Self::Fluent,
+            "fluid" | "ios" | "apple" => Self::Fluid,
             _ => Self::Dynamic,
         }
     }
@@ -50,6 +55,7 @@ impl AnimationStyle {
             Self::Dynamic => 0,
             Self::Regular => 1,
             Self::Fluent => 2,
+            Self::Fluid => 3,
         }
     }
 
@@ -58,6 +64,7 @@ impl AnimationStyle {
         match v {
             1 => Self::Regular,
             2 => Self::Fluent,
+            3 => Self::Fluid,
             _ => Self::Dynamic,
         }
     }
@@ -69,12 +76,15 @@ impl AnimationStyle {
             Self::Dynamic => 1.0,
             Self::Regular => 0.72,
             Self::Fluent => 0.88,
+            // A spring spends its last part settling, so it needs a longer window to feel
+            // equally quick.
+            Self::Fluid => 1.25,
         }
     }
 
     #[must_use]
     pub const fn has_overshoot(self) -> bool {
-        matches!(self, Self::Dynamic)
+        matches!(self, Self::Dynamic | Self::Fluid)
     }
 
     #[must_use]
@@ -90,6 +100,10 @@ impl AnimationStyle {
             (Self::Fluent, FastSpatial) => (0.96, 520.0),
             (Self::Fluent, DefaultSpatial) => (0.98, 320.0),
             (Self::Fluent, SlowSpatial) => (1.0, 175.0),
+            // response ≈ 0.27 / 0.36 / 0.48s with a small, visible overshoot.
+            (Self::Fluid, FastSpatial) => (0.78, 540.0),
+            (Self::Fluid, DefaultSpatial) => (0.82, 305.0),
+            (Self::Fluid, SlowSpatial) => (0.86, 171.0),
             (Self::Dynamic, FastEffects) => (1.0, 3800.0),
             (Self::Dynamic, DefaultEffects) => (1.0, 1600.0),
             (Self::Dynamic, SlowEffects) => (1.0, 800.0),
@@ -99,6 +113,9 @@ impl AnimationStyle {
             (Self::Fluent, FastEffects) => (1.0, 2800.0),
             (Self::Fluent, DefaultEffects) => (1.0, 1200.0),
             (Self::Fluent, SlowEffects) => (1.0, 620.0),
+            (Self::Fluid, FastEffects) => (1.0, 2200.0),
+            (Self::Fluid, DefaultEffects) => (1.0, 1100.0),
+            (Self::Fluid, SlowEffects) => (1.0, 600.0),
         };
         SpringSpec { damping, stiffness }
     }
@@ -110,6 +127,7 @@ impl AnimationStyle {
             Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             // Apple iOS sheet/navigation presentation curve.
             Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+            Self::Fluid => normalized_spring(t, 0.84),
         }
     }
 
@@ -120,6 +138,7 @@ impl AnimationStyle {
             Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             // iOS snappy spring-equivalent bezier, zero overshoot.
             Self::Fluent => cubic_bezier_ease(t, 0.22, 1.0, 0.36, 1.0),
+            Self::Fluid => normalized_spring(t, 0.78),
         }
     }
 
@@ -129,6 +148,7 @@ impl AnimationStyle {
             Self::Dynamic => cubic_bezier_ease(t, 0.4, 0.0, 0.2, 1.0),
             Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+            Self::Fluid => cubic_bezier_ease(t, 0.24, 0.7, 0.1, 1.0),
         }
     }
 
@@ -139,6 +159,8 @@ impl AnimationStyle {
             Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             // CoreAnimation kCAMediaTimingFunctionDefault.
             Self::Fluent => cubic_bezier_ease(t, 0.25, 0.1, 0.25, 1.0),
+            // Fades lead the movement, so nothing travels while it is still invisible.
+            Self::Fluid => cubic_bezier_ease(t, 0.31, 0.94, 0.34, 1.0),
         }
     }
 
@@ -148,6 +170,7 @@ impl AnimationStyle {
             Self::Dynamic => out_cubic(t),
             Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+            Self::Fluid => normalized_spring(t, 1.0),
         }
     }
 
@@ -168,6 +191,7 @@ impl AnimationStyle {
         match self {
             Self::Dynamic | Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             Self::Fluent => cubic_bezier_ease(t, 0.25, 0.1, 0.25, 1.0),
+            Self::Fluid => cubic_bezier_ease(t, 0.24, 0.7, 0.1, 1.0),
         }
     }
 
@@ -178,13 +202,16 @@ impl AnimationStyle {
             Self::Dynamic => cubic_bezier_ease(t, 0.05, 0.7, 0.1, 1.0),
             Self::Regular => cubic_bezier_ease(t, 0.2, 0.0, 0.0, 1.0),
             Self::Fluent => cubic_bezier_ease(t, 0.32, 0.72, 0.0, 1.0),
+            Self::Fluid => normalized_spring(t, if overshoot { 0.80 } else { 1.0 }),
         }
     }
 
     #[must_use]
     pub fn back_out_curve(self, t: f32, overshoot: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
-        if self.has_overshoot() {
+        if self == Self::Fluid {
+            self.fast_spatial_curve(t)
+        } else if self.has_overshoot() {
             let c1 = overshoot;
             let c3 = c1 + 1.0;
             let u = t - 1.0;
@@ -200,6 +227,7 @@ impl AnimationStyle {
             Self::Dynamic => [0.05, 0.7, 0.1, 1.0],
             Self::Regular => [0.2, 0.0, 0.0, 1.0],
             Self::Fluent => [0.32, 0.72, 0.0, 1.0],
+            Self::Fluid => [0.12, 0.8, 0.14, 1.0],
         }
     }
 
@@ -209,6 +237,7 @@ impl AnimationStyle {
             Self::Dynamic => [0.3, 0.0, 0.8, 0.15],
             Self::Regular => [0.4, 0.0, 1.0, 1.0],
             Self::Fluent => [0.36, 0.0, 0.66, 1.0],
+            Self::Fluid => [0.35, 0.0, 0.7, 0.3],
         }
     }
 
@@ -218,6 +247,7 @@ impl AnimationStyle {
             Self::Dynamic => [0.38, 1.21, 0.22, 1.0],
             Self::Regular => [0.2, 0.0, 0.0, 1.0],
             Self::Fluent => [0.32, 0.72, 0.0, 1.0],
+            Self::Fluid => [0.3, 1.12, 0.3, 1.0],
         }
     }
 
@@ -227,6 +257,7 @@ impl AnimationStyle {
             Self::Dynamic => [0.42, 1.67, 0.21, 0.9],
             Self::Regular => [0.2, 0.0, 0.0, 1.0],
             Self::Fluent => [0.22, 1.0, 0.36, 1.0],
+            Self::Fluid => [0.3, 1.3, 0.36, 1.0],
         }
     }
 
@@ -234,6 +265,40 @@ impl AnimationStyle {
     pub fn scaled_secs(self, secs: f32) -> f32 {
         (secs * self.duration_scale()).max(0.0)
     }
+}
+
+/// Natural frequency, in radians per animation, that settles within the unit interval.
+const NORMALIZED_SPRING_OMEGA: f32 = 9.0;
+
+/// Speed the spring starts with, in distances per animation. From a standstill the first
+/// frames would barely move, which reads as input lag.
+const NORMALIZED_SPRING_KICK: f32 = 4.5;
+
+/// A spring step response over `0..=1` that lands exactly on 1.
+fn normalized_spring(t: f32, damping: f32) -> f32 {
+    if !(t > 0.0) {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let spec = SpringSpec {
+        damping,
+        stiffness: NORMALIZED_SPRING_OMEGA * NORMALIZED_SPRING_OMEGA,
+    };
+    let left = |t: f32| {
+        let decay = (-damping * NORMALIZED_SPRING_OMEGA * t).exp();
+        let root = (1.0 - damping * damping).max(0.0).sqrt();
+        let kick = if root > 1e-3 {
+            let omega_d = NORMALIZED_SPRING_OMEGA * root;
+            (omega_d * t).sin() / omega_d
+        } else {
+            t
+        };
+        spec.displacement(t) - NORMALIZED_SPRING_KICK * decay * kick
+    };
+    // Spread the leftover displacement over the curve so the end does not jump.
+    1.0 - left(t) + left(1.0) * t
 }
 
 static ACTIVE_STYLE: AtomicU8 = AtomicU8::new(0);
@@ -1246,5 +1311,33 @@ mod tests {
         );
         assert!(reg_style.duration_scale() < flu_style.duration_scale());
         assert!(flu_style.duration_scale() < dyn_style.duration_scale());
+    }
+
+    #[test]
+    fn fluid_is_a_spring_that_lands_on_its_target() {
+        let style = AnimationStyle::Fluid;
+        assert_eq!(AnimationStyle::from_str_lossy("ios"), style);
+        assert_eq!(AnimationStyle::from_str_lossy(style.as_str()), style);
+        assert_eq!(AnimationStyle::from_u8(style.to_u8()), style);
+        let curves: [&dyn Fn(f32) -> f32; 4] = [
+            &|t| style.spatial_curve(t),
+            &|t| style.fast_spatial_curve(t),
+            &|t| style.popup_enter_curve(t, true),
+            &|t| style.back_out_curve(t, 1.7),
+        ];
+        for curve in curves {
+            let peak = (0..=100).map(|i| curve(i as f32 / 100.0)).fold(0.0, f32::max);
+            assert!(peak > 1.005 && peak < 1.06, "{peak}");
+            assert_eq!(curve(0.0), 0.0);
+            assert_eq!(curve(1.0), 1.0);
+            assert!((curve(0.999) - 1.0).abs() < 0.005);
+        }
+        // Opacity and clip progress must never leave the unit interval.
+        for i in 0..=100 {
+            let t = i as f32 / 100.0;
+            for value in [style.effects_curve(t), style.morph_curve(t), style.decel_curve(t)] {
+                assert!((0.0..=1.0001).contains(&value), "{t} {value}");
+            }
+        }
     }
 }
