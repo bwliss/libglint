@@ -319,20 +319,25 @@ pub fn active_style_spec(role: MotionRole) -> SpringSpec {
 
 #[must_use]
 pub fn read_prefs_animation_style() -> AnimationStyle {
-    let Some(home) = env::var_os("HOME") else {
+    let config = env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".config")));
+    let Some(config) = config else {
         return AnimationStyle::Dynamic;
     };
-    let path = std::path::PathBuf::from(home).join(".config/quickshell/lucidprefs/prefs.json");
-    let Ok(bytes) = std::fs::read(path) else {
-        return AnimationStyle::Dynamic;
-    };
-    let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return AnimationStyle::Dynamic;
-    };
-    val.get("animationStyle")
-        .and_then(|v| v.as_str())
-        .map(AnimationStyle::from_str_lossy)
-        .unwrap_or(AnimationStyle::Dynamic)
+    // The second path is where releases before the bwliss rename kept it.
+    ["bwliss/preferences.json", "quickshell/lucidprefs/prefs.json"]
+        .iter()
+        .find_map(|relative| {
+            let bytes = std::fs::read(config.join(relative)).ok()?;
+            let prefs = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+            prefs
+                .get("animationStyle")?
+                .as_str()
+                .map(AnimationStyle::from_str_lossy)
+        })
+        .unwrap_or_default()
 }
 
 pub fn cubic_bezier_unclamped(x: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
