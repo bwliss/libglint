@@ -1583,14 +1583,26 @@ fn hardware_rank(info: &wgpu::AdapterInfo) -> Option<u8> {
     }
 }
 
-fn pick_adapter(
+/// Vendor and device id of the graphics card KitWM draws with. A picture made on another card
+/// would have to be fetched through system memory again for every frame.
+#[must_use]
+fn compositor_gpu() -> Option<(u32, u32)> {
+    atomical::SharedStateReader::open_default()
+        .map(|reader| reader.read())
+        .filter(|snap| snap.is_compositor_alive() && snap.gpu_vendor != 0 && snap.gpu_device != 0)
+        .map(|snap| (snap.gpu_vendor, snap.gpu_device))
+}
+
+/// The graphics card to draw with: KitWM's own, or else the fastest one.
+///
+/// # Errors
+///
+/// When no hardware adapter can present to `surface`.
+pub fn pick_adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'static>>,
 ) -> Result<wgpu::Adapter, RenderError> {
-    let preferred_pci = atomical::SharedStateReader::open_default()
-        .map(|reader| reader.read())
-        .filter(|snap| snap.is_compositor_alive() && snap.gpu_vendor != 0 && snap.gpu_device != 0)
-        .map(|snap| (snap.gpu_vendor, snap.gpu_device));
+    let preferred_pci = compositor_gpu();
     let mut best: Option<(u8, wgpu::Adapter)> = None;
     for adapter in instance.enumerate_adapters(wgpu::Backends::VULKAN) {
         let info = adapter.get_info();
